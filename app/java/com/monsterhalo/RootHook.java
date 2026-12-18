@@ -65,7 +65,7 @@ public final class RootHook {
     public static String start(Context c) {
         String su = findSu();
         if (su == null) {
-            return "未授权：请打开面具，给本应用 root 权限后再点一次";
+            return "未授权：请在 root 管理器里给本应用授权后再点一次";
         }
         try {
             File bin = extract(c);
@@ -112,7 +112,7 @@ public final class RootHook {
     public static String stop() {
         String su = findSu();
         if (su == null) {
-            return "未授权：请打开面具，给本应用 root 权限后再点一次";
+            return "未授权：请在 root 管理器里给本应用授权后再点一次";
         }
         try {
             String cmd = "P=$(pidof halo_hook_pub 2>/dev/null); "

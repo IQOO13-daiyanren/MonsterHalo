@@ -59,8 +59,8 @@ echo "[2/7] 资源链接"
   --java "$OUT/gen" \
   --min-sdk-version 26 \
   --target-sdk-version 37 \
-  --version-code 224 \
-  --version-name "21.19" \
+  --version-code 225 \
+  --version-name "22.0" \
   $(find "$OUT/compiled" -name '*.flat' | sort)
 
 echo "[3/7] javac"

@@ -1,7 +1,7 @@
 /*
  * 玩机小白，有漏洞勿喷。
  * Monster Halo 光环控制台 —— 仅限 iQOO 13（V2408A）
- * 仅验证于 Android 17 / PD2408D_A_17.2.13.3.W10，其它版本未测试。
+ * 已验证于 Android 16 / PD2408D_A_16.1.15.3.W10 与 Android 17 / PD2408D_A_17.2.13.3.W10，其它版本未测试。
  */
 package com.monsterhalo;
 
@@ -194,7 +194,7 @@ public class MainActivity extends Activity {
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.addView(ui.text("执行器未连接", 12f, Ui.SUB));
-        texts.addView(ui.text("请到面具里允许本应用", 10.5f, Ui.FAINT));
+        texts.addView(ui.text("请先在 root 管理器里允许本应用", 10.5f, Ui.FAINT));
         row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
 
         connectBtn = ui.chip("一键启动", true);
@@ -213,7 +213,7 @@ public class MainActivity extends Activity {
         return row;
     }
 
-    /** 一键启动前检查机型和系统版本；不支持的机型直接拒绝，旧/新系统弹窗确认后仍可尝试。 */
+    /** 一键启动前检查机型和系统版本；不支持的机型直接拒绝，未验证的 Android 版本弹窗确认后仍可尝试。 */
     private void startHook() {
         if (starting) return;
         String model = Build.MODEL == null ? "" : Build.MODEL;
@@ -226,10 +226,12 @@ public class MainActivity extends Activity {
             return;
         }
         String release = Build.VERSION.RELEASE == null ? "?" : Build.VERSION.RELEASE;
-        if (!release.startsWith("17")) {
+        int sdk = Build.VERSION.SDK_INT;
+        if (sdk != 36 && sdk != 37) {
             new AlertDialog.Builder(this)
-                    .setTitle("系统版本不匹配")
-                    .setMessage("当前是 Android " + release + "。\n只实测过 Android 17 / PD2408D_A_17.2.13.3.W10，继续可能不会成功。\n仍要尝试吗？")
+                    .setTitle("未验证的系统版本")
+                    .setMessage("当前是 Android " + release + "（SDK " + sdk + "）。\n"
+                            + "只实测过 Android 16（OOS6）与 Android 17（OOS7），继续可能不会成功。\n仍要尝试吗？")
                     .setPositiveButton("继续", new DialogInterface.OnClickListener() {
                         @Override
                         public void onClick(DialogInterface d, int w) {
@@ -381,7 +383,7 @@ public class MainActivity extends Activity {
         ft0.setGravity(Gravity.CENTER);
         foot.addView(ft0);
 
-        TextView ft1 = ui.text("仅在 Android 17 / PD2408D_A_17.2.13.3.W10 测试过，其余系统版本不保证", 10f, Ui.FAINT);
+        TextView ft1 = ui.text("已在 Android 16（OOS6）/ 17（OOS7）测试过，其余版本不保证", 10f, Ui.FAINT);
         ft1.setGravity(Gravity.CENTER);
         foot.addView(ft1, ui.lp(-1, -2, 3, 0));
 

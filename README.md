@@ -4,15 +4,16 @@
 
 iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。Android 应用负责界面、参数和状态显示；root 执行器负责灯光下发和 HAL 停止拦截。
 
-当前版本：v21.19（versionCode 224）。v21.17 起应用包名改为 `com.monsterhalo.pub`，旧版不能直接覆盖升级，需要安装新包；旧版里的模块和配置不会自动带过去。
+当前版本：v22.0（versionCode 225）。v21.17 起应用包名改为 `com.monsterhalo.pub`，旧版不能直接覆盖升级，需要安装新包；旧版里的模块和配置不会自动带过去。
 
 ## 验证环境
 
 | 项 | 值 |
 |---|---|
 | 机型 | iQOO 13（V2408A） |
-| 系统 | OriginOS 17.0 / Android 17 |
+| 系统 | OriginOS 7 / Android 17 |
 | 版本号 | `PD2408D_A_17.2.13.3.W10` |
+| 另已验证 | Android 16 / OriginOS 6（`PD2408D_A_16.1.15.3.W10`，抖音 @抉择） |
 | root | KernelSU 临时内核 root |
 | 执行器 | `halo_hook_pub`（package `com.monsterhalo.pub`） |
 
@@ -22,7 +23,7 @@ iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。Android 应用负责
 - `app/assets/halo_hook_pub`：AArch64 静态执行器，由 `src/halo_hook_pub.c` 编译。
 - `src/halo_hook_pub.c`：对外版执行器源码。
 - `src/halo_hook17.c`：自用版执行器源码，与对外版有三处路径常量不同。
-- `docs/`：技术原理解析，包含 312/304 字节结构、ioctl、ptrace 和 prefs 说明。
+- `docs/`：技术原理解析，包含 312/304 字节结构、ioctl、ptrace 和 prefs 说明；驱动/HAL 反汇编记录见 `docs/OriginOS6-OOS7-vlight驱动逆向.md`。
 
 运行方式：
 
@@ -33,7 +34,7 @@ Android App（普通 UID）
 
 halo_hook_pub（root）
   ├─ 轮询 SharedPreferences
-  ├─ ioctl(/dev/vlight, 312/304 字节，自动探测)
+  ├─ ioctl(/dev/vlight, 按 Android SDK 优先 312/304，失败回退)
   ├─ ptrace vlight-service，修改其 ioctl 参数
   └─ 写状态文件
 ```
@@ -89,16 +90,17 @@ App 在“效果”卡片的模块下面放了一个“+”方框。点开后先
 
 ## 兼容性
 
-- Android 17 / OriginOS 17.0 / 内核 6.6.127（`PD2408D_A_17.2.13.3.W10`）：使用 312 字节 `ioctl(0xC1387612)`，主测试机实测可用。
-- Android 16 / OriginOS 6 / 内核 6.6.89（`PD2408D_A_16.1.15.3.W10`）：使用 304 字节 `ioctl(0xC1307612)`，前 296 字节布局相同。**抖音 @抉择** 已在该版本上实测通过，v21.19 按相同逻辑合入；首次下发会先试 312，失败后自动回退 304 并缓存。
-- Android 15（`PD2408_A_15.0.26.0.W10.V000L1`）：早期测试中 312 字节命令返回 `EPERM`；本版虽加入 304 回退，但该版本尚未实测，暂不宣称支持。
+- Android 17 / OriginOS 7（OOS7）/ 内核 6.6.127（`PD2408D_A_17.2.13.3.W10`）：驱动的命令表只接受 312 字节 `ioctl(0xC1387612)`，主测试机实测可用。
+- Android 16 / OriginOS 6（OOS6）/ 内核 6.6.89（`PD2408D_A_16.1.15.3.W10`）：驱动的命令表只接受 304 字节 `ioctl(0xC1307612)`，前 296 字节布局相同。**抖音 @抉择** 已在该版本上实测通过；v22.0 起按 Android SDK 36 优先发 304，不再先故意发一次 312。
+- 两代官方固件的 `vendor_boot` 里驱动文件同名：`lib/modules/leds-aw22xxx.ko`。静态反汇编显示命令分发逻辑基本一致，差异是编译进驱动的 ioctl 结构大小（304 / 312）；传错大小时命令校验直接返回 `EPERM`，不读取用户缓冲区，也不发起 I²C 读写；分发前只多做一次 `cancel_work_sync`。详见 `docs/OriginOS6-OOS7-vlight驱动逆向.md`。
+- Android 15（`PD2408_A_15.0.26.0.W10.V000L1`）：早期测试中 312 字节命令返回 `EPERM`；304 回退路径仍未实测，暂不宣称支持。
 - 其它机型与系统版本未验证。
 
 ## 机型与系统检查
 
 - App 读取 `Build.MODEL`。不包含 `V2408A` 时拒绝启动。
 - 执行器读取 `ro.product.model`。不包含 `V2408A` 时退出。
-- Android 17 放行。其它 Android 版本显示提示，确认后仍可继续尝试。
+- Android 16 与 Android 17 放行；其它 Android 版本显示“未验证”提示，确认后仍可继续尝试。
 
 ## 使用
 
@@ -177,7 +179,7 @@ APK 使用新的签名证书，SHA-256：`DE:B3:09:4B:79:77:8A:51:24:31:89:C7:9C
 
 - `SharedPreferences`（`/data/user/0/com.monsterhalo.pub/shared_prefs/halo.xml`）
 - `ro.product.model`、`ro.build.display.id`（通过 `getprop`）
-- `/dev/vlight`：`ioctl(0xC1387612, 312 字节)` 或 `ioctl(0xC1307612, 304 字节)` 下发效果（自动探测）；`ioctl(0x760F)` 停止
+- `/dev/vlight`：`ioctl(0xC1387612, 312 字节)` 或 `ioctl(0xC1307612, 304 字节)` 下发效果（按 Android SDK 优先选择，失败回退）；`ioctl(0x760F)` 停止
 - `vlight-service`：ptrace attach，匹配并修改需要拦截的 ioctl 参数。光环开启时修改 STOP；`filter=block` 且光环开启时也修改 SET/EFF；关闭光环后完全放行
 - `/sys/class/leds/aw22xxx_led/effect`：读取状态，值为 `0x00` 时写入 `1`
 - `/data/adb/monster_halo_pub/filter`：只读
@@ -207,7 +209,7 @@ rmdir /data/adb/monster_halo_pub 2>/dev/null
 
 ## 适用范围
 
-本工具仅在 iQOO 13（V2408A）上验证。主测试环境为 Android 17 / OriginOS 17.0 / 内核 6.6.127（`PD2408D_A_17.2.13.3.W10`）；Android 16 / OriginOS 6 / 内核 6.6.89（`PD2408D_A_16.1.15.3.W10`）的 304 字节协议由 **抖音 @抉择** 实测后授权合入。其它机型、系统版本和修改后的系统未验证。
+本工具仅在 iQOO 13（V2408A）上验证。Android 17 / OriginOS 7 / 内核 6.6.127（`PD2408D_A_17.2.13.3.W10`）为主测试环境；Android 16 / OriginOS 6 / 内核 6.6.89（`PD2408D_A_16.1.15.3.W10`）的 304 字节协议由 **抖音 @抉择** 实测后授权合入。v22.0 另对 OOS6 16.1.19.14 与 OOS7 17.2.13.3 的 vlight HAL / `leds-aw22xxx.ko` 做了静态核对。其它机型、系统版本和修改后的系统未验证。
 
 使用前请确认设备型号和系统版本与上表一致。运行需要 root 权限；临时 root 在重启后失效。
 
@@ -220,6 +222,16 @@ rmdir /data/adb/monster_halo_pub 2>/dev/null
 MIT License，见 [LICENSE](LICENSE)。允许使用、修改和再分发；需要保留版权声明和许可声明。
 
 ## 版本记录
+
+### v22.0（versionCode 225）- 2026-12-19
+
+- 逆向：核对 OOS6 全量包 16.1.19.14 和 OOS7 实机 17.2.13.3 的 vlight HAL、AIDL V2/V3 库、`vendor_boot` 中的 `leds-aw22xxx.ko`。两代驱动命令表分别只接受 304 字节 `0xC1307612` 和 312 字节 `0xC1387612`；OOS6 收到 312 时在命令校验处直接返回 `EPERM`，没有读取用户缓冲区或发起 I²C。命令分发前两代驱动都会执行一次 `cancel_work_sync`，这一点已写明，避免把它误称为“完全零副作用”。
+- 执行器：启动时读取 `ro.build.version.sdk`；Android 16（SDK 36）优先 304 字节，Android 17（SDK 37）优先 312 字节，判断失败仍回退另一协议并缓存。OOS6 首次下发不再故意先打一次 312。
+- App：Android 16 与 Android 17 都直接放行，其它版本才弹“未验证”确认框；页脚与源码注释同步。root 提示从“请打开面具”改为通用“root 管理器”。
+- 文档：新增 `docs/OriginOS6-OOS7-vlight驱动逆向.md`，更新兼容性、技术原理和版本信息。原有 8 个预设、自定义 Type 0–10、时序/多段/保存/长按管理功能保持不变。
+- OOS6 真机验证与 304 字节适配仍来自 **抖音 @抉择**，本版保留署名与致谢。
+- 升级安装后请点一次「一键启动 / 重装重启执行器」，让 APK 内置的新执行器重新部署；旧执行器进程不会自动替换。
+- 版本号：v22.0（versionCode 225）。
 
 ### v21.19（versionCode 224）- 2026-12-19
 

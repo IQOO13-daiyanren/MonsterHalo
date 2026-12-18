@@ -2,9 +2,10 @@
 
 > 说明：下文里的路径均为**仓库相对路径**（如 `app/`、`src/`、`docs/`）。本文以对外版（包名 `com.monsterhalo.pub`、执行器 `halo_hook_pub`）为例。
 
-> 写于 2026-12-19 · 对应 versionName 21.19 / versionCode 224
+> 更新于 2026-12-19 · 对应 versionName 22.0 / versionCode 225
 > 配套执行器：halo_hook_pub（v15 逻辑，312/304 字节双协议）
 > 设备：iQOO 13（V2408A）
+> 驱动/HAL 静态核对记录：docs/OriginOS6-OOS7-vlight驱动逆向.md
 
 ---
 
@@ -58,7 +59,7 @@
                    后盖四颗灯
 ```
 
-两个进程之间唯一的通信介质是 **SharedPreferences 文件**。App 没有 root，打不开 `/dev/vlight`；执行器有 root，但不负责交互。这是整套设计的核心分工。
+两个进程之间唯一的通信介质是 **SharedPreferences 文件**。App 没有 root，不能对 `vlight-service` 做 ptrace，也不直接发 ioctl；执行器有 root，负责拦截与下发，但不负责界面交互。这是整套设计的核心分工。
 
 ---
 
@@ -78,7 +79,7 @@
 
 ### 3.3 只有 `/dev/vlight` 能给到四灯
 
-四灯独立的能力只存在于这个字符设备的 ioctl 里（312/304 字节结构，见第五节）。而 `/dev/vlight` 是 root-only——**普通 App 根本打不开**。
+四灯独立的能力只存在于这个字符设备的 ioctl 里（312/304 字节结构，见第五节）。`/dev/vlight` 在 OOS7 实机上的权限是 0666，OOS6 的 init 里是 0664；本工具仍然走 root 执行器，因为要拦截官方 HAL 的 STOP，必须对 `vlight-service` 做 ptrace。
 
 ### 3.4 还需要一个人"看着"官方 HAL
 
@@ -113,7 +114,7 @@
 
 关键参数：
 - `--min-sdk-version 26` / `--target-sdk-version 37`
-- `--version-code 224` / `--version-name 21.19`
+- `--version-code 225` / `--version-name 22.0`
 - 签名 v1 + v2（apksigner 默认还会带 v3）
 - `build-hook.sh` 使用 `-static-pie`、stack protector、FORTIFY_SOURCE、RELRO/NOW、strip 和 `-Wall -Wextra`；编译后会检查 ELF 架构，x86 结果不会覆盖执行器资产
 
@@ -326,7 +327,7 @@ watcher 线程：
 
 ### 5.3 模式 → 312/304 参数
 
-Android 17 / OriginOS 17.0 使用 312 字节命令 `ioctl(0xC1387612)`；OriginOS 6 / Android 16 的 `aw2027` 驱动使用前 304 字节命令 `ioctl(0xC1307612)`，前 296 字节的字段布局完全一致。执行器第一次下发时先试 312 字节，失败后自动回退 304 字节并缓存协议。
+Android 17 / OriginOS 7 使用 312 字节命令 `ioctl(0xC1387612)`；Android 16 / OriginOS 6 使用 304 字节命令 `ioctl(0xC1307612)`。两代 `vendor_boot` 中的驱动都叫 `lib/modules/leds-aw22xxx.ko`，命令分发逻辑基本相同，区别是编进驱动的 ioctl 结构大小；前 296 字节字段布局沿用既有 312/304 结构。v22.0 的执行器启动时读取 `ro.build.version.sdk`：SDK 36 先试 304，SDK 37 先试 312，失败后再回退另一个并缓存。命令大小不对时，驱动在命令校验处返回 `EPERM`；该路径没有读取用户缓冲区，也没有 I²C 访问（入口会先执行一次 `cancel_work_sync`，详见 `docs/OriginOS6-OOS7-vlight驱动逆向.md`）。
 
 312 字节布局：
 
@@ -462,7 +463,7 @@ cd /data/adb/monster_halo_pub && setsid ./halo_hook_pub >halo_hook_pub.log 2>&1 
 4. watcher：150ms 轮询发现变化 → 300ms 防抖
 5. load_prefs_once() 读 XML
 6. apply_effective()：指纹变化 → apply_light(5, cols, period)
-7. open(/dev/vlight) → 填 312 字节 → ioctl(0xc1387612)；OOS6 首次失败后回退 304 字节 0xc1307612
+7. open(/dev/vlight) → 填 312 字节 → 按 Android SDK 优先 ioctl(0xc1387612 / 0xc1307612)，失败回退另一个
 8. 驱动收到 type 5 → flowing_effect_play → 相位表 → 灯流动
 9. 0.82s 后 HAL 调 stopLight(0x760f) → 被 ptrace 改成 cmd=0 → 失败
 10. 灯继续流动
