@@ -63,6 +63,8 @@ OOS6 包内 manifest 的版本是 2，OOS7 实机是 3。OOS7 实机的 VINTF �
 
 OOS7 的服务名为 `vendor.vlight-default`，接口为 `vendor.vivo.hardware.vlight.IVlight/default`，运行用户是 `system`。检查时 pid 为 1837，**只有 1 个线程**，seccomp 为 0。v22.1 的执行器要求目标必须是单线程，并在 attach 前用 `/proc/<pid>/task` 核对线程数；如果系统更新后该服务变成多线程，执行器会拒绝接管并在状态里报告，而不是只拦主线程假装成功。
 
+OOS6 `16.1.19.14.W10` 的 `vendor.vivo.hardware.vlight-service` 没有实机运行数据，但静态反汇编显示其启动主流程依次是：`ABinderProcess_setThreadPoolMaxThreadCount(0)` → `AServiceManager_addService` → `ABinderProcess_joinThreadPool`。OOS7 服务的启动顺序相同。按 libbinder 的语义，线程池上限为 0 时不会另外创建 Binder 工作线程，因此该 OOS6 版本的预期线程数也是 1，但仍需 OOS6 实机的 `threads` 字段确认。OOS6 服务的静态调用点还显示 SET 使用 `ioctl(fd, 0xC1307612, ...)`，STOP 使用 `ioctl(fd, 0x4020760F, ...)`，与执行器现在的拦截规则一致。OOS6 服务链接 `vendor.vivo.hardware.vlight-V2-ndk.so`，OOS7 链接 V3；执行器是按 syscall 拦截，不依赖 AIDL 接口版本。
+
 OOS7 的服务/接口库字符串里能看到这些 AIDL 方法名：
 
 `hasLight`、`setLightEffect`、`setLightEffectAndTime`、`setLightEffectAndCycle`、`setBrightness`、`stopLight`、`getlight`、`getEffectPeriod`、`setMutiLightEffect`、`setColorLightEffectAndTime`、`setColorLightEffectAndCycle`、`setColorsLightEffect`、`stopLightByPartition`。

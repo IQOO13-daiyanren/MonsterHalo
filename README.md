@@ -39,7 +39,7 @@ halo_hook_pub（root）
   └─ 写状态文件
 ```
 
-执行器只支持单线程的 `vlight-service`。OOS7 实机该服务只有 1 个线程；执行器在接管前会核对 exe、argv0、UID 1000 和线程数，线程数不是 1 时不接管。接管后状态文件的 `intercept_ok` 表示拦截链路健康，`threads` 是看到的线程数；App 只有在 `attached=1` 且 `intercept_ok=1` 时才显示「已连接」。
+执行器只支持单线程的 `vlight-service`。OOS7 实机该服务只有 1 个线程；OOS6 `16.1.19.14.W10` 的静态核对显示服务启动时调用 `ABinderProcess_setThreadPoolMaxThreadCount(0)` 后进入线程池，按该配置不额外开 Binder 工作线程，但仍没有 OOS6 实机的线程数记录。执行器在接管前会核对 exe、argv0、UID 1000 和线程数，线程数不是 1 时不接管。接管后状态文件的 `intercept_ok` 表示拦截链路健康，`threads` 是看到的线程数；App 只有在 `attached=1` 且 `intercept_ok=1` 时才显示「已连接」。
 
 `HaloPreview` 为界面示意，不读取硬件状态。模式 1–4 对应 type 3 渐变（周期不同），模式 5/6 对应 type 5 流光。
 
@@ -92,6 +92,7 @@ App 在“效果”卡片的模块下面放了一个“+”方框。点开后先
 
 - Android 17 / OriginOS 7（OOS7）/ 内核 6.6.127（`PD2408D_A_17.2.13.3.W10`）：驱动的命令表只接受 312 字节 `ioctl(0xC1387612)`，主测试机实测可用。
 - Android 16 / OriginOS 6（OOS6）/ 内核 6.6.89（`PD2408D_A_16.1.15.3.W10`）：驱动的命令表只接受 304 字节 `ioctl(0xC1307612)`，前 296 字节布局相同。**抖音 @抉择** 已在该版本上实测通过；v22.0 起按 Android SDK 36 优先发 304，不再先故意发一次 312。
+- OOS6 `16.1.19.14.W10` 的服务静态核对：SET 用 `0xC1307612`、STOP 用 `0x4020760F`，启动时调用 `ABinderProcess_setThreadPoolMaxThreadCount(0)` 后进入线程池；它链接 AIDL V2 库（OOS7 是 V3），执行器按 syscall 拦截，不依赖接口版本。这仍是静态核对，不是 OOS6 真机复测。
 - 两代官方固件的 `vendor_boot` 里驱动文件同名：`lib/modules/leds-aw22xxx.ko`。静态反汇编显示命令分发逻辑基本一致，差异是编译进驱动的 ioctl 结构大小（304 / 312）；传错大小时命令校验直接返回 `EPERM`，不读取用户缓冲区，也不发起 I²C 读写；在节点正常打开的路径上，分发前会调用一次 `cancel_work_sync`。详见 `docs/OriginOS6-OOS7-vlight驱动逆向.md`。
 - Android 15（`PD2408_A_15.0.26.0.W10.V000L1`）：早期测试中 312 字节命令返回 `EPERM`；304 回退路径仍未实测，暂不宣称支持。
 - 其它机型与系统版本未验证。
