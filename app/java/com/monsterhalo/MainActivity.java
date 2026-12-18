@@ -110,15 +110,19 @@ public class MainActivity extends Activity {
     private final Handler uiThread = new Handler(Looper.getMainLooper());
     private long lastTick = 0;
 
-    static class Stage {
-        int mode;
-        int color;
-        int ms;
+    // 多段里每一段：预设或官方灯效、四颗灯各自颜色、是否手动调快慢。
+    private static final int STAGE_PRESET = 0;
+    private static final int STAGE_OFFICIAL = 1;
 
-        Stage(int m, int c, int t) {
-            mode = m;
-            color = c;
-            ms = t;
+    static class Stage {
+        int kind = STAGE_PRESET;
+        int value;              // 预设 mode 或官方灯效编号 0-10
+        int ms = 2000;
+        boolean timingOn;       // 是否手动调四颗灯的快慢
+        int[] colors = new int[4];
+        int[][] timing = new int[4][5];
+
+        Stage() {
         }
     }
 
@@ -538,7 +542,7 @@ public class MainActivity extends Activity {
         TextView plus = ui.text("+", 24f, Ui.SUB);
         plus.setGravity(Gravity.CENTER);
         plus.setTypeface(Ui.MEDIUM);
-        plus.setContentDescription("官方 type 0 到 10");
+        plus.setContentDescription("官方灯效 0 到 10");
         GradientDrawable plusBg = new GradientDrawable();
         plusBg.setColor(0xFF17171C);
         plusBg.setCornerRadius(ui.dp(14));
@@ -643,9 +647,9 @@ public class MainActivity extends Activity {
         box.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(6));
 
         TextView notice = ui.text(
-                "这是从官方接口里扒出来的所有 type。开发者没有逐一试过，可以自行探索。\n"
-                        + "由于驱动问题，不同的 type 接口可能表现出一样的效果。\n"
-                        + "点一个 Type 设置名称和时序，最后点保存生成模块。",
+                "这是从官方接口里找到的所有灯效。开发者没有逐一试过，可以自行探索。\n"
+                        + "由于驱动问题，不同的灯效可能看起来一样。\n"
+                        + "点一个灯效，设置名字和每颗灯的快慢，最后点保存生成模块。",
                 11.5f, Ui.SUB);
         notice.setLineSpacing(0, 1.1f);
         notice.setBackground(ui.round(0xFF1B1B21, 14));
@@ -689,7 +693,7 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
         final AlertDialog dev = new AlertDialog.Builder(this)
-                .setTitle("开发 · 官方 Type")
+                .setTitle("开发 · 官方灯效")
                 .setView(sv)
                 .setNegativeButton("关闭", null)
                 .setNeutralButton("恢复默认模块", null)
@@ -803,6 +807,108 @@ public class MainActivity extends Activity {
         return String.format("%.2f 秒", ms / 1000f);
     }
 
+    private void fillStageTimingDefault(int[][] timing) {
+        for (int lamp = 0; lamp < 4; lamp++) {
+            for (int j = 0; j < 4; j++) timing[lamp][j] = WORK_TIMING_DEFAULT[lamp];
+            timing[lamp][4] = 0;
+        }
+    }
+
+    private Stage newPresetStage(int mode, int ms) {
+        Stage s = new Stage();
+        s.kind = STAGE_PRESET;
+        s.value = mode;
+        s.ms = ms;
+        s.timingOn = false;
+        s.colors = cols.clone();
+        fillStageTimingDefault(s.timing);
+        return s;
+    }
+
+    private String stageEffectTitle(int kind, int value) {
+        if (kind == STAGE_OFFICIAL) {
+            String base = "官方灯效 " + value;
+            String n = workModeName(value);
+            return n.equals("Type " + value) ? base : base + " · " + n;
+        }
+        return "预设灯效 · " + EFF_NAME[idxOf(value)];
+    }
+
+    private String stageSubtitle(Stage s) {
+        String manual = (s.kind == STAGE_OFFICIAL || s.timingOn)
+                ? "手动调了四颗灯的快慢" : "快慢跟随灯效";
+        return String.format("亮 %.1f 秒", s.ms / 1000f) + " · " + manual;
+    }
+
+    /** 旧执行器/旧版 App 仍读 stages；新执行器优先读 stages2。 */
+    private String stageLegacyString(Stage s) {
+        int color = (s.colors != null && s.colors.length == 4) ? s.colors[0] : cols[0];
+        return s.value + ":" + String.format("%06X", color & 0xFFFFFF) + ":" + s.ms;
+    }
+
+    private String stage2String(Stage s) {
+        StringBuilder b = new StringBuilder();
+        b.append(s.kind).append(',')
+                .append(s.value).append(',')
+                .append(s.ms).append(',')
+                .append((s.kind == STAGE_OFFICIAL || s.timingOn) ? 1 : 0);
+        for (int i = 0; i < 4; i++) {
+            b.append(',').append(String.format("%08X", s.colors[i]));
+        }
+        for (int lamp = 0; lamp < 4; lamp++) {
+            for (int j = 0; j < 5; j++) {
+                b.append(',').append(s.timing[lamp][j]);
+            }
+        }
+        return b.toString();
+    }
+
+    /** 返回 null 表示 stages2 结构非法，调用方应回退旧 stages。 */
+    private List<Stage> parseStages2(String s) {
+        List<Stage> out = new ArrayList<Stage>();
+        if (s == null || s.length() == 0) return out;
+        if (s.length() >= 4096) return null;
+        String[] parts = s.split(";");
+        if (parts.length > 8) return null;
+        for (String part : parts) {
+            String[] f = part.split(",", -1);
+            if (f.length != 28) return null;
+            try {
+                int kind = Integer.parseInt(f[0]);
+                int value = Integer.parseInt(f[1]);
+                int ms = Integer.parseInt(f[2]);
+                boolean timingOn = Integer.parseInt(f[3]) != 0;
+                if (kind != STAGE_PRESET && kind != STAGE_OFFICIAL) return null;
+                if (ms < 500 || ms > 30000) return null;
+                if (kind == STAGE_PRESET) {
+                    if (!isPresetModeValue(value)) return null;
+                } else {
+                    if (value < 0 || value > 10) return null;
+                    timingOn = true;
+                }
+                Stage st = new Stage();
+                st.kind = kind;
+                st.value = value;
+                st.ms = ms;
+                st.timingOn = timingOn;
+                for (int i = 0; i < 4; i++) {
+                    long c = Long.parseLong(f[4 + i], 16);
+                    if (c < 0 || c > 0xFFFFFFFFL) return null;
+                    st.colors[i] = (int) c;
+                }
+                for (int i = 0; i < 20; i++) {
+                    int t = Integer.parseInt(f[8 + i]);
+                    if (t < 0 || t > 60000) return null;
+                    st.timing[i / 5][i % 5] = t;
+                }
+                out.add(st);
+            } catch (Exception e) {
+                return null;
+            }
+        }
+        return out;
+    }
+
     /** 统一的模块编辑：名称、四灯滑块都可以不改，最后点一次保存才生成/更新模块。 */
     private void editWorkModule(final int type) {
         final AlertDialog dev = typeDevDialog;
@@ -813,9 +919,9 @@ public class MainActivity extends Activity {
         box.setPadding(ui.dp(18), ui.dp(12), ui.dp(18), ui.dp(4));
 
         TextView help = ui.text(
-                "时序就是每颗灯亮灭变化的快慢：滑块往左更快，往右更慢。"
-                        + "四灯不同会前后错开，看起来像流动/拖尾；相同会一起变。\n"
-                        + "实际观感还跟 Type 有关；名称留空就继续用 Type N。",
+                "这里调的是每颗灯亮暗变化的快慢：往右调大，变化更慢；往左调小，变化更快。"
+                        + "四颗灯设成不一样，看起来会前后错开，像流动或拖尾；设成一样就一起变。\n"
+                        + "不同灯效看起来可能不一样；名字留空就保留默认名字。",
                 11.5f, Ui.SUB);
         help.setLineSpacing(0, 1.1f);
         help.setBackground(ui.round(0xFF1B1B21, 14));
@@ -835,7 +941,7 @@ public class MainActivity extends Activity {
         nameInput.setBackground(ui.round(0xFF17171C, 10));
         box.addView(nameInput, ui.lp(-1, -2, 4, 0));
 
-        box.addView(ui.text("四灯时序", 11.5f, Ui.SUB), ui.lp(-1, -2, 12, 0));
+        box.addView(ui.text("每颗灯的快慢", 11.5f, Ui.SUB), ui.lp(-1, -2, 12, 0));
         final int[] values = new int[4];
         for (int lamp = 0; lamp < 4; lamp++) {
             final int li = lamp;
@@ -997,7 +1103,7 @@ public class MainActivity extends Activity {
             public void onClick(View v) {
                 if (stages.size() >= 8) return;
                 stopTour();
-                stages.add(new Stage(1, cols[0], 2000));
+                stages.add(newPresetStage(1, 2000));
                 stagesOn = true;
                 workModeOn = false;
                 save();
@@ -1499,9 +1605,9 @@ public class MainActivity extends Activity {
             for (int i = 0; i < stages.size(); i++) {
                 Stage s = stages.get(i);
                 View v = new View(this);
-                GradientDrawable g = new GradientDrawable();
+                GradientDrawable g = new GradientDrawable(
+                        GradientDrawable.Orientation.LEFT_RIGHT, s.colors);
                 g.setCornerRadius(ui.dp(4));
-                g.setColor(0xFF000000 | (s.color & 0xFFFFFF));
                 v.setBackground(g);
                 LinearLayout.LayoutParams lp =
                         new LinearLayout.LayoutParams(0, ui.dp(10), s.ms);
@@ -1524,18 +1630,19 @@ public class MainActivity extends Activity {
             row.setBackground(ui.round(0xFF17171C, 15));
 
             View sw = new View(this);
-            GradientDrawable sg = new GradientDrawable();
+            GradientDrawable sg = new GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT, s.colors);
             sg.setCornerRadius(ui.dp(3));
-            sg.setColor(0xFF000000 | (s.color & 0xFFFFFF));
             sw.setBackground(sg);
             row.addView(sw, new LinearLayout.LayoutParams(ui.dp(4), ui.dp(26)));
 
             LinearLayout txt = new LinearLayout(this);
             txt.setOrientation(LinearLayout.VERTICAL);
-            TextView a = ui.text((idx + 1) + "  " + EFF_NAME[idxOf(s.mode)], 13.5f, Ui.TEXT);
+            TextView a = ui.text((idx + 1) + "  " + stageEffectTitle(s.kind, s.value),
+                    13.5f, Ui.TEXT);
             a.setTypeface(Ui.MEDIUM);
             txt.addView(a);
-            txt.addView(ui.text(String.format("%.1f 秒", s.ms / 1000f), 10.5f, Ui.FAINT),
+            txt.addView(ui.text(stageSubtitle(s), 10.5f, Ui.FAINT),
                     ui.lp(-2, -2, 2, 0));
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1f);
             tlp.leftMargin = ui.dp(10);
@@ -1566,75 +1673,256 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void fillStageColorRow(final LinearLayout row, final int[] colors) {
+        row.removeAllViews();
+        for (int i = 0; i < 4; i++) {
+            final int li = i;
+            LinearLayout wrap = new LinearLayout(this);
+            wrap.setOrientation(LinearLayout.VERTICAL);
+            wrap.setGravity(Gravity.CENTER);
+            final TextView dot = ui.lampDot(i, colors[i], false);
+            dot.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    new ColorPicker(MainActivity.this, colors[li], new ColorPicker.OnPick() {
+                        @Override
+                        public void onPick(int c) {
+                            colors[li] = c;
+                            fillStageColorRow(row, colors);
+                        }
+                    }).show();
+                }
+            });
+            wrap.addView(dot, new LinearLayout.LayoutParams(ui.dp(38), ui.dp(38)));
+            wrap.addView(ui.text("灯 " + (i + 1), 10f, Ui.FAINT));
+            row.addView(wrap, new LinearLayout.LayoutParams(0, ui.dp(58), 1f));
+        }
+    }
+
     private void editStage(int index) {
         final Stage st = stages.get(index);
+        final int[] kind = {st.kind};
+        final int[] presetPick = {st.kind == STAGE_PRESET ? idxOf(st.value) : 0};
+        final int[] officialPick = {st.kind == STAGE_OFFICIAL ? st.value : 0};
+        final boolean[] timingOn = {st.kind == STAGE_OFFICIAL || st.timingOn};
+        final boolean[] presetTimingOn = {st.kind == STAGE_PRESET && st.timingOn};
+        final int[] pickedColors = st.colors.clone();
+        final int[] lampMs = new int[4];
+        for (int lamp = 0; lamp < 4; lamp++) {
+            int t = st.timing[lamp][0];
+            if (t < 50 || t > 10000) t = WORK_TIMING_DEFAULT[lamp];
+            lampMs[lamp] = t;
+        }
+        final int[] duration = {Math.max(500, Math.min(30000, st.ms))};
+        final boolean[] updatingEffect = {false};
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(ui.dp(20), ui.dp(18), ui.dp(20), ui.dp(10));
-        box.setBackground(ui.round(0xFF121216, 24));
+        box.setPadding(ui.dp(18), ui.dp(12), ui.dp(18), ui.dp(4));
 
-        TextView title = ui.title("第 " + (index + 1) + " 段", 17f, Ui.TEXT);
-        box.addView(title);
+        box.addView(ui.title("第 " + (index + 1) + " 段", 17f, Ui.TEXT));
+
+        LinearLayout kindRow = new LinearLayout(this);
+        kindRow.setOrientation(LinearLayout.HORIZONTAL);
+        final TextView presetChip = ui.chip("预设灯效", false);
+        final TextView officialChip = ui.chip("官方灯效", false);
+        presetChip.setTextSize(12.5f);
+        officialChip.setTextSize(12.5f);
+        LinearLayout.LayoutParams kp1 = new LinearLayout.LayoutParams(0, ui.dp(38), 1f);
+        kp1.rightMargin = ui.dp(5);
+        kindRow.addView(presetChip, kp1);
+        LinearLayout.LayoutParams kp2 = new LinearLayout.LayoutParams(0, ui.dp(38), 1f);
+        kp2.leftMargin = ui.dp(5);
+        kindRow.addView(officialChip, kp2);
+        box.addView(kindRow, ui.lp(-1, -2, 8, 0));
 
         final TextView modeLab = ui.text("", 13f, Ui.SUB);
-        box.addView(modeLab, ui.lp(-1, -2, 14, 0));
+        box.addView(modeLab, ui.lp(-1, -2, 10, 0));
+        final SeekBar effectBar = ui.slider(0, 0);
+        box.addView(effectBar, ui.lp(-1, -2, 2, 0));
 
-        SeekBar ms = ui.slider(EFF_MODE.length - 1, idxOf(st.mode));
-        final int[] pick = {idxOf(st.mode)};
-        ms.setOnSeekBarChangeListener(new SimpleSeek() {
-            @Override
-            public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
-                pick[0] = progress;
-                modeLab.setText("效果  " + EFF_NAME[progress]);
-            }
-        });
-        modeLab.setText("效果  " + EFF_NAME[pick[0]]);
-        box.addView(ms, ui.lp(-1, -2, 4, 0));
+        box.addView(ui.text("四颗灯的颜色", 12f, Ui.SUB), ui.lp(-1, -2, 14, 0));
+        box.addView(ui.text("每颗灯都可以单独改颜色，点一下对应的圆点。", 10.5f, Ui.FAINT),
+                ui.lp(-1, -2, 3, 0));
+        LinearLayout colorRow = new LinearLayout(this);
+        colorRow.setOrientation(LinearLayout.HORIZONTAL);
+        fillStageColorRow(colorRow, pickedColors);
+        box.addView(colorRow, ui.lp(-1, -2, 4, 0));
 
-        final TextView durLab = ui.text("时长  " + String.format("%.1f 秒", st.ms / 1000f), 13f, Ui.SUB);
-        box.addView(durLab, ui.lp(-1, -2, 12, 0));
+        box.addView(ui.text("每颗灯的快慢", 12f, Ui.SUB), ui.lp(-1, -2, 14, 0));
+        final TextView timingToggle = ui.chip("每颗灯的快慢：自动", false);
+        timingToggle.setTextSize(12f);
+        box.addView(timingToggle, ui.lp(-1, ui.dp(36), 2, 0));
+        TextView timingHelp = ui.text(
+                "往右调大：变化更慢；往左调小：变化更快。"
+                        + "四颗灯设成不一样，看起来会前后错开，像流动或拖尾。",
+                10.5f, Ui.FAINT);
+        timingHelp.setLineSpacing(0, 1.1f);
+        box.addView(timingHelp, ui.lp(-1, -2, 2, 0));
 
-        final int[] dur = {st.ms};
-        SeekBar ds = ui.slider(29500, Math.max(0, Math.min(29500, st.ms - 500)));
+        final SeekBar[] timingBars = new SeekBar[4];
+        final TextView[] timingVals = new TextView[4];
+        for (int lamp = 0; lamp < 4; lamp++) {
+            final int li = lamp;
+            LinearLayout titleRow = new LinearLayout(this);
+            titleRow.setOrientation(LinearLayout.HORIZONTAL);
+            titleRow.setGravity(Gravity.CENTER_VERTICAL);
+            TextView label = ui.text("灯 " + (lamp + 1), 12.5f, Ui.TEXT);
+            label.setTypeface(Ui.MEDIUM);
+            titleRow.addView(label, new LinearLayout.LayoutParams(0, -2, 1f));
+            final TextView value = ui.text(timingSeconds(lampMs[lamp]), 12f, Ui.PINK);
+            titleRow.addView(value);
+            box.addView(titleRow, ui.lp(-1, -2, 6, 0));
+
+            SeekBar bar = ui.slider(199, timingMsToProgress(lampMs[lamp]));
+            bar.setOnSeekBarChangeListener(new SimpleSeek() {
+                @Override
+                public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
+                    int ms = timingSliderMs(progress);
+                    lampMs[li] = ms;
+                    value.setText(timingSeconds(ms));
+                    if (fromUser) tick();
+                }
+            });
+            timingBars[lamp] = bar;
+            timingVals[lamp] = value;
+            box.addView(bar, ui.lp(-1, -2, 2, 0));
+        }
+
+        final TextView durLab = ui.text(
+                "这一段亮多久：" + String.format("%.1f 秒", duration[0] / 1000f),
+                12f, Ui.SUB);
+        box.addView(durLab, ui.lp(-1, -2, 14, 0));
+        box.addView(ui.text("往右调大：这一段亮得更久；往左调小：更快切到下一段。",
+                10.5f, Ui.FAINT), ui.lp(-1, -2, 3, 0));
+        SeekBar ds = ui.slider(29500, duration[0] - 500);
         ds.setOnSeekBarChangeListener(new SimpleSeek() {
             @Override
             public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
-                dur[0] = progress + 500;
-                durLab.setText("时长  " + String.format("%.1f 秒", dur[0] / 1000f));
+                duration[0] = progress + 500;
+                durLab.setText("这一段亮多久：" + String.format("%.1f 秒", duration[0] / 1000f));
+                if (fromUser) tick();
             }
         });
-        box.addView(ds, ui.lp(-1, -2, 4, 0));
+        box.addView(ds, ui.lp(-1, -2, 2, 0));
 
-        final int[] color = {st.color};
-        TextView cbtn = ui.chip("改这一段颜色", false);
-        cbtn.setOnClickListener(new View.OnClickListener() {
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setView(sv)
+                .setPositiveButton("保存", null)
+                .setNegativeButton("取消", null);
+        final AlertDialog d = b.create();
+        d.show();
+
+        final Runnable updateEffectLabel = new Runnable() {
+            @Override
+            public void run() {
+                int v = kind[0] == STAGE_PRESET ? EFF_MODE[presetPick[0]] : officialPick[0];
+                modeLab.setText("当前：" + stageEffectTitle(kind[0], v));
+            }
+        };
+
+        final Runnable applyTimingState = new Runnable() {
+            @Override
+            public void run() {
+                boolean manual = timingOn[0];
+                timingToggle.setText(manual ? "每颗灯的快慢：手动" : "每颗灯的快慢：自动");
+                timingToggle.setEnabled(kind[0] == STAGE_PRESET);
+                timingToggle.setAlpha(kind[0] == STAGE_PRESET ? 1f : 0.85f);
+                for (int lamp = 0; lamp < 4; lamp++) {
+                    SeekBar bar = timingBars[lamp];
+                    if (bar != null) {
+                        bar.setEnabled(manual);
+                        bar.setAlpha(manual ? 1f : 0.4f);
+                    }
+                    if (timingVals[lamp] != null) {
+                        timingVals[lamp].setAlpha(manual ? 1f : 0.4f);
+                    }
+                }
+            }
+        };
+
+        final Runnable applyKindState = new Runnable() {
+            @Override
+            public void run() {
+                styleChip(presetChip, kind[0] == STAGE_PRESET);
+                styleChip(officialChip, kind[0] == STAGE_OFFICIAL);
+                updatingEffect[0] = true;
+                if (kind[0] == STAGE_OFFICIAL) {
+                    effectBar.setMax(10);
+                    effectBar.setProgress(Math.max(0, Math.min(10, officialPick[0])));
+                    timingOn[0] = true;
+                } else {
+                    effectBar.setMax(EFF_MODE.length - 1);
+                    effectBar.setProgress(presetPick[0]);
+                    timingOn[0] = presetTimingOn[0];
+                }
+                updatingEffect[0] = false;
+                updateEffectLabel.run();
+                applyTimingState.run();
+            }
+        };
+
+        presetChip.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                new ColorPicker(MainActivity.this, color[0], new ColorPicker.OnPick() {
-                    @Override
-                    public void onPick(int c) {
-                        color[0] = c;
-                    }
-                }).show();
+                if (kind[0] == STAGE_PRESET) return;
+                kind[0] = STAGE_PRESET;
+                applyKindState.run();
             }
         });
-        box.addView(cbtn, ui.lp(-1, ui.dp(42), 14, 0));
+        officialChip.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (kind[0] == STAGE_OFFICIAL) return;
+                kind[0] = STAGE_OFFICIAL;
+                applyKindState.run();
+            }
+        });
+        effectBar.setOnSeekBarChangeListener(new SimpleSeek() {
+            @Override
+            public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
+                if (updatingEffect[0]) return;
+                if (kind[0] == STAGE_PRESET) presetPick[0] = progress;
+                else officialPick[0] = progress;
+                updateEffectLabel.run();
+                if (fromUser) tick();
+            }
+        });
+        timingToggle.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (kind[0] != STAGE_PRESET) return;
+                timingOn[0] = !timingOn[0];
+                presetTimingOn[0] = timingOn[0];
+                applyTimingState.run();
+            }
+        });
+        attachTap(presetChip, Haptics.LIGHT);
+        attachTap(officialChip, Haptics.LIGHT);
+        attachTap(timingToggle, Haptics.LIGHT);
+        applyKindState.run();
 
-        new AlertDialog.Builder(this)
-                .setView(box)
-                .setPositiveButton("保存", new DialogInterface.OnClickListener() {
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(
+                new View.OnClickListener() {
                     @Override
-                    public void onClick(DialogInterface d, int w) {
-                        st.mode = EFF_MODE[pick[0]];
-                        st.ms = dur[0];
-                        st.color = color[0];
+                    public void onClick(View v) {
+                        st.kind = kind[0];
+                        st.value = kind[0] == STAGE_PRESET
+                                ? EFF_MODE[presetPick[0]] : officialPick[0];
+                        st.ms = duration[0];
+                        st.timingOn = kind[0] == STAGE_OFFICIAL || timingOn[0];
+                        System.arraycopy(pickedColors, 0, st.colors, 0, 4);
+                        for (int lamp = 0; lamp < 4; lamp++) {
+                            for (int j = 0; j < 4; j++) st.timing[lamp][j] = lampMs[lamp];
+                            st.timing[lamp][4] = 0;
+                        }
                         save();
                         buildStages();
+                        d.dismiss();
                     }
-                })
-                .setNegativeButton("取消", null)
-                .show();
+                });
     }
 
     // ---------------- 试听 ----------------
@@ -1882,22 +2170,43 @@ public class MainActivity extends Activity {
         stagesOn = readInt("stage_on", 1) != 0;
 
         stages.clear();
-        String s = readString("stages", "");
-        if (s != null && s.length() > 0) {
-            for (String part : s.split(";")) {
-                String[] f = part.split(":");
-                if (f.length != 3) continue;
-                if (stages.size() >= 8) break;
-                try {
-                    int m = Integer.parseInt(f[0]);
-                    int ms = Integer.parseInt(f[2]);
-                    if (!isPresetModeValue(m)) continue;
-                    if (ms < 500) ms = 500;
-                    if (ms > 30000) ms = 30000;
-                    stages.add(new Stage(m,
-                            (Integer.parseInt(f[1], 16) & 0xFFFFFF) | 0xFF000000,
-                            ms));
-                } catch (Exception ignored) {
+        boolean loadedV2 = false;
+        String s2 = null;
+        try {
+            s2 = sp.getString("stages2", null);
+        } catch (RuntimeException ignored) {
+        }
+        if (s2 != null) {
+            List<Stage> parsed = parseStages2(s2);
+            if (parsed != null) {
+                stages.addAll(parsed);
+                loadedV2 = true;
+            }
+        }
+        if (!loadedV2) {
+            String s = readString("stages", "");
+            if (s != null && s.length() > 0) {
+                for (String part : s.split(";")) {
+                    String[] f = part.split(":");
+                    if (f.length != 3) continue;
+                    if (stages.size() >= 8) break;
+                    try {
+                        int m = Integer.parseInt(f[0]);
+                        int ms = Integer.parseInt(f[2]);
+                        if (!isPresetModeValue(m)) continue;
+                        if (ms < 500) ms = 500;
+                        if (ms > 30000) ms = 30000;
+                        Stage st = new Stage();
+                        st.kind = STAGE_PRESET;
+                        st.value = m;
+                        st.ms = ms;
+                        st.timingOn = false;
+                        int color = (Integer.parseInt(f[1], 16) & 0xFFFFFF) | 0xFF000000;
+                        for (int i = 0; i < 4; i++) st.colors[i] = color;
+                        fillStageTimingDefault(st.timing);
+                        stages.add(st);
+                    } catch (Exception ignored) {
+                    }
                 }
             }
         }
@@ -1959,14 +2268,16 @@ public class MainActivity extends Activity {
         e.putInt("b3", bright[3]);
 
         StringBuilder sb = new StringBuilder();
+        StringBuilder sb2 = new StringBuilder();
         for (int i = 0; i < stages.size(); i++) {
             Stage st = stages.get(i);
             if (i > 0) sb.append(';');
-            sb.append(st.mode).append(':')
-              .append(String.format("%06X", st.color & 0xFFFFFF)).append(':')
-              .append(st.ms);
+            sb.append(stageLegacyString(st));
+            if (i > 0) sb2.append(';');
+            sb2.append(stage2String(st));
         }
         e.putString("stages", sb.toString());
+        e.putString("stages2", sb2.toString());
         e.putInt("stage_loop", stageLoop ? 1 : 0);
         e.putInt("stage_on", stagesOn ? 1 : 0);
         e.commit();
@@ -1991,14 +2302,14 @@ public class MainActivity extends Activity {
     private String capText() {
         if (mode == 11) return "已关闭 · 光环熄灭";
         if (workModeOn && workTimingOn[workMode]) {
-            return workModeLabel() + " · 自定义时序（预览沿用原模式）";
+            return workModeLabel() + " · 已手动调四颗灯的快慢（预览沿用原模式）";
         }
         if (workModeOn) return "官方 " + workModeLabel() + " · 预览沿用原模式";
         return EFF_NAME[idxOf(mode)] + " · " + speedText();
     }
 
     private String speedText() {
-        if (workModeOn && workTimingOn[workMode]) return "自定义时序";
+        if (workModeOn && workTimingOn[workMode]) return "已手动调四颗灯的快慢";
         if (mode == 2) return "心跳 1.2 秒";
         if (mode == 3) return "脉冲 0.9 秒";
         if (mode == 4) return "闪烁 0.5 秒";
@@ -2012,7 +2323,7 @@ public class MainActivity extends Activity {
     }
 
     private String speedLabel() {
-        if (workModeOn && workTimingOn[workMode]) return "自定义时序";
+        if (workModeOn && workTimingOn[workMode]) return "已手动调四颗灯的快慢";
         if (mode == 2) return "1.2 秒（定速）";
         if (mode == 3) return "0.9 秒（定速）";
         if (mode == 4) return "0.5 秒（定速）";

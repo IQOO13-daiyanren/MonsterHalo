@@ -57,7 +57,7 @@ static void on_sig(int s) { (void)s; g_stop = 1; }
 #define CMD_EFF    0xc020760cUL
 #define CMD_STOP   0x0000760fUL
 #define SZ 312
-#define HALO_VERSION "22.1"
+#define HALO_VERSION "22.2"
 
 /* 协议选择：-1=未探测，0=312 字节(Android 17)，1=304 字节(Android 16)。
  * 反汇编确认这两代驱动只认各自编译出的结构大小；首次下发先按 SDK 的偏好试，
@@ -146,10 +146,18 @@ static int   g_last_type = 0;
 // 运行态
 // stages
 #define MAX_STAGES 8
+#define STAGE_PRESET   0
+#define STAGE_WORKMODE 1
+typedef struct {
+    int kind;              // STAGE_PRESET / STAGE_WORKMODE
+    int value;             // preset mode 或官方 WorkMode 0-10
+    uint32_t colors[4];    // 四灯独立颜色
+    int ms;
+    int timing_on;         // 1=使用下方四灯时序；官方 Type 固定为 1
+    int timing[4][5];      // 每灯 t1,t2,t3,t4,u18
+} stage_item;
 static int stages_n = 0;
-static int st_mode[MAX_STAGES];
-static uint32_t st_color[MAX_STAGES];
-static int st_ms[MAX_STAGES];
+static stage_item g_stages[MAX_STAGES];
 static int stage_loop = 1;
 static int stages_on = 1;    // 多段总开关；App 可在手动选效果/试听时暂停它
 static char g_eff_fp[512] = "";
@@ -176,7 +184,9 @@ static int effective_mode_snapshot(void) {
     int m = mode_code;
     if (m != 11 && !work_mode_on && stages_n > 0 && stages_on) {
         int idx = g_stage_idx;
-        if (idx >= 0 && idx < stages_n) m = st_mode[idx];
+        if (idx >= 0 && idx < stages_n) {
+            m = g_stages[idx].kind == STAGE_WORKMODE ? 0 : g_stages[idx].value;
+        }
     }
     pthread_mutex_unlock(&g_lock);
     return m;
@@ -497,9 +507,9 @@ static int apply_light(const effect_cfg *cfg, int *last_type) {
         tz[0] = p / 4; tz[1] = p / 4; tz[2] = p / 4; tz[3] = p / 4;
     }
 
-    // 只选官方 type 时沿用原时间模板；该 type 配了逐灯时序则用它，
+    // 只选官方 type 时沿用原时间模板；该 type 或分段配了逐灯时序则用它，
     // totalTime 按实验值固定为 0x7FFFFFFF。
-    int custom = cfg->work_mode_on && cfg->work_timing_on;
+    int custom = cfg->work_timing_on;
     int tl[4][4];
     int ul[4];
     for (int i = 0; i < 4; i++) {
@@ -526,19 +536,32 @@ static void apply_effective(const char *why) {
 
     // 顶部光环开关关掉（mode=11）就全灭；多段总开关关掉时也不覆盖。
     // 官方 WorkMode 覆盖时忽略多段，保留基础效果的颜色/时序模板。
+    int stage_active = 0;
     if (mode_code != 11 && !work_mode_on && stages_n > 0 && stages_on) {
         if (g_stage_idx >= stages_n) g_stage_idx = 0;
-        cfg.mode = st_mode[g_stage_idx];
-        for (int i = 0; i < 4; i++) cfg.colors[i] = st_color[g_stage_idx];
+        const stage_item *si = &g_stages[g_stage_idx];
+        stage_active = 1;
+        cfg.mode = si->kind == STAGE_PRESET ? si->value : 0;
+        memcpy(cfg.colors, si->colors, sizeof(cfg.colors));
+        cfg.work_mode_on = si->kind == STAGE_WORKMODE ? 1 : 0;
+        cfg.work_mode = si->kind == STAGE_WORKMODE ? si->value : 0;
+        cfg.work_timing_on = 0;
+        if (si->kind == STAGE_WORKMODE ||
+            (si->kind == STAGE_PRESET && si->timing_on && si->value != 11)) {
+            cfg.work_timing_on = 1;
+            memcpy(cfg.work_timing, si->timing, sizeof(cfg.work_timing));
+        }
         tag = "stage";
     }
     memcpy(cfg.bright, bright, sizeof(cfg.bright));
     cfg.amp = amp;
     cfg.u18_ms = u18_ms;
-    cfg.work_mode_on = work_mode_on;
-    cfg.work_mode = work_mode;
-    cfg.work_timing_on = work_timing_on;
-    memcpy(cfg.work_timing, work_timing, sizeof(cfg.work_timing));
+    if (!stage_active) {
+        cfg.work_mode_on = work_mode_on;
+        cfg.work_mode = work_mode;
+        cfg.work_timing_on = work_timing_on;
+        memcpy(cfg.work_timing, work_timing, sizeof(cfg.work_timing));
+    }
     char prev_fp[512];
     snprintf(prev_fp, sizeof(prev_fp), "%s", g_eff_fp);
     pthread_mutex_unlock(&g_lock);
@@ -711,8 +734,24 @@ static int parse_work_timing(const char *s, int out[4][5]) {
     return lamp == 4;
 }
 
+static int is_preset_mode_value(int m) {
+    return (m >= 0 && m <= 6) || m == 11;
+}
+
+static int parse_num_field(const char *s, int base, long min, long max, long *out) {
+    if (!s || !*s) return -1;
+    errno = 0;
+    char *end = NULL;
+    long v = strtol(s, &end, base);
+    if (errno != 0 || end == s || *end != 0 || v < min || v > max) return -1;
+    *out = v;
+    return 0;
+}
+
+// 旧格式：mode:RRGGBB:ms;...。继续兼容旧 App / 旧执行器留下的数据。
 static void parse_stages(const char *s) {
     stages_n = 0;
+    memset(g_stages, 0, sizeof(g_stages));
     if (!s || !*s) return;
     char buf[1024];
     snprintf(buf, sizeof(buf), "%s", s);
@@ -724,13 +763,85 @@ static void parse_stages(const char *s) {
         if (sscanf(tok, "%d:%lx:%d", &m, &c, &ms) == 3) {
             if (ms < 500) ms = 500;
             if (ms > 30000) ms = 30000;
-            st_mode[stages_n] = (m >= 0 && m <= 11) ? m : 0;
-            st_color[stages_n] = 0xFF000000u | ((uint32_t)c & 0xFFFFFFu);
-            st_ms[stages_n] = ms;
+            int m2 = (m >= 0 && m <= 11) ? m : 0;
+            stage_item *si = &g_stages[stages_n];
+            si->kind = STAGE_PRESET;
+            si->value = m2;
+            si->colors[0] = si->colors[1] = si->colors[2] = si->colors[3] =
+                    0xFF000000u | ((uint32_t)c & 0xFFFFFFu);
+            si->ms = ms;
+            si->timing_on = 0;
             stages_n++;
         }
         tok = strtok_r(NULL, ";", &save);
     }
+}
+
+// 新格式（stages2）：
+// kind,value,ms,timingOn,c0,c1,c2,c3,t0,t1,...,t19;...
+// kind=0 预设 mode，value 取 EFF_MODE；kind=1 官方 WorkMode，value 取 0-10。
+// 每个 stage 必须正好 28 个字段；任何字段非法都返回 -1，让调用方回退旧 stages。
+static int parse_stages2(const char *s) {
+    if (!s || !*s) {
+        stages_n = 0;
+        memset(g_stages, 0, sizeof(g_stages));
+        return 0;
+    }
+    if (strlen(s) >= 4096) return -1;
+    char buf[4096];
+    snprintf(buf, sizeof(buf), "%s", s);
+    stage_item out[MAX_STAGES];
+    memset(out, 0, sizeof(out));
+    int n = 0;
+    char *save1 = NULL;
+    char *tok = strtok_r(buf, ";", &save1);
+    while (tok) {
+        if (n >= MAX_STAGES) return -1;
+        char *f[28];
+        int nf = 0;
+        char *save2 = NULL;
+        for (char *p = strtok_r(tok, ",", &save2); p; p = strtok_r(NULL, ",", &save2)) {
+            if (nf >= 28) return -1;
+            f[nf++] = p;
+        }
+        if (nf != 28) return -1;
+        long kind, value, ms, timing_on;
+        if (parse_num_field(f[0], 10, 0, 1, &kind) != 0 ||
+            parse_num_field(f[1], 10, 0, 11, &value) != 0 ||
+            parse_num_field(f[2], 10, 500, 30000, &ms) != 0 ||
+            parse_num_field(f[3], 10, 0, 1, &timing_on) != 0) {
+            return -1;
+        }
+        if (kind == STAGE_PRESET) {
+            if (!is_preset_mode_value((int)value)) return -1;
+        } else if (kind == STAGE_WORKMODE) {
+            if (value < 0 || value > 10) return -1;
+            timing_on = 1;
+        } else {
+            return -1;
+        }
+        stage_item *si = &out[n];
+        si->kind = (int)kind;
+        si->value = (int)value;
+        si->ms = (int)ms;
+        si->timing_on = (int)timing_on;
+        for (int i = 0; i < 4; i++) {
+            long c;
+            if (parse_num_field(f[4 + i], 16, 0, 0xFFFFFFFFL, &c) != 0) return -1;
+            si->colors[i] = (uint32_t)c;
+        }
+        for (int i = 0; i < 20; i++) {
+            long t;
+            if (parse_num_field(f[8 + i], 10, 0, 60000, &t) != 0) return -1;
+            si->timing[i / 5][i % 5] = (int)t;
+        }
+        n++;
+        tok = strtok_r(NULL, ";", &save1);
+    }
+    if (n == 0) return -1;
+    memcpy(g_stages, out, sizeof(out));
+    stages_n = n;
+    return 0;
 }
 
 // 锁外读取 prefs。0=成功；-1=文件不存在/打不开；-2=类型、大小或 XML 结构非法。
@@ -777,7 +888,7 @@ static int parse_prefs_buf(const char *buf) {
     if (parse_int_opt(buf, "p2", &v) == 1) cols[2] = (uint32_t)v;
     if (parse_int_opt(buf, "p3", &v) == 1) cols[3] = (uint32_t)v;
     for (int i = 0; i < 4; i++) {
-        char key[8];
+        char key[16];
         snprintf(key, sizeof(key), "b%d", i);
         bright[i] = parse_int(buf, key, 0);
         if (bright[i] < 0) bright[i] = 0;
@@ -813,17 +924,28 @@ static int parse_prefs_buf(const char *buf) {
 
     int old_n = stages_n;
     char st[1024] = "";
+    char st2[4096] = "";
+    int has2 = (str_in(buf, "stages2", st2, sizeof(st2)) != NULL);
     if (!str_in(buf, "stages", st, sizeof(st))) st[0] = 0;
+    int used2 = 0;
+    if (has2) {
+        if (parse_stages2(st2) == 0) {
+            used2 = 1;
+        } else {
+            fprintf(stderr, "[hook] stages2 malformed, falling back to legacy stages\n");
+        }
+    }
+    if (!used2) parse_stages(st);
+    const char *stage_text = used2 ? st2 : st;
     // 段列表内容变了就复位计时与索引；否则删空再加回来可能直接跳过第一段
     {
-        static char last_stages[1024] = "";
-        if (strcmp(st, last_stages) != 0) {
-            snprintf(last_stages, sizeof(last_stages), "%s", st);
+        static char last_stages[4096] = "";
+        if (strcmp(stage_text, last_stages) != 0) {
+            snprintf(last_stages, sizeof(last_stages), "%s", stage_text);
             g_stage_idx = 0;
             g_stage_at = 0;
         }
     }
-    parse_stages(st);
     stage_loop = parse_int(buf, "stage_loop", 1);
     stages_on = parse_int(buf, "stage_on", 1) ? 1 : 0;
     if (stages_n != old_n) changed = 1;
@@ -946,7 +1068,7 @@ static void *watcher(void *arg) {
             } else {
                 long long at = g_stage_at;
                 if (at == 0) { g_stage_at = now_ms(); at = g_stage_at; }
-                if (now_ms() - at >= st_ms[g_stage_idx % stages_n]) {
+                if (now_ms() - at >= g_stages[g_stage_idx % stages_n].ms) {
                     if (stage_loop || g_stage_idx + 1 < stages_n) {
                         g_stage_idx = (g_stage_idx + 1) % stages_n;
                         g_stage_at = now_ms();
