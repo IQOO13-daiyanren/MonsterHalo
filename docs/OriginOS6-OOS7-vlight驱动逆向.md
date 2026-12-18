@@ -1,6 +1,6 @@
 # OriginOS 6 / OriginOS 7 vlight 驱动与 HAL 核对
 
-> 2026-12-19 · 对应 MonsterHalo v22.3
+> 2026-12-19 · 对应 MonsterHalo v22.4
 
 本文记录 OOS6 / OOS7 的 vlight HAL、`/dev/vlight` 驱动与 312 / 304 字节命令关系的静态核对结果，以及它对执行器协议选择的直接影响。核对对象是官方固件里的真实二进制，不是推测。
 

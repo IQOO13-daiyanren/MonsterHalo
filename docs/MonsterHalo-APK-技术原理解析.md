@@ -2,8 +2,8 @@
 
 > 说明：下文里的路径均为**仓库相对路径**（如 `app/`、`src/`、`docs/`）。本文以对外版（包名 `com.monsterhalo.pub`、执行器 `halo_hook_pub`）为例。
 
-> 更新于 2026-12-19 · 对应 versionName 22.3 / versionCode 228
-> 配套执行器：halo_hook_pub（v22.3，312/304 字节双协议）
+> 更新于 2026-12-19 · 对应 versionName 22.4 / versionCode 229
+> 配套执行器：halo_hook_pub（v22.4，312/304 字节双协议）
 > 设备：iQOO 13（V2408A）
 > 驱动/HAL 静态核对记录：docs/OriginOS6-OOS7-vlight驱动逆向.md
 
@@ -28,7 +28,7 @@
 │                                                     │
 │  MainActivity                                        │
 │   ├─ 效果/颜色/速度/多段 UI                      │
-│   ├─ HaloPreview  官方后盖图 + 四段光环遮罩           │
+│   ├─ HaloPreview  官方后盖图 + 四角光环遮罩           │
 │   ├─ ColorPicker / HueWheel  四灯取色                 │
 │   └─ load()/save() → SharedPreferences               │
 │                                                     │
@@ -114,7 +114,7 @@
 
 关键参数：
 - `--min-sdk-version 26` / `--target-sdk-version 37`
-- `--version-code 228` / `--version-name 22.3`
+- `--version-code 229` / `--version-name 22.4`
 - 签名包含 v1 文件和 v2/v3 方案；构建门禁强制校验 v2/v3（minSdk 26 下 v1 非必需）
 - `build-hook.sh` 使用 `-static-pie`、stack protector、FORTIFY_SOURCE、RELRO/NOW、strip 和 `-Wall -Wextra`；编译后强制校验 ELF 架构和公私版路径，x86 或混版结果不会覆盖执行器资产，并通过 `src/halo_hook_pub.sha256` 交给打包脚本校验
 - `build-pub.sh` 在签名后校验证书指纹、v2/v3 签名、zipalign、包名版本、执行器哈希和 APK 内执行器哈希；通过后才用临时产物替换 `HaloControlPub.apk`。签名口令通过 `KS_PASS` / `KEY_PASS` 环境变量传入，不进入命令行
@@ -138,7 +138,7 @@ pm install -r -t /data/local/tmp/h.apk
 app/java/com/monsterhalo/
 ├─ MainActivity.java   约 1960 行，界面 + 数据层
 ├─ Ui.java             视觉底座：颜色、卡片、滑杆、色环、按钮
-├─ HaloPreview.java    后盖示意预览（抠图 + 四段遮罩 + 动画）
+├─ HaloPreview.java    后盖示意预览（抠图 + 四角遮罩 + 动画）
 ├─ ToggleView.java     自绘开关（粉紫渐变胶囊）
 ├─ ColorPicker.java    取色弹窗
 ├─ HueWheel.java       二维色轮（逐像素生成位图）
@@ -147,7 +147,7 @@ app/java/com/monsterhalo/
 
 app/assets/
 ├─ halo_phone.png      官方后盖图（460×434，透明底）
-└─ halo_ring0..3.png   官方光环四段遮罩（同尺寸）
+└─ halo_ring0..3.png   官方光环四角遮罩（左上/右上/左下/右下）
 ```
 
 ### 4.3 界面：全代码构建，没有 XML 布局
@@ -184,9 +184,11 @@ GREEN   = 0xFF3DDC84
 | 文件 | 内容 |
 |---|---|
 | `halo_phone.png` | 机身 + 相机模组 + 四摄，460×434，透明底（泛洪抠掉卡片背景） |
-| `halo_ring0..3.png` | 官方光环按**上/右/下/左**四段切开，白色 + alpha，含官方光晕 |
+| `halo_ring0..3.png` | 官方光环按**左上/右上/左下/右下**四个灯位切开，白色 + alpha，含官方光晕 |
 
-环的四段是这样切出来的：对每个像素算它相对环中心 `(180.5, 182)` 的角度，四个方向各给一个 `cos²` 权重并归一化，段间自动羽化。App 里给每段套一个 `PorterDuffColorFilter`，颜色就是四灯色，alpha 由当前模式算。
+四个角是这样切出来的：对每个像素算它相对环中心 `(180.5, 182)` 的角度，左上/右上/左下/右下四个方向（-135°/-45°/135°/45°）各给一个 `cos²` 权重并归一化，相邻角之间自动羽化。界面编号与硬件顺序一致：1 左上、2 右上、3 左下、4 右下。
+
+App 给每层套一个 `PorterDuffColorFilter`，在透明图层里用 `PorterDuff.Mode.ADD` 按各灯权重相加，再把整层盖到机身上；这样两个角交界处是两色混合，不会后画的一层把先画的盖暗。亮度仍由当前模式给每层一个 alpha。
 
 **几何**（全部照官方卡片比例）：
 
@@ -214,7 +216,7 @@ SRC_W = 460, SRC_H = 434
 >
 > 选中底层灯效覆盖时，预览仍按当前基础效果模式播放，不代表实际灯效的动画。
 
-**点击**：`onTouchEvent` 算手指相对环中心的方向，映射到上/右/下/左四段，回调 `OnLamp` → 打开该灯的取色盘。
+**点击**：`onTouchEvent` 按手指相对环中心的上下、左右位置映射到左上/右上/左下/右下四个角，回调 `OnLamp` → 打开该灯的取色盘。
 
 **素材加载**：`getAssets().open("halo_phone.png")` → `BitmapFactory.decodeStream`。加载失败时退回画一个圆角矩形，不崩。
 
@@ -528,6 +530,7 @@ cd /data/adb/monster_halo_pub && setsid ./halo_hook_pub >halo_hook_pub.log 2>&1 
 - 执行器只支持单线程的 `vlight-service`。OOS7 实机是 1 线程；OOS6 `16.1.19.14.W10` 的静态反汇编显示服务先调用 `ABinderProcess_setThreadPoolMaxThreadCount(0)` 再进入线程池，按该配置预期不额外开 Binder 工作线程，但还没有 OOS6 实机的 `threads` 记录。如果目标版本变成多线程，执行器会拒绝接管并在状态里报告，不会只跟踪主线程假装已连接。
 - v22.1 的锁范围、目标身份校验、fail-closed 和发布门禁通过了本地编译、静态检查与构建验证；本次没有在真机上重新跑 OOS6/OOS7 动态测试
 - v22.3 的灯效名称、可用范围、旧分段清理，以及不生效滑块的置灰只经过本地编译、静态检查和构建验证；没有在真机上做完整交互测试
+- v22.4 的预览灯位、四角着色和颜色区位置标签只经过本地遮罩合成检查、编译与构建验证；没有在真机上做完整交互测试
 - 系统光效总开关是单独一套（`vivo_rear_lighting_effects_state`），和官方页面那个开关不是一回事
 - 临时 root：重启后要手动拉起执行器
 - 安装必须走 `/data/local/tmp`，不能从 `/sdcard` 直接装
@@ -543,7 +546,7 @@ cd /data/adb/monster_halo_pub && setsid ./halo_hook_pub >halo_hook_pub.log 2>&1 
 | `app/java/com/monsterhalo/HaloPreview.java` | 后盖预览 |
 | `app/java/com/monsterhalo/ToggleView.java` | 自绘开关 |
 | `app/assets/halo_phone.png` | 官方后盖底图 |
-| `app/assets/halo_ring0..3.png` | 官方光环四段遮罩 |
+| `app/assets/halo_ring0..3.png` | 官方光环四角遮罩（左上/右上/左下/右下） |
 | `build-pub.sh` | 构建脚本 |
 | `tests/run-tests.sh` | 本地回归测试入口 |
 | `HaloControlPub.apk` | 构建产物 |

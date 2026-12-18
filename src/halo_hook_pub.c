@@ -57,7 +57,7 @@ static void on_sig(int s) { (void)s; g_stop = 1; }
 #define CMD_EFF    0xc020760cUL
 #define CMD_STOP   0x0000760fUL
 #define SZ 312
-#define HALO_VERSION "22.3"
+#define HALO_VERSION "22.4"
 
 /* 协议选择：-1=未探测，0=312 字节(Android 17)，1=304 字节(Android 16)。
  * 反汇编确认这两代驱动只认各自编译出的结构大小；首次下发先按 SDK 的偏好试，

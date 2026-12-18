@@ -9,6 +9,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.RectF;
 import android.view.MotionEvent;
 import android.view.View;
@@ -19,10 +20,11 @@ import android.view.animation.LinearInterpolator;
  *
  * 底图和光环遮罩全部从官方「气氛光效」页面截图里 1:1 抠出来：
  *   halo_phone.png  机身 + 相机模组 + 四摄（官方原图，透明底）
- *   halo_ring0..3   官方光环按上/右/下/左四段切开的遮罩（带官方光晕和羽化）
+ *   halo_ring0..3   光环按左上/右上/左下/右下四个灯位切开的遮罩
  *
- * 所以形态 100% 是官方那台机器，不用再手搓矢量。
- * App 只负责给四段遮罩着色 + 按模式调制亮度，就得到会呼吸、会流动的官方图。
+ * 四颗灯分别位于环的四个角，颜色向环的两侧扩散；不是一条边只涂一种颜色。
+ * 界面里的 1–4 号灯与硬件顺序一致：1 左上、2 右上、3 左下、4 右下。
+ * 四层遮罩在独立图层里相加后盖到底图上，相邻两个角的颜色才能自然过渡。
  */
 public class HaloPreview extends View {
 
@@ -45,6 +47,9 @@ public class HaloPreview extends View {
 
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF dst = new RectF();
+    private final RectF ringBox = new RectF();
+    private final PorterDuffXfermode addMode =
+            new PorterDuffXfermode(PorterDuff.Mode.ADD);
     private final PorterDuffColorFilter[] filters = new PorterDuffColorFilter[4];
 
     private Bitmap phone;
@@ -159,6 +164,8 @@ public class HaloPreview extends View {
         ringCx = bx + RING_CX * sx;
         ringCy = by + RING_CY * sy;
         ringHalf = 146f * sx;
+        float pad = ringHalf * 1.25f;
+        ringBox.set(ringCx - pad, ringCy - pad, ringCx + pad, ringCy + pad);
     }
 
     // ---------------- 节奏 ----------------
@@ -221,20 +228,31 @@ public class HaloPreview extends View {
         c.drawBitmap(phone, null, dst, p);
 
         float[] amp = amps();
+        boolean any = false;
         for (int i = 0; i < 4; i++) {
-            float a = amp[i];
-            if (a <= 0.004f) continue;
-            if (rings[i] == null) continue;
-            if (filters[i] == null) {
-                filters[i] = new PorterDuffColorFilter(
-                        0xFF000000 | (cols[i] & 0xFFFFFF), PorterDuff.Mode.SRC_IN);
-            }
-            p.setColorFilter(filters[i]);
-            p.setAlpha((int) (255 * a));
-            c.drawBitmap(rings[i], null, dst, p);
+            if (amp[i] > 0.004f && rings[i] != null) any = true;
         }
-        p.setColorFilter(null);
-        p.setAlpha(255);
+        if (any) {
+            // 四个角各是一层带权重的颜色。先在透明图层里用 ADD 相加，
+            // 再整体盖到机身上，这样重叠处是两色混合，不会互相盖黑。
+            int layer = c.saveLayer(ringBox, null);
+            p.setXfermode(addMode);
+            for (int i = 0; i < 4; i++) {
+                float a = amp[i];
+                if (a <= 0.004f || rings[i] == null) continue;
+                if (filters[i] == null) {
+                    filters[i] = new PorterDuffColorFilter(
+                            0xFF000000 | (cols[i] & 0xFFFFFF), PorterDuff.Mode.SRC_IN);
+                }
+                p.setColorFilter(filters[i]);
+                p.setAlpha((int) (255 * a));
+                c.drawBitmap(rings[i], null, dst, p);
+            }
+            p.setXfermode(null);
+            p.setColorFilter(null);
+            p.setAlpha(255);
+            c.restoreToCount(layer);
+        }
     }
 
     // ---------------- 交互 ----------------
@@ -246,9 +264,8 @@ public class HaloPreview extends View {
             float dy = e.getY() - ringCy;
             float d = (float) Math.hypot(dx, dy);
             if (d < ringHalf * 1.20f) {
-                int q;
-                if (Math.abs(dx) > Math.abs(dy)) q = dx > 0 ? 1 : 3;
-                else q = dy > 0 ? 2 : 0;
+                // 硬件顺序：1 左上、2 右上、3 左下、4 右下。
+                int q = (dy < 0 ? 0 : 2) + (dx < 0 ? 0 : 1);
                 cb.onLamp(q);
                 performClick();
                 return true;

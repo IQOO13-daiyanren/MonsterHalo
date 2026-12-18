@@ -53,6 +53,8 @@ public class MainActivity extends Activity {
     // 当前这条控制通路真正能用的底层灯效是 Type 0–6；7–10 只会置灰。
     // 这些编号不是官方 WorkMode 编号；界面按实际下发的效果显示名字。
     private static final int WORK_MODE_USABLE_MAX = 6;
+    // 四颗灯在背板上的真实位置，编号与下发顺序一致。
+    private static final String[] LAMP_POSITION_NAME = {"左上", "右上", "左下", "右下"};
     private static final String[] WORK_MODE_EFFECT_NAME = {
             "常亮", "呼吸", "呼吸循环", "跑马", "跑马循环", "流光", "流光循环"
     };
@@ -1631,7 +1633,8 @@ public class MainActivity extends Activity {
         for (int i = 0; i < 4; i++) {
             final int idx = i;
             LinearLayout wrap = new LinearLayout(this);
-            wrap.setGravity(Gravity.CENTER);
+            wrap.setOrientation(LinearLayout.VERTICAL);
+            wrap.setGravity(Gravity.CENTER_HORIZONTAL);
             TextView dot = ui.lampDot(i, cols[i], false);
             dot.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -1639,9 +1642,17 @@ public class MainActivity extends Activity {
                     pickColor(idx);
                 }
             });
-            attachTap(wrap, Haptics.LIGHT);
+            attachTap(dot, Haptics.LIGHT);
             wrap.addView(dot, new LinearLayout.LayoutParams(ui.dp(46), ui.dp(46)));
-            lampRow.addView(wrap, new LinearLayout.LayoutParams(0, ui.dp(50), 1f));
+            TextView pos = ui.text(LAMP_POSITION_NAME[i], 10f, Ui.FAINT);
+            pos.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    pickColor(idx);
+                }
+            });
+            wrap.addView(pos, ui.lp(-2, -2, 3, 0));
+            lampRow.addView(wrap, new LinearLayout.LayoutParams(0, ui.dp(66), 1f));
         }
     }
 
