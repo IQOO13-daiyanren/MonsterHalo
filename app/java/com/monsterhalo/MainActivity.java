@@ -50,7 +50,12 @@ public class MainActivity extends Activity {
     private static final String[] EFF_NAME = {"常亮", "呼吸", "心跳", "脉冲", "闪烁", "流光", "跑马", "关闭"};
     private static final String[] EFF_DESC = {"恒亮", "明暗", "双跳", "闪光", "频闪", "相位", "绕圈", "全灭"};
 
-    // 官方 vendor HAL 的 WorkMode 枚举共有 0–10 这 11 个编号。
+    // 当前这条控制通路真正能用的底层灯效是 Type 0–6；7–10 只会置灰。
+    // 这些编号不是官方 WorkMode 编号；界面按实际下发的效果显示名字。
+    private static final int WORK_MODE_USABLE_MAX = 6;
+    private static final String[] WORK_MODE_EFFECT_NAME = {
+            "常亮", "呼吸", "呼吸循环", "跑马", "跑马循环", "流光", "流光循环"
+    };
     // App 里默认叫 Type 0…Type 10，名字可自定义；编号原样下发。
     private final String[] workModeNames = {
             "Type 0", "Type 1", "Type 2", "Type 3", "Type 4", "Type 5",
@@ -116,7 +121,7 @@ public class MainActivity extends Activity {
 
     static class Stage {
         int kind = STAGE_PRESET;
-        int value;              // 预设 mode 或官方灯效编号 0-10
+        int value;              // 预设 mode 或底层灯效编号 0-10（当前只用 0-6）
         int ms = 2000;
         boolean timingOn;       // 是否手动调四颗灯的快慢
         int[] colors = new int[4];
@@ -542,7 +547,7 @@ public class MainActivity extends Activity {
         TextView plus = ui.text("+", 24f, Ui.SUB);
         plus.setGravity(Gravity.CENTER);
         plus.setTypeface(Ui.MEDIUM);
-        plus.setContentDescription("官方灯效 0 到 10");
+        plus.setContentDescription("官方灯效选择");
         GradientDrawable plusBg = new GradientDrawable();
         plusBg.setColor(0xFF17171C);
         plusBg.setCornerRadius(ui.dp(14));
@@ -647,9 +652,9 @@ public class MainActivity extends Activity {
         box.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(6));
 
         TextView notice = ui.text(
-                "这是从官方接口里找到的所有灯效。开发者没有逐一试过，可以自行探索。\n"
-                        + "由于驱动问题，不同的灯效可能看起来一样。\n"
-                        + "点一个灯效，设置名字和每颗灯的快慢，最后点保存生成模块。",
+                "手机能直接控制的灯效是 Type 0–6，名字已经写成实际效果。\n"
+                        + "Type 7–10 目前调不了，所以置灰，不能选择。\n"
+                        + "点一个可用灯效，设置名字和每颗灯的快慢，最后点保存生成模块。",
                 11.5f, Ui.SUB);
         notice.setLineSpacing(0, 1.1f);
         notice.setBackground(ui.round(0xFF1B1B21, 14));
@@ -658,32 +663,38 @@ public class MainActivity extends Activity {
 
         for (int t = 0; t <= 10; t++) {
             final int type = t;
+            boolean usable = isWorkModeUsable(type);
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(ui.dp(12), ui.dp(9), ui.dp(8), ui.dp(9));
-            row.setBackground(cellBg(workModeOn && workMode == type));
+            row.setBackground(cellBg(usable && workModeOn && workMode == type));
+            if (!usable) row.setAlpha(0.45f);
 
-            TextView num = ui.text(String.valueOf(type), 13f, Ui.SUB);
+            TextView num = ui.text(String.valueOf(type), 13f, usable ? Ui.SUB : Ui.FAINT);
             num.setTypeface(Ui.MEDIUM);
             num.setGravity(Gravity.CENTER);
             row.addView(num, new LinearLayout.LayoutParams(ui.dp(28), -2));
 
-            TextView name = ui.text(workModeName(type), 13.5f, Ui.TEXT);
+            TextView name = ui.text(workModeDisplayName(type), 13.5f, usable ? Ui.TEXT : Ui.FAINT);
             name.setTypeface(Ui.MEDIUM);
             row.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
 
-            TextView action = ui.text(workTimingOn[type] ? "编辑" : "设置", 11.5f, Ui.SUB);
+            TextView action = ui.text(
+                    !usable ? "不可用" : (workTimingOn[type] ? "编辑" : "设置"),
+                    11.5f, usable ? Ui.SUB : Ui.FAINT);
             action.setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(7));
             row.addView(action);
 
-            attachTap(row, Haptics.LIGHT);
-            row.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    editWorkModule(type);
-                }
-            });
+            if (usable) {
+                attachTap(row, Haptics.LIGHT);
+                row.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        editWorkModule(type);
+                    }
+                });
+            }
 
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.topMargin = ui.dp(6);
@@ -693,7 +704,7 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
         final AlertDialog dev = new AlertDialog.Builder(this)
-                .setTitle("开发 · 官方灯效")
+                .setTitle("官方灯效")
                 .setView(sv)
                 .setNegativeButton("关闭", null)
                 .setNeutralButton("恢复默认模块", null)
@@ -715,8 +726,12 @@ public class MainActivity extends Activity {
                 });
     }
 
-    /** 选中一个官方 type，交给执行器原样下发。 */
+    /** 选中一个当前控制方式能用的灯效，交给执行器原样下发。 */
     private void applyWorkMode(int type) {
+        if (!isWorkModeUsable(type)) {
+            Toast.makeText(this, "Type " + type + " 目前调不了", Toast.LENGTH_SHORT).show();
+            return;
+        }
         stopTour();
         pauseStagesForManual();
         if (mode == 11) {
@@ -736,10 +751,40 @@ public class MainActivity extends Activity {
         return n.trim();
     }
 
+    private boolean isWorkModeUsable(int type) {
+        return type >= 0 && type <= WORK_MODE_USABLE_MAX;
+    }
+
+    private String workModeEffectName(int type) {
+        return isWorkModeUsable(type) ? WORK_MODE_EFFECT_NAME[type] : "暂不支持";
+    }
+
+    private String workModeDisplayName(int type) {
+        String n = workModeName(type);
+        String e = workModeEffectName(type);
+        return n.equals(e) ? n : n + " · " + e;
+    }
+
+    /** 0=快慢不生效，1=只用第一颗灯，4=四颗灯各自生效。 */
+    private int workModeTimingSupport(int type) {
+        if (type == 0) return 0;
+        if (type == 1 || type == 2) return 1;
+        if (type >= 3 && type <= WORK_MODE_USABLE_MAX) return 4;
+        return 0;
+    }
+
     private String workModeLabel() {
-        String n = workModeName(workMode);
         String d = "Type " + workMode;
-        return n.equals(d) ? d : d + " · " + n;
+        String n = workModeName(workMode);
+        String e = workModeEffectName(workMode);
+        if (n.equals(d)) return d + " · " + e;
+        return d + " · " + n + "（" + e + "）";
+    }
+
+    private int stageTimingSupport(int kind, int value) {
+        if (kind == STAGE_OFFICIAL) return workModeTimingSupport(value);
+        if (value == 0 || value == 11) return 0;
+        return 4;
     }
 
     private void initWorkTimingDefaults() {
@@ -827,17 +872,26 @@ public class MainActivity extends Activity {
 
     private String stageEffectTitle(int kind, int value) {
         if (kind == STAGE_OFFICIAL) {
-            String base = "官方灯效 " + value;
-            String n = workModeName(value);
-            return n.equals("Type " + value) ? base : base + " · " + n;
+            return "官方灯效 · " + workModeEffectName(value);
         }
         return "预设灯效 · " + EFF_NAME[idxOf(value)];
     }
 
     private String stageSubtitle(Stage s) {
-        String manual = (s.kind == STAGE_OFFICIAL || s.timingOn)
-                ? "手动调了四颗灯的快慢" : "快慢跟随灯效";
-        return String.format("亮 %.1f 秒", s.ms / 1000f) + " · " + manual;
+        String timing;
+        int support = stageTimingSupport(s.kind, s.value);
+        if (s.kind == STAGE_PRESET && s.value == 11) {
+            timing = "关闭状态";
+        } else if (support == 0) {
+            timing = "快慢不生效";
+        } else if (support == 1) {
+            timing = "只用第一颗灯的参数";
+        } else if (s.kind == STAGE_OFFICIAL || s.timingOn) {
+            timing = "四颗灯的快慢可分别调";
+        } else {
+            timing = "快慢跟随灯效";
+        }
+        return String.format("亮 %.1f 秒", s.ms / 1000f) + " · " + timing;
     }
 
     /** 旧执行器/旧版 App 仍读 stages；新执行器优先读 stages2。 */
@@ -911,6 +965,10 @@ public class MainActivity extends Activity {
 
     /** 统一的模块编辑：名称、四灯滑块都可以不改，最后点一次保存才生成/更新模块。 */
     private void editWorkModule(final int type) {
+        if (!isWorkModeUsable(type)) {
+            Toast.makeText(this, "Type " + type + " 目前调不了", Toast.LENGTH_SHORT).show();
+            return;
+        }
         final AlertDialog dev = typeDevDialog;
         final boolean hadModule = workTimingOn[type];
 
@@ -918,10 +976,20 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(ui.dp(18), ui.dp(12), ui.dp(18), ui.dp(4));
 
+        int timingSupport = workModeTimingSupport(type);
+        String timingHelp;
+        if (timingSupport == 0) {
+            timingHelp = "这个灯效不看快慢，下面的速度滑块不会影响效果。";
+        } else if (timingSupport == 1) {
+            timingHelp = "这个灯效只用第一颗灯的快慢，灯 2–4 的滑块不会生效。";
+        } else {
+            timingHelp = "四颗灯设成不一样，看起来会前后错开，像流动或拖尾；设成一样就一起变。";
+        }
         TextView help = ui.text(
-                "这里调的是每颗灯亮暗变化的快慢：往右调大，变化更慢；往左调小，变化更快。"
-                        + "四颗灯设成不一样，看起来会前后错开，像流动或拖尾；设成一样就一起变。\n"
-                        + "不同灯效看起来可能不一样；名字留空就保留默认名字。",
+                "实际效果：" + workModeEffectName(type) + "。\n"
+                        + "这里调的是每颗灯亮暗变化的快慢：往右调大，变化更慢；往左调小，变化更快。\n"
+                        + timingHelp + "\n"
+                        + "名字留空就保留默认名字。",
                 11.5f, Ui.SUB);
         help.setLineSpacing(0, 1.1f);
         help.setBackground(ui.round(0xFF1B1B21, 14));
@@ -947,10 +1015,12 @@ public class MainActivity extends Activity {
             final int li = lamp;
             int initial = timingSliderMs(timingMsToProgress(workTiming[type][lamp][0]));
             values[lamp] = initial;
+            boolean usable = timingSupport == 4 || (timingSupport == 1 && lamp == 0);
 
             LinearLayout titleRow = new LinearLayout(this);
             titleRow.setOrientation(LinearLayout.HORIZONTAL);
             titleRow.setGravity(Gravity.CENTER_VERTICAL);
+            titleRow.setAlpha(usable ? 1f : 0.4f);
             TextView label = ui.text("灯 " + (lamp + 1), 13f, Ui.TEXT);
             label.setTypeface(Ui.MEDIUM);
             titleRow.addView(label, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -959,6 +1029,8 @@ public class MainActivity extends Activity {
             box.addView(titleRow, ui.lp(-1, -2, 8, 0));
 
             SeekBar slider = ui.slider(199, timingMsToProgress(initial));
+            slider.setEnabled(usable);
+            slider.setAlpha(usable ? 1f : 0.4f);
             slider.setOnSeekBarChangeListener(new SimpleSeek() {
                 @Override
                 public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
@@ -1205,7 +1277,7 @@ public class MainActivity extends Activity {
         if (token == null || token.length() < 2 || token.charAt(0) != 'w') return -1;
         try {
             int t = Integer.parseInt(token.substring(1));
-            if (t >= 0 && t <= 10) return t;
+            if (t >= 0 && t <= WORK_MODE_USABLE_MAX) return t;
         } catch (Exception ignored) {
         }
         return -1;
@@ -1241,7 +1313,7 @@ public class MainActivity extends Activity {
             int t = customTypeOf(moduleOrder.get(i));
             if (t >= 0 && !workTimingOn[t]) moduleOrder.remove(i);
         }
-        for (int t = 0; t <= 10; t++) {
+        for (int t = 0; t <= WORK_MODE_USABLE_MAX; t++) {
             if (workTimingOn[t] && !moduleOrder.contains("w" + t)) moduleOrder.add("w" + t);
         }
     }
@@ -1249,7 +1321,7 @@ public class MainActivity extends Activity {
     private void restoreDefaultModules() {
         moduleOrder.clear();
         for (int m : EFF_MODE) moduleOrder.add("p" + m);
-        for (int t = 0; t <= 10; t++) {
+        for (int t = 0; t <= WORK_MODE_USABLE_MAX; t++) {
             if (workTimingOn[t]) moduleOrder.add("w" + t);
         }
         repairLastMode();
@@ -1742,8 +1814,9 @@ public class MainActivity extends Activity {
         box.addView(effectBar, ui.lp(-1, -2, 2, 0));
 
         box.addView(ui.text("四颗灯的颜色", 12f, Ui.SUB), ui.lp(-1, -2, 14, 0));
-        box.addView(ui.text("每颗灯都可以单独改颜色，点一下对应的圆点。", 10.5f, Ui.FAINT),
-                ui.lp(-1, -2, 3, 0));
+        final TextView colorHelp = ui.text("每颗灯都可以单独改颜色，点一下对应的圆点。",
+                10.5f, Ui.FAINT);
+        box.addView(colorHelp, ui.lp(-1, -2, 3, 0));
         LinearLayout colorRow = new LinearLayout(this);
         colorRow.setOrientation(LinearLayout.HORIZONTAL);
         fillStageColorRow(colorRow, pickedColors);
@@ -1753,7 +1826,7 @@ public class MainActivity extends Activity {
         final TextView timingToggle = ui.chip("每颗灯的快慢：自动", false);
         timingToggle.setTextSize(12f);
         box.addView(timingToggle, ui.lp(-1, ui.dp(36), 2, 0));
-        TextView timingHelp = ui.text(
+        final TextView timingHelp = ui.text(
                 "往右调大：变化更慢；往左调小：变化更快。"
                         + "四颗灯设成不一样，看起来会前后错开，像流动或拖尾。",
                 10.5f, Ui.FAINT);
@@ -1820,24 +1893,54 @@ public class MainActivity extends Activity {
             public void run() {
                 int v = kind[0] == STAGE_PRESET ? EFF_MODE[presetPick[0]] : officialPick[0];
                 modeLab.setText("当前：" + stageEffectTitle(kind[0], v));
+                String colorText = "每颗灯都可以单独改颜色，点一下对应的圆点。";
+                String timeText = "往右调大：变化更慢；往左调小：变化更快。"
+                        + "四颗灯设成不一样，看起来会前后错开，像流动或拖尾。";
+                if (kind[0] == STAGE_OFFICIAL) {
+                    int support = workModeTimingSupport(v);
+                    if (support == 0) {
+                        timeText = "这个灯效不看快慢，下面的滑块不会生效。";
+                    } else if (support == 1) {
+                        colorText = "这个灯效只用第一颗灯的颜色，后面三颗的颜色不生效。";
+                        timeText = "往右调大：变化更慢；往左调小：变化更快。"
+                                + "这个灯效只用第一颗灯的快慢，后面的滑块不会生效。";
+                    }
+                } else if (v == 0) {
+                    timeText = "常亮不看快慢，下面的滑块不会生效。";
+                } else if (v == 11) {
+                    colorText = "关闭状态不显示颜色。";
+                    timeText = "关闭状态不看快慢。";
+                }
+                colorHelp.setText(colorText);
+                timingHelp.setText(timeText);
             }
         };
 
         final Runnable applyTimingState = new Runnable() {
             @Override
             public void run() {
+                int v = kind[0] == STAGE_PRESET ? EFF_MODE[presetPick[0]] : officialPick[0];
+                int support = stageTimingSupport(kind[0], v);
                 boolean manual = timingOn[0];
-                timingToggle.setText(manual ? "每颗灯的快慢：手动" : "每颗灯的快慢：自动");
-                timingToggle.setEnabled(kind[0] == STAGE_PRESET);
-                timingToggle.setAlpha(kind[0] == STAGE_PRESET ? 1f : 0.85f);
+                if (support == 0) {
+                    timingToggle.setText("每颗灯的快慢：不用调");
+                } else if (kind[0] == STAGE_OFFICIAL && support == 1) {
+                    timingToggle.setText("每颗灯的快慢：只用第一颗灯");
+                } else {
+                    timingToggle.setText(manual ? "每颗灯的快慢：手动" : "每颗灯的快慢：自动");
+                }
+                boolean toggleEnabled = kind[0] == STAGE_PRESET && support > 0;
+                timingToggle.setEnabled(toggleEnabled);
+                timingToggle.setAlpha(toggleEnabled ? 1f : 0.85f);
                 for (int lamp = 0; lamp < 4; lamp++) {
+                    boolean on = manual && (support == 4 || (support == 1 && lamp == 0));
                     SeekBar bar = timingBars[lamp];
                     if (bar != null) {
-                        bar.setEnabled(manual);
-                        bar.setAlpha(manual ? 1f : 0.4f);
+                        bar.setEnabled(on);
+                        bar.setAlpha(on ? 1f : 0.4f);
                     }
                     if (timingVals[lamp] != null) {
-                        timingVals[lamp].setAlpha(manual ? 1f : 0.4f);
+                        timingVals[lamp].setAlpha(on ? 1f : 0.4f);
                     }
                 }
             }
@@ -1850,8 +1953,9 @@ public class MainActivity extends Activity {
                 styleChip(officialChip, kind[0] == STAGE_OFFICIAL);
                 updatingEffect[0] = true;
                 if (kind[0] == STAGE_OFFICIAL) {
-                    effectBar.setMax(10);
-                    effectBar.setProgress(Math.max(0, Math.min(10, officialPick[0])));
+                    effectBar.setMax(WORK_MODE_USABLE_MAX);
+                    officialPick[0] = Math.max(0, Math.min(WORK_MODE_USABLE_MAX, officialPick[0]));
+                    effectBar.setProgress(officialPick[0]);
                     timingOn[0] = true;
                 } else {
                     effectBar.setMax(EFF_MODE.length - 1);
@@ -1887,6 +1991,7 @@ public class MainActivity extends Activity {
                 if (kind[0] == STAGE_PRESET) presetPick[0] = progress;
                 else officialPick[0] = progress;
                 updateEffectLabel.run();
+                applyTimingState.run();
                 if (fromUser) tick();
             }
         });
@@ -2154,7 +2259,11 @@ public class MainActivity extends Activity {
             workTimingOn[i] = true;
         }
         loadModuleOrder();
-        if (workModeOn && !workTimingOn[workMode]) workModeOn = false;
+        boolean migrated = false;
+        if (workModeOn && (!isWorkModeUsable(workMode) || !workTimingOn[workMode])) {
+            workModeOn = false;
+            migrated = true;
+        }
         if (mode != 11 && !isPresetAvailable(mode)) {
             int fb = firstAvailablePreset();
             mode = fb >= 0 ? fb : (workModeOn ? 0 : 11);
@@ -2210,6 +2319,14 @@ public class MainActivity extends Activity {
                 }
             }
         }
+        for (int i = stages.size() - 1; i >= 0; i--) {
+            Stage s = stages.get(i);
+            if (s.kind == STAGE_OFFICIAL && !isWorkModeUsable(s.value)) {
+                stages.remove(i);
+                migrated = true;
+            }
+        }
+        if (migrated) save();
     }
 
     private final Runnable saveTask = new Runnable() {
@@ -2301,15 +2418,26 @@ public class MainActivity extends Activity {
 
     private String capText() {
         if (mode == 11) return "已关闭 · 光环熄灭";
-        if (workModeOn && workTimingOn[workMode]) {
-            return workModeLabel() + " · 已手动调四颗灯的快慢（预览沿用原模式）";
+        if (workModeOn) {
+            if (!isWorkModeUsable(workMode)) return "这个灯效当前调不了";
+            int support = workModeTimingSupport(workMode);
+            if (support == 0) return "官方 " + workModeLabel() + " · 不看快慢（预览沿用原模式）";
+            if (support == 1) return "官方 " + workModeLabel() + " · 只用第一颗灯（预览沿用原模式）";
+            if (workTimingOn[workMode]) {
+                return workModeLabel() + " · 已手动调四颗灯的快慢（预览沿用原模式）";
+            }
+            return "官方 " + workModeLabel() + " · 预览沿用原模式";
         }
-        if (workModeOn) return "官方 " + workModeLabel() + " · 预览沿用原模式";
         return EFF_NAME[idxOf(mode)] + " · " + speedText();
     }
 
     private String speedText() {
-        if (workModeOn && workTimingOn[workMode]) return "已手动调四颗灯的快慢";
+        if (workModeOn) {
+            int support = workModeTimingSupport(workMode);
+            if (support == 0) return "不看快慢";
+            if (support == 1) return "只用第一颗灯";
+            if (workTimingOn[workMode]) return "已手动调四颗灯的快慢";
+        }
         if (mode == 2) return "心跳 1.2 秒";
         if (mode == 3) return "脉冲 0.9 秒";
         if (mode == 4) return "闪烁 0.5 秒";
@@ -2323,7 +2451,12 @@ public class MainActivity extends Activity {
     }
 
     private String speedLabel() {
-        if (workModeOn && workTimingOn[workMode]) return "已手动调四颗灯的快慢";
+        if (workModeOn) {
+            int support = workModeTimingSupport(workMode);
+            if (support == 0) return "不看快慢";
+            if (support == 1) return "只用第一颗灯";
+            if (workTimingOn[workMode]) return "已手动调四颗灯的快慢";
+        }
         if (mode == 2) return "1.2 秒（定速）";
         if (mode == 3) return "0.9 秒（定速）";
         if (mode == 4) return "0.5 秒（定速）";

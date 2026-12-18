@@ -1,6 +1,6 @@
 # OriginOS 6 / OriginOS 7 vlight 驱动与 HAL 核对
 
-> 2026-12-19 · 对应 MonsterHalo v22.2
+> 2026-12-19 · 对应 MonsterHalo v22.3
 
 本文记录 OOS6 / OOS7 的 vlight HAL、`/dev/vlight` 驱动与 312 / 304 字节命令关系的静态核对结果，以及它对执行器协议选择的直接影响。核对对象是官方固件里的真实二进制，不是推测。
 
@@ -20,6 +20,8 @@
 4. `aw2027_do_ioctl` 和 `aw22xxx_do_ioctl` 都是模块内部的日志/函数名字符串；两代模块里都能看到，不是“OOS6 和 OOS7 用了两套完全独立的驱动”。
 
 5. v22.0 的执行器改为先读取 `ro.build.version.sdk`：SDK 36（Android 16）先发 304，SDK 37（Android 17）先发 312；判断失败仍回退另一个协议。OOS6 启动时不必再故意发一次注定失败的 312。
+
+6. 312/304 结构的第 0 个字段是底层 `LED_CUSTOM_RUN_TYPE`，不是 HAL 的 `WorkMode` 编号。v22.3 按 BTF 核对：两代底层类型 0–6 对应常亮、呼吸、呼吸循环、跑马、跑马循环、流光、流光循环；OOS6 的 WorkMode 只到 8，OOS7 到 10。当前 312 处理路径只处理 0–6，Type 7–10 在 App 里置灰。
 
 ## 数据来源
 
@@ -63,7 +65,7 @@ OOS6 包内 manifest 的版本是 2，OOS7 实机是 3。OOS7 实机的 VINTF �
 
 OOS7 的服务名为 `vendor.vlight-default`，接口为 `vendor.vivo.hardware.vlight.IVlight/default`，运行用户是 `system`。检查时 pid 为 1837，**只有 1 个线程**，seccomp 为 0。v22.1 的执行器要求目标必须是单线程，并在 attach 前用 `/proc/<pid>/task` 核对线程数；如果系统更新后该服务变成多线程，执行器会拒绝接管并在状态里报告，而不是只拦主线程假装成功。
 
-OOS6 `16.1.19.14.W10` 的 `vendor.vivo.hardware.vlight-service` 没有实机运行数据，但静态反汇编显示其启动主流程依次是：`ABinderProcess_setThreadPoolMaxThreadCount(0)` → `AServiceManager_addService` → `ABinderProcess_joinThreadPool`。OOS7 服务的启动顺序相同。按 libbinder 的语义，线程池上限为 0 时不会另外创建 Binder 工作线程，因此该 OOS6 版本的预期线程数也是 1，但仍需 OOS6 实机的 `threads` 字段确认。OOS6 服务的静态调用点还显示 SET 使用 `ioctl(fd, 0xC1307612, ...)`，STOP 使用 `ioctl(fd, 0x4020760F, ...)`，与执行器现在的拦截规则一致。OOS6 服务链接 `vendor.vivo.hardware.vlight-V2-ndk.so`，OOS7 链接 V3；执行器是按 syscall 拦截，不依赖 AIDL 接口版本。
+OOS6 `16.1.19.14.W10` 的 `vendor.vivo.hardware.vlight-service` 没有实机运行数据，但静态反汇编显示其启动主流程依次是：`ABinderProcess_setThreadPoolMaxThreadCount(0)` → `AServiceManager_addService` → `ABinderProcess_joinThreadPool`。OOS7 服务的启动顺序相同。按 libbinder 的语义，线程池上限为 0 时不会另外创建 Binder 工作线程，因此该 OOS6 版本的预期线程数也是 1，但仍需 OOS6 实机的 `threads` 字段确认。OOS6 服务的静态调用点显示 SET 使用 `ioctl(fd, 0xC1307612, ...)`，vlight 的 STOP 使用 `ioctl(fd, 0x760F, ...)`；`0x4020760F` 是同一个服务发往 `/dev/blight` 的命令，不是 vlight。OOS6 服务链接 `vendor.vivo.hardware.vlight-V2-ndk.so`，OOS7 链接 V3；执行器是按 syscall 拦截，不依赖 AIDL 接口版本。
 
 OOS7 的服务/接口库字符串里能看到这些 AIDL 方法名：
 
@@ -93,6 +95,15 @@ lib/modules/leds-aw22xxx.ko
 （OOS6 的运行信息来自 @抉择，本次没有在 OOS6 实机上运行 `lsmod`，因此不对其 sysfs 做额外断言。OOS7 实机 `lsmod` 显示模块名为 `leds_aw22xxx`，LED class 为 `/sys/class/leds/aw22xxx_led`。）
 
 模块是 AArch64 可重定位 ELF，`.symtab` 保留，能直接看到 `aw22xxx_ioctl`、`aw22xxx_ioctl_handler`、`aw22xxx_i2c_probe` 等本地符号。驱动通过 `/dev/vlight` 暴露字符设备；`aw22xxx_ioctl` 是薄包装，主体在 `aw22xxx_ioctl_handler`。
+
+## 底层灯效类型与结构体差异（v22.3 补充）
+
+- OOS6 和 OOS7 的驱动 `.BTF` 都保留了类型信息。312/304 结构的类型是 `led_custom_config`：OOS6 为 304 字节，OOS7 为 312 字节；OOS7 在 +0x128 增加了 `Imax`，`cycleTime` 从 +0x128 移到 +0x130。两代 `led_list` 都是 10 项，每项 `led_single` 28 字节（`ledNo`、`argb`、四个时间段、`relative`）。
+- 两代 HAL 的 `setCustomLightEffect` 都把 WorkMode 映射到底层类型：1→1、2→0、4→2、5→3、6→4、7→5、8→6；OOS7 另外 9→7、10→8；0（FLASH）和 3（FLASH_CYCLE）在这个多灯自定义路径里不做映射。OOS7 的 `LED_CUSTOM_RUN_TYPE` 还有 7（LASER）、8（LASER_CYCLE）、9（LED_TYPE_ALL）；OOS6 只有 0–6 和 7（LED_TYPE_ALL）。
+- `aw22xxx_ioctl_handler` 的静态分发只看到底层 0–6 的专用处理；7 以上不进入这些分支。App 因此只提供 0–6，7–10 置灰。
+- 逐灯参数的使用范围：底层 0（常亮）读取四颗灯的颜色但不使用四段时间；1/2（呼吸类）只读取第一颗灯的颜色和四段时间；3–6（跑马/流光及循环）按项处理四颗灯的颜色、四段时间和 `relative`。BTF 里 `led_single` 偏移 0x18 的官方名字是 `relative`，旧 App 界面把它叫 `u18`。
+- OOS6 和 OOS7 的 vlight 服务都用 `ioctl(0x760F)` 停止；`0x4020760F` 是同一个服务发给 `/dev/blight` 的停止命令，驱动 `/dev/vlight` 并不接收它。执行器按 fd 对应的 `rdev` 只拦 vlight，所以之前记录的“OOS6 vlight 会发 0x4020760F”是看错了设备路径。
+- OOS6 的 WorkMode 枚举到 8（无 LASER）；OOS7 的 WorkMode 枚举到 10（有 LASER / LASER_CYCLE），但当前 App 走的是 312 自定义灯效路径，9/10 无法使用。
 
 ## 关键反汇编证据
 
@@ -164,7 +175,7 @@ v22.0 起保留回退逻辑，并加了按 SDK 的优先选择，这覆盖 304 /
 - App 系统检查改为按 `Build.VERSION.SDK_INT` 放行 Android 16 / 17；其它版本才显示“未验证”提示。
 - App 页脚、技术说明、源码注释同步为两代支持；“面具”提示改为通用 root 管理器提示。
 - v22.1 起执行器在接管前校验目标的 exe、argv0、UID 1000 和线程数；线程数不是 1 时拒绝接管，状态新增 `intercept_ok` 表示拦截链路健康。
-- 原有 8 个预设、官方 Type 0–10 模块、时序编辑、多段、保存和长按管理功能保持不变。
+- 原有 8 个预设、Type 0–6 自定义模块、时序编辑、多段、保存和长按管理功能保持不变；Type 7–10 当前调不了，在 App 中置灰。
 
 ## 已知边界
 

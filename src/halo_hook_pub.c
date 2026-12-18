@@ -57,7 +57,7 @@ static void on_sig(int s) { (void)s; g_stop = 1; }
 #define CMD_EFF    0xc020760cUL
 #define CMD_STOP   0x0000760fUL
 #define SZ 312
-#define HALO_VERSION "22.2"
+#define HALO_VERSION "22.3"
 
 /* 协议选择：-1=未探测，0=312 字节(Android 17)，1=304 字节(Android 16)。
  * 反汇编确认这两代驱动只认各自编译出的结构大小；首次下发先按 SDK 的偏好试，
@@ -131,12 +131,12 @@ static int   speed_ms = 0;
 static int   u18_ms = 0;
 static int   amp = 100;
 
-// 官方 WorkMode 覆盖：App 在“+”开发界面里选 0–10。
-// 没配逐灯时序时只替换 312.type；配了 work_timing_<type> 时改用四灯 t1–t4/u18。
+// 底层灯效覆盖：App 在“+”界面里选类型；当前 App 只用 Type 0–6。
+// 没配逐灯时序时只替换 type；配了 work_timing_<type> 时改用四灯 t1–t4/u18。
 // 默认关闭，关闭时原有映射不变。
 static int   work_mode_on = 0;
 static int   work_mode = 0;
-static int   work_timing_on = 0;       // 选中的官方 type 是否带自定义逐灯时序
+static int   work_timing_on = 0;       // 选中的灯效类型是否带自定义逐灯时序
 static int   work_timing[4][5];        // 每灯 t1,t2,t3,t4,u18
 static int   g_last_type = 0;
 
@@ -150,10 +150,10 @@ static int   g_last_type = 0;
 #define STAGE_WORKMODE 1
 typedef struct {
     int kind;              // STAGE_PRESET / STAGE_WORKMODE
-    int value;             // preset mode 或官方 WorkMode 0-10
+    int value;             // preset mode 或底层灯效编号 0-10（当前 App 只用 0-6）
     uint32_t colors[4];    // 四灯独立颜色
     int ms;
-    int timing_on;         // 1=使用下方四灯时序；官方 Type 固定为 1
+    int timing_on;         // 1=使用下方四灯时序；底层灯效段固定为 1
     int timing[4][5];      // 每灯 t1,t2,t3,t4,u18
 } stage_item;
 static int stages_n = 0;
@@ -507,7 +507,7 @@ static int apply_light(const effect_cfg *cfg, int *last_type) {
         tz[0] = p / 4; tz[1] = p / 4; tz[2] = p / 4; tz[3] = p / 4;
     }
 
-    // 只选官方 type 时沿用原时间模板；该 type 或分段配了逐灯时序则用它，
+    // 只选底层灯效类型时沿用原时间模板；该类型或分段配了逐灯时序则用它，
     // totalTime 按实验值固定为 0x7FFFFFFF。
     int custom = cfg->work_timing_on;
     int tl[4][4];
@@ -535,7 +535,7 @@ static void apply_effective(const char *why) {
     cfg.period = speed_ms >= 300 ? speed_ms : 2000;
 
     // 顶部光环开关关掉（mode=11）就全灭；多段总开关关掉时也不覆盖。
-    // 官方 WorkMode 覆盖时忽略多段，保留基础效果的颜色/时序模板。
+    // 底层灯效覆盖时忽略多段，保留基础效果的颜色/时序模板。
     int stage_active = 0;
     if (mode_code != 11 && !work_mode_on && stages_n > 0 && stages_on) {
         if (g_stage_idx >= stages_n) g_stage_idx = 0;
@@ -779,7 +779,7 @@ static void parse_stages(const char *s) {
 
 // 新格式（stages2）：
 // kind,value,ms,timingOn,c0,c1,c2,c3,t0,t1,...,t19;...
-// kind=0 预设 mode，value 取 EFF_MODE；kind=1 官方 WorkMode，value 取 0-10。
+// kind=0 预设 mode，value 取 EFF_MODE；kind=1 底层灯效，value 取 0-10（当前 App 只写 0-6）。
 // 每个 stage 必须正好 28 个字段；任何字段非法都返回 -1，让调用方回退旧 stages。
 static int parse_stages2(const char *s) {
     if (!s || !*s) {
