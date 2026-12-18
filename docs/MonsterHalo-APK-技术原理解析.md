@@ -2,7 +2,7 @@
 
 > 说明：下文里的路径均为**仓库相对路径**（如 `app/`、`src/`、`docs/`）。本文以对外版（包名 `com.monsterhalo.pub`、执行器 `halo_hook_pub`）为例。
 
-> 更新于 2026-12-19 · 对应 versionName 22.4 / versionCode 229
+> 更新于 2026-12-19 · 对应 versionName 22.5 / versionCode 230
 > 配套执行器：halo_hook_pub（v22.4，312/304 字节双协议）
 > 设备：iQOO 13（V2408A）
 > 驱动/HAL 静态核对记录：docs/OriginOS6-OOS7-vlight驱动逆向.md
@@ -114,7 +114,7 @@
 
 关键参数：
 - `--min-sdk-version 26` / `--target-sdk-version 37`
-- `--version-code 229` / `--version-name 22.4`
+- `--version-code 230` / `--version-name 22.5`
 - 签名包含 v1 文件和 v2/v3 方案；构建门禁强制校验 v2/v3（minSdk 26 下 v1 非必需）
 - `build-hook.sh` 使用 `-static-pie`、stack protector、FORTIFY_SOURCE、RELRO/NOW、strip 和 `-Wall -Wextra`；编译后强制校验 ELF 架构和公私版路径，x86 或混版结果不会覆盖执行器资产，并通过 `src/halo_hook_pub.sha256` 交给打包脚本校验
 - `build-pub.sh` 在签名后校验证书指纹、v2/v3 签名、zipalign、包名版本、执行器哈希和 APK 内执行器哈希；通过后才用临时产物替换 `HaloControlPub.apk`。签名口令通过 `KS_PASS` / `KEY_PASS` 环境变量传入，不进入命令行
@@ -186,7 +186,7 @@ GREEN   = 0xFF3DDC84
 | `halo_phone.png` | 机身 + 相机模组 + 四摄，460×434，透明底（泛洪抠掉卡片背景） |
 | `halo_ring0..3.png` | 官方光环按**左上/右上/左下/右下**四个灯位切开，白色 + alpha，含官方光晕 |
 
-四个角是这样切出来的：对每个像素算它相对环中心 `(180.5, 182)` 的角度，左上/右上/左下/右下四个方向（-135°/-45°/135°/45°）各给一个 `cos²` 权重并归一化，相邻角之间自动羽化。界面编号与硬件顺序一致：1 左上、2 右上、3 左下、4 右下。
+四个角是这样切出来的：对每个像素算它相对环中心 `(180.5, 182)` 的角度，左上/右上/左下/右下四个方向（-135°/-45°/135°/45°）各给一个 `cos²` 权重并归一化，相邻角之间自动羽化。四个角的颜色位置不变；v22.5 只把颜色区圆圈里的显示编号做成左上 2、右上 1、左下 3、右下 4，颜色、时序和下发通道都没有交换。
 
 App 给每层套一个 `PorterDuffColorFilter`，在透明图层里用 `PorterDuff.Mode.ADD` 按各灯权重相加，再把整层盖到机身上；这样两个角交界处是两色混合，不会后画的一层把先画的盖暗。亮度仍由当前模式给每层一个 alpha。
 
@@ -531,6 +531,7 @@ cd /data/adb/monster_halo_pub && setsid ./halo_hook_pub >halo_hook_pub.log 2>&1 
 - v22.1 的锁范围、目标身份校验、fail-closed 和发布门禁通过了本地编译、静态检查与构建验证；本次没有在真机上重新跑 OOS6/OOS7 动态测试
 - v22.3 的灯效名称、可用范围、旧分段清理，以及不生效滑块的置灰只经过本地编译、静态检查和构建验证；没有在真机上做完整交互测试
 - v22.4 的预览灯位、四角着色和颜色区位置标签只经过本地遮罩合成检查、编译与构建验证；没有在真机上做完整交互测试
+- v22.5 只交换颜色区圆圈内 1、2 的显示编号，预览位置和下发数据不变；已通过本地编译与构建验证，没有在真机上做完整交互测试
 - 系统光效总开关是单独一套（`vivo_rear_lighting_effects_state`），和官方页面那个开关不是一回事
 - 临时 root：重启后要手动拉起执行器
 - 安装必须走 `/data/local/tmp`，不能从 `/sdcard` 直接装

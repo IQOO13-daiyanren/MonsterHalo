@@ -55,6 +55,8 @@ public class MainActivity extends Activity {
     private static final int WORK_MODE_USABLE_MAX = 6;
     // 四颗灯在背板上的真实位置，编号与下发顺序一致。
     private static final String[] LAMP_POSITION_NAME = {"左上", "右上", "左下", "右下"};
+    // 只交换颜色区圆圈里的 1、2 显示编号；位置标签和下发通道不变。
+    private static final String[] LAMP_COLOR_NUMBER = {"2", "1", "3", "4"};
     private static final String[] WORK_MODE_EFFECT_NAME = {
             "常亮", "呼吸", "呼吸循环", "跑马", "跑马循环", "流光", "流光循环"
     };
@@ -1636,6 +1638,7 @@ public class MainActivity extends Activity {
             wrap.setOrientation(LinearLayout.VERTICAL);
             wrap.setGravity(Gravity.CENTER_HORIZONTAL);
             TextView dot = ui.lampDot(i, cols[i], false);
+            dot.setText(LAMP_COLOR_NUMBER[i]);
             dot.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
