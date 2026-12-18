@@ -2,8 +2,8 @@
 
 > 说明：下文里的路径均为**仓库相对路径**（如 `app/`、`src/`、`docs/`）。本文以对外版（包名 `com.monsterhalo.pub`、执行器 `halo_hook_pub`）为例。
 
-> 写于 2026-12-18 · 对应 versionName 21.18 / versionCode 223
-> 配套执行器：halo_hook_pub（v15 逻辑）
+> 写于 2026-12-19 · 对应 versionName 21.19 / versionCode 224
+> 配套执行器：halo_hook_pub（v15 逻辑，312/304 字节双协议）
 > 设备：iQOO 13（V2408A）
 
 ---
@@ -13,7 +13,7 @@
 **APK 是个纯参数面板，一个像素都不碰硬件。**
 
 它只做三件事：把用户在界面上的操作写进 `SharedPreferences`、读一个状态文件、画一张示意预览图。
-真正控制灯的是 root 侧那个 C 写的执行器 `halo_hook_pub`——它轮询 prefs、直接给 `/dev/vlight` 发 312 字节 ioctl、并用 ptrace 拦住官方 HAL 的 stop。
+真正控制灯的是 root 侧那个 C 写的执行器 `halo_hook_pub`——它轮询 prefs、直接给 `/dev/vlight` 发 312/304 字节 ioctl、并用 ptrace 拦住官方 HAL 的 stop。
 
 所以"APK 的实现原理"必须连执行器一起讲，否则只讲了一半。
 
@@ -46,7 +46,7 @@
 │    → 每 2s 写 halo_status.json                       │
 │                                                     │
 │  apply_light()                                       │
-│    open(/dev/vlight) → ioctl(CMD_SET, 312 字节)       │
+│    open(/dev/vlight) → ioctl(CMD_SET, 312/304 字节)   │
 │                                                     │
 │  ptrace 主循环                                        │
 │    PTRACE_ATTACH vlight-service                      │
@@ -78,7 +78,7 @@
 
 ### 3.3 只有 `/dev/vlight` 能给到四灯
 
-四灯独立的能力只存在于这个字符设备的 ioctl 里（312 字节结构，见第五节）。而 `/dev/vlight` 是 root-only——**普通 App 根本打不开**。
+四灯独立的能力只存在于这个字符设备的 ioctl 里（312/304 字节结构，见第五节）。而 `/dev/vlight` 是 root-only——**普通 App 根本打不开**。
 
 ### 3.4 还需要一个人"看着"官方 HAL
 
@@ -88,7 +88,7 @@
 
 ### 3.5 结论
 
-> App 出参数 → root 执行器出权限和 312 字节 → ptrace 保住灯不被 HAL 关掉
+> App 出参数 → root 执行器出权限和 312/304 字节 → ptrace 保住灯不被 HAL 关掉
 > → 状态文件让 App 知道它还活着。
 
 每一环都对应一个绕不过去的限制。
@@ -113,7 +113,7 @@
 
 关键参数：
 - `--min-sdk-version 26` / `--target-sdk-version 37`
-- `--version-code 223` / `--version-name 21.18`
+- `--version-code 224` / `--version-name 21.19`
 - 签名 v1 + v2（apksigner 默认还会带 v3）
 - `build-hook.sh` 使用 `-static-pie`、stack protector、FORTIFY_SOURCE、RELRO/NOW、strip 和 `-Wall -Wextra`；编译后会检查 ELF 架构，x86 结果不会覆盖执行器资产
 
@@ -280,7 +280,7 @@ App 每 2 秒读 `getExternalFilesDir()/halo_status.json`：
 - 文件新鲜但没有 `attached` 字段（老执行器）：琥珀点「旧执行器 · 未验证」，不再显示“已连接”
 - 否则 → 灰点「未连接」
 
-执行器每 2 秒写这个文件；`attached` 表示是否真的 ptrace 接管了 `vlight-service`，`apply_ok` 表示最近一次下发是否成功，`type` 是最近一次实际下发的 312 type，`threads` 是接管时看到的 vlight-service 线程数（大于 1 说明只跟踪主线程可能漏拦截），`errno` / `pid` / `fw` / `last_ok` 用于排查。
+执行器每 2 秒写这个文件；`attached` 表示是否真的 ptrace 接管了 `vlight-service`，`apply_ok` 表示最近一次下发是否成功，`type` 是最近一次实际下发的 312/304 type，`threads` 是接管时看到的 vlight-service 线程数（大于 1 说明只跟踪主线程可能漏拦截），`errno` / `pid` / `fw` / `last_ok` 用于排查。
 
 状态文件内容：
 
@@ -324,7 +324,9 @@ watcher 线程：
 
 **为什么去重**：每次 SET 都会触发驱动 `cancel_work_sync + aw22xxx_led_init`，重复下发会出现 16ms 的过渡闪。
 
-### 5.3 模式 → 312 参数
+### 5.3 模式 → 312/304 参数
+
+Android 17 / OriginOS 17.0 使用 312 字节命令 `ioctl(0xC1387612)`；OriginOS 6 / Android 16 的 `aw2027` 驱动使用前 304 字节命令 `ioctl(0xC1307612)`，前 296 字节的字段布局完全一致。执行器第一次下发时先试 312 字节，失败后自动回退 304 字节并缓存协议。
 
 312 字节布局：
 
@@ -345,7 +347,7 @@ watcher 线程：
 
 下发：`ioctl(fd, 0xc1387612, buf)`。`0xc1387612` = `CMD_SET`。
 
-| App mode | 名称 | 312 参数 |
+| App mode | 名称 | 312/304 参数 |
 |---|---|---|
 | 0 | 常亮 | type 0，t=1000,0,1000,0，tt=0x7FFFFFFF |
 | 1 | 呼吸 | type 3，t = period/4 ×4 |
@@ -403,14 +405,14 @@ App 的“效果”卡片里有“+”方框，点开后先列出 Type 0–Type 
 4. `syscall_info.entry.nr` 是 syscall 号，**ioctl = 29**
 5. `syscall_info.entry.args[1]` 是 ioctl 的 request（cmd）；命中后读回 `user_pt_regs`，把 `regs[1]` 改成 0，再 `PTRACE_SETREGSET` 写回 → 这次 ioctl 参数非法，直接失败（不是改 fd）
 6. 命中前还会看 `args[0]` 对应的 `/proc/<pid>/fd/<fd>`，用 `st_rdev` 确认它和 `/dev/vlight` 是同一个字符设备；不是同一设备就放行。若读 `/proc` 失败则回退旧行为，避免权限问题把正常拦截关掉
-7. 若 `GET_SYSCALL_INFO` 失败会限速记日志；Android 17 / Linux 6.6 内核支持这个接口
+7. 若 `GET_SYSCALL_INFO` 失败会限速记日志；Android 16/17 的 Linux 6.6 内核支持这个接口
 
 要吞的命令（按当前有效 mode 判断：mode=11 包括多段里的“关闭”阶段；官方 WorkMode 覆盖时不取多段 stage）：
 
 | 命令 | 什么时候吞 |
 |---|---|
-| `0x760f` | 仅在光环开启时吞（保护我们的效果）；关闭光环（含多段关闭阶段）时完全放行，让官方 UI 能正常关掉官方灯效 |
-| `0xc1387612` | 仅 `filter=block` 且光环开启时；关闭光环后一律放行 |
+| `0x760f` / `0x4020760f` | 仅在光环开启时吞（保护我们的效果）；关闭光环（含多段关闭阶段）时完全放行，让官方 UI 能正常关掉官方灯效。OOS6 HAL 发的是带方向/长度位的 `0x4020760f`，所以比较低 16 位 |
+| `0xc1387612` / `0xc1307612` | 仅 `filter=block` 且光环开启时；关闭光环后一律放行。OOS7 用前者，OOS6 用后者 |
 | `0xc020760c` | 同上，仅 `filter=block` 且光环开启时 |
 
 **只拦 vlight-service 的调用**——执行器自己直发 `/dev/vlight` 不经过它，完全不受影响。
@@ -460,7 +462,7 @@ cd /data/adb/monster_halo_pub && setsid ./halo_hook_pub >halo_hook_pub.log 2>&1 
 4. watcher：150ms 轮询发现变化 → 300ms 防抖
 5. load_prefs_once() 读 XML
 6. apply_effective()：指纹变化 → apply_light(5, cols, period)
-7. open(/dev/vlight) → 填 312 字节 → ioctl(0xc1387612)
+7. open(/dev/vlight) → 填 312 字节 → ioctl(0xc1387612)；OOS6 首次失败后回退 304 字节 0xc1307612
 8. 驱动收到 type 5 → flowing_effect_play → 相位表 → 灯流动
 9. 0.82s 后 HAL 调 stopLight(0x760f) → 被 ptrace 改成 cmd=0 → 失败
 10. 灯继续流动
@@ -483,12 +485,12 @@ cd /data/adb/monster_halo_pub && setsid ./halo_hook_pub >halo_hook_pub.log 2>&1 
 | 读 `/sys/class/leds/aw22xxx_led/reg` | `reg_show` 有 bug，读一次打乱芯片（灯乱/灭） |
 | 写 `0x05 / 0x0E` 寄存器 | 电源/保护，**上次过流硬重启**（文档第 17 行） |
 | kill `vlight-service`、unbind 灯驱动 | 丢状态 |
-| 传超范围参数 | brightness ≤ 100，312 通道压 200 |
+| 传超范围参数 | brightness ≤ 100，312/304 通道压 200 |
 | 跑 frida-server | 会 setenforce 0 跑死系统 → 强制重启 → 掉 root |
 
 执行器当前只碰：
 - `/sys/class/leds/aw22xxx_led/effect`（读到 0x00 才写 1，写完回读）
-- `/dev/vlight` 的 312 ioctl
+- `/dev/vlight` 的 312/304 ioctl
 - prefs / 状态文件
 
 **没有**写 0x05/0x0E、没有读 reg、没有写分区、没有 kill 服务。
@@ -536,4 +538,10 @@ cd /data/adb/monster_halo_pub && setsid ./halo_hook_pub >halo_hook_pub.log 2>&1 
 
 ## 十、一句话总结
 
-**APK 是遥控器，执行器是手，SharedPreferences 是那根线，312 字节是灯听得懂的方言，ptrace 是按住官方 HAL 不让它关灯的那只手。**
+**APK 是遥控器，执行器是手，SharedPreferences 是那根线，312/304 字节是灯听得懂的方言，ptrace 是按住官方 HAL 不让它关灯的那只手。**
+
+---
+
+## 十一、致谢
+
+- **抖音 @抉择**：提供并授权合入 OriginOS 6 / Android 16 / 内核 6.6.89 的 304 字节协议适配与真机验证。

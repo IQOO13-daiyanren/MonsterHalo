@@ -1,8 +1,9 @@
 /* 玩机小白，有漏洞勿喷。
- * 仅限 iQOO 13（V2408A）· Android 17 / PD2408D_A_17.2.13.3.W10 实测。
+ * 仅限 iQOO 13（V2408A）。Android 17 / OriginOS 17.0 的 312 字节协议已实测；
+ * OriginOS 6 / Android 16 / 6.6.89 的 304 字节协议由抖音 @抉择 实测并授权合入。
  */
 // halo_hook_pub / halo_hook17（同一份逻辑，路径不同）
-// 轮询 prefs → 312 ioctl；ptrace attach vlight-service，默认只拦 STOP
+// 轮询 prefs → 312/304 ioctl；ptrace attach vlight-service，默认只拦 STOP
 // filter=block 只在“光环开启”时连官方 SET/EFF 一起拦；关闭光环后官方 SET/EFF/STOP 一律放行
 // 多段：prefs.stages（字符串变化时复位计时）；stage_on 是总开关；mode=11 关灯优先
 // 状态：halo_status.json（含 attached，表示真的接管了灯光服务）
@@ -42,10 +43,15 @@ static long long g_last_ok_ts = 0;
 static char g_fw[64] = "";            // ro.build.display.id，写进状态文件方便诊断
 static void on_sig(int s) { (void)s; g_stop = 1; }
 
-#define CMD_SET  0xc1387612UL
-#define CMD_EFF  0xc020760cUL
-#define CMD_STOP 0x0000760fUL
+#define CMD_SET    0xc1387612UL   /* OriginOS 7 / Android 17：312 字节包 */
+#define CMD_SET_V6 0xc1307612UL   /* OriginOS 6 / Android 16：304 字节包（aw2027 驱动分支只认这个） */
+#define CMD_EFF    0xc020760cUL
+#define CMD_STOP   0x0000760fUL
 #define SZ 312
+
+/* 协议选择：-1=未探测，0=312 字节(OOS7)，1=304 字节(OOS6/aw2027)。
+ * send_packet 先试 312（Android 17 的官方 HAL 用的就是它），返回失败再退回 304。 */
+static int g_proto_v6 = -1;
 
 #define PREFS   "/data/user/0/com.monsterhalo.pub/shared_prefs/halo.xml"
 #define ST_DIR  "/storage/emulated/0/Android/data/com.monsterhalo.pub/files"
@@ -197,7 +203,27 @@ static int send_packet(int type, uint32_t c[4], int q8,
     }
     put_u32(P + 288, (uint32_t)tt);
     put_u32(P + 292, (uint32_t)repeat);
-    int r = ioctl(g_fd, CMD_SET, P);
+    int r;
+    if (g_proto_v6 < 0) {
+        // 第一次下发：优先 312 字节（OriginOS 7），驱动不认时换 304 字节（OriginOS 6 / aw2027）。
+        r = ioctl(g_fd, CMD_SET, P);
+        if (r != 0) {
+            int e1 = errno;
+            r = ioctl(g_fd, CMD_SET_V6, P);
+            if (r == 0) {
+                g_proto_v6 = 1;
+                fprintf(stderr, "[hook] proto=OOS6 304B (0xc1387612 errno=%d, 0xc1307612 ok)\n", e1);
+            } else {
+                errno = e1;  // 报最初的错误，保持老行为
+            }
+        } else {
+            g_proto_v6 = 0;
+        }
+    } else if (g_proto_v6 == 0) {
+        r = ioctl(g_fd, CMD_SET, P);
+    } else {
+        r = ioctl(g_fd, CMD_SET_V6, P);
+    }
     if (r != 0) {
         int e = errno;
         static int elog = 0;
@@ -1017,13 +1043,14 @@ int main(int argc, char **argv) {
                     if (nr == 29) {
                         note_cmd(cmd);
                         int em = effective_mode_snapshot();
-                        if (cmd == 0xC1387612u || cmd == 0xC020760Cu) {
+                        if (cmd == 0xC1387612u || cmd == 0xC1307612u || cmd == 0xC020760Cu) {
                             // 官方下发：只有“光环开着 + block 调试”才拦；
                             // 光环关闭（含 stage 关闭）一律放行，官方灯效必须可用。
                             if (g_block_set && em != 11) {
                                 hit = 1;
                             }
-                        } else if (cmd == 0x760fu) {
+                        } else if ((cmd & 0xFFFFu) == 0x760Fu) {
+                            // 0x760F 和带方向/长度位的 0x4020760F 都是 STOP（OOS6 HAL 两种都会发）。
                             // 只有我们的效果在播时才拦 STOP。光环关闭时完全
                             // 放行官方 STOP，避免官方氛围光效关不掉。
                             if (em != 11) {

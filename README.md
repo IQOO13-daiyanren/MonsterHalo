@@ -4,7 +4,7 @@
 
 iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。Android 应用负责界面、参数和状态显示；root 执行器负责灯光下发和 HAL 停止拦截。
 
-当前版本：v21.18（versionCode 223）。v21.17 起应用包名改为 `com.monsterhalo.pub`，旧版不能直接覆盖升级，需要安装新包；旧版里的模块和配置不会自动带过去。
+当前版本：v21.19（versionCode 224）。v21.17 起应用包名改为 `com.monsterhalo.pub`，旧版不能直接覆盖升级，需要安装新包；旧版里的模块和配置不会自动带过去。
 
 ## 验证环境
 
@@ -22,7 +22,7 @@ iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。Android 应用负责
 - `app/assets/halo_hook_pub`：AArch64 静态执行器，由 `src/halo_hook_pub.c` 编译。
 - `src/halo_hook_pub.c`：对外版执行器源码。
 - `src/halo_hook17.c`：自用版执行器源码，与对外版有三处路径常量不同。
-- `docs/`：技术原理解析，包含 312 字节结构、ioctl、ptrace 和 prefs 说明。
+- `docs/`：技术原理解析，包含 312/304 字节结构、ioctl、ptrace 和 prefs 说明。
 
 运行方式：
 
@@ -33,7 +33,7 @@ Android App（普通 UID）
 
 halo_hook_pub（root）
   ├─ 轮询 SharedPreferences
-  ├─ ioctl(/dev/vlight, 312 字节)
+  ├─ ioctl(/dev/vlight, 312/304 字节，自动探测)
   ├─ ptrace vlight-service，修改其 ioctl 参数
   └─ 写状态文件
 ```
@@ -44,7 +44,7 @@ halo_hook_pub（root）
 
 ## 现有预设效果实际使用的 type
 
-App 原有的 8 个预设效果和底层的 type 映射保持不变；它们现在是效果区里的普通模块，也可以移动位置或删除。执行器真正写入 312 字节包 `type` 字段的编号如下：
+App 原有的 8 个预设效果和底层的 type 映射保持不变；它们现在是效果区里的普通模块，也可以移动位置或删除。执行器真正写入 312/304 字节包 `type` 字段的编号如下：
 
 | App mode | 效果 | 实际 type |
 |---|---|---|
@@ -89,7 +89,9 @@ App 在“效果”卡片的模块下面放了一个“+”方框。点开后先
 
 ## 兼容性
 
-- iQOO 13（V2408A）的 Android 15（`PD2408_A_15.0.26.0.W10.V000L1`）：灯驱动使用 `aw2027` 分支，`ioctl(0xC1387612)` 返回 `EPERM`，实测不可用。
+- Android 17 / OriginOS 17.0 / 内核 6.6.127（`PD2408D_A_17.2.13.3.W10`）：使用 312 字节 `ioctl(0xC1387612)`，主测试机实测可用。
+- Android 16 / OriginOS 6 / 内核 6.6.89（`PD2408D_A_16.1.15.3.W10`）：使用 304 字节 `ioctl(0xC1307612)`，前 296 字节布局相同。**抖音 @抉择** 已在该版本上实测通过，v21.19 按相同逻辑合入；首次下发会先试 312，失败后自动回退 304 并缓存。
+- Android 15（`PD2408_A_15.0.26.0.W10.V000L1`）：早期测试中 312 字节命令返回 `EPERM`；本版虽加入 304 回退，但该版本尚未实测，暂不宣称支持。
 - 其它机型与系统版本未验证。
 
 ## 机型与系统检查
@@ -175,7 +177,7 @@ APK 使用新的签名证书，SHA-256：`DE:B3:09:4B:79:77:8A:51:24:31:89:C7:9C
 
 - `SharedPreferences`（`/data/user/0/com.monsterhalo.pub/shared_prefs/halo.xml`）
 - `ro.product.model`、`ro.build.display.id`（通过 `getprop`）
-- `/dev/vlight`：`ioctl(0xC1387612, 312 字节)` 下发效果；`ioctl(0x760F)` 停止
+- `/dev/vlight`：`ioctl(0xC1387612, 312 字节)` 或 `ioctl(0xC1307612, 304 字节)` 下发效果（自动探测）；`ioctl(0x760F)` 停止
 - `vlight-service`：ptrace attach，匹配并修改需要拦截的 ioctl 参数。光环开启时修改 STOP；`filter=block` 且光环开启时也修改 SET/EFF；关闭光环后完全放行
 - `/sys/class/leds/aw22xxx_led/effect`：读取状态，值为 `0x00` 时写入 `1`
 - `/data/adb/monster_halo_pub/filter`：只读
@@ -205,15 +207,27 @@ rmdir /data/adb/monster_halo_pub 2>/dev/null
 
 ## 适用范围
 
-本工具仅在 iQOO 13（V2408A）与 Android 17 / `PD2408D_A_17.2.13.3.W10` 上验证。其它机型、系统版本和修改后的系统未验证。
+本工具仅在 iQOO 13（V2408A）上验证。主测试环境为 Android 17 / OriginOS 17.0 / 内核 6.6.127（`PD2408D_A_17.2.13.3.W10`）；Android 16 / OriginOS 6 / 内核 6.6.89（`PD2408D_A_16.1.15.3.W10`）的 304 字节协议由 **抖音 @抉择** 实测后授权合入。其它机型、系统版本和修改后的系统未验证。
 
 使用前请确认设备型号和系统版本与上表一致。运行需要 root 权限；临时 root 在重启后失效。
+
+## 致谢
+
+- **抖音 @抉择**：提供并授权合入 OriginOS 6 / Android 16 / 内核 6.6.89 的 304 字节协议适配与真机验证。
 
 ## 许可证
 
 MIT License，见 [LICENSE](LICENSE)。允许使用、修改和再分发；需要保留版权声明和许可声明。
 
 ## 版本记录
+
+### v21.19（versionCode 224）- 2026-12-19
+
+- 执行器：新增 OriginOS 6 / Android 16（内核 6.6.89，`PD2408D_A_16.1.15.3.W10`）的 304 字节协议支持。首次下发先试 312 字节 `ioctl(0xC1387612)`，失败后自动回退到 304 字节 `ioctl(0xC1307612)`，并缓存协议，日志记录 `proto=OOS6 304B`。
+- 执行器：STOP 拦截改为比较低 16 位，兼容 OOS6 HAL 的 `0x4020760F` 和 OOS7 的 `0x760F`。
+- 执行器：`filter=block` 的官方 SET 名单加入 `0xC1307612`。
+- 协议细节来自 **抖音 @抉择** 对 OOS6 真机的实测适配，已获授权合入；本版仍保留 OOS7 的 312 字节路径和原有功能。
+- 版本号：v21.19（versionCode 224）。
 
 ### v21.18（versionCode 223）- 2026-12-18
 
