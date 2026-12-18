@@ -1,12 +1,14 @@
 /*
  * 玩机小白，有漏洞勿喷。
  * Monster Halo 光环控制台 —— 仅限 iQOO 13（V2408A）
- * 已验证于 Android 16 / PD2408D_A_16.1.15.3.W10 与 Android 17 / PD2408D_A_17.2.13.3.W10，其它版本未测试。
+ * 已验证于 Android 17 / PD2408D_A_17.2.13.3.W10；
+ * Android 16 / OOS6 的 304 字节适配由抖音 @抉择 在 PD2408D_A_16.1.15.3.W10 上实测，其它版本未测试。
  */
 package com.monsterhalo;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.SharedPreferences;
 import android.graphics.Insets;
@@ -130,12 +132,19 @@ public class MainActivity extends Activity {
         load();
         buildUi();
         refreshAll();
-        uiThread.postDelayed(statusTick, 800);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        uiThread.removeCallbacks(statusTick);
+        uiThread.postDelayed(statusTick, 200);
     }
 
     @Override
     protected void onPause() {
         stopTour();
+        uiThread.removeCallbacks(statusTick);
         super.onPause();
     }
 
@@ -253,10 +262,11 @@ public class MainActivity extends Activity {
         doSave();
         starting = true;
         connectBtn.setText("启动中…");
+        final Context app = getApplicationContext();
         new Thread(new Runnable() {
             @Override
             public void run() {
-                final String r = RootHook.start(MainActivity.this);
+                final String r = RootHook.start(app);
                 uiThread.post(new Runnable() {
                     @Override
                     public void run() {
@@ -281,10 +291,11 @@ public class MainActivity extends Activity {
         if (starting) return;
         starting = true;
         Toast.makeText(this, "正在停止执行器…", Toast.LENGTH_SHORT).show();
+        final Context app = getApplicationContext();
         new Thread(new Runnable() {
             @Override
             public void run() {
-                final String r = RootHook.stop();
+                final String r = RootHook.stop(app);
                 uiThread.post(new Runnable() {
                     @Override
                     public void run() {
@@ -383,7 +394,7 @@ public class MainActivity extends Activity {
         ft0.setGravity(Gravity.CENTER);
         foot.addView(ft0);
 
-        TextView ft1 = ui.text("已在 Android 16（OOS6）/ 17（OOS7）测试过，其余版本不保证", 10f, Ui.FAINT);
+        TextView ft1 = ui.text("Android 16（OOS6 · @抉择 实测）/ 17（OOS7）已适配", 10f, Ui.FAINT);
         ft1.setGravity(Gravity.CENTER);
         foot.addView(ft1, ui.lp(-1, -2, 3, 0));
 
@@ -474,11 +485,27 @@ public class MainActivity extends Activity {
             @Override
             public void on(boolean on) {
                 if (on) {
-                    mode = lastMode;
+                    if (workModeOn) {
+                        // 官方 Type 模块仍然有效时，mode 只需离开 11；基础预设丢失也不影响它。
+                        int base = usableLastMode();
+                        mode = base == 11 ? 0 : base;
+                    } else {
+                        int target = usableLastMode();
+                        if (target == 11) {
+                            power.setChecked(false);
+                            Toast.makeText(MainActivity.this,
+                                    "没有可用预设模块，请先恢复默认模块", Toast.LENGTH_SHORT).show();
+                            save();
+                            refreshAll();
+                            return;
+                        }
+                        mode = target;
+                    }
                 } else {
                     stopTour();
                     if (mode != 11) lastMode = mode;
                     mode = 11;
+                    repairLastMode();
                 }
                 save();
                 refreshAll();
@@ -688,7 +715,10 @@ public class MainActivity extends Activity {
     private void applyWorkMode(int type) {
         stopTour();
         pauseStagesForManual();
-        if (mode == 11) mode = lastMode;
+        if (mode == 11) {
+            int base = usableLastMode();
+            mode = base == 11 ? 0 : base;
+        }
         workMode = type;
         workModeOn = true;
         save();
@@ -1090,7 +1120,7 @@ public class MainActivity extends Activity {
     private void loadModuleOrder() {
         moduleOrder.clear();
         if (sp.contains("module_order")) {
-            String order = sp.getString("module_order", "");
+            String order = readString("module_order", "");
             if (order != null && order.length() > 0) {
                 for (String token : order.split(",")) {
                     token = token.trim();
@@ -1116,6 +1146,7 @@ public class MainActivity extends Activity {
         for (int t = 0; t <= 10; t++) {
             if (workTimingOn[t]) moduleOrder.add("w" + t);
         }
+        repairLastMode();
         save();
         refreshAll();
     }
@@ -1137,6 +1168,41 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton("取消", null)
                 .show();
+    }
+
+    private boolean isPresetModeValue(int m) {
+        for (int v : EFF_MODE) if (v == m) return true;
+        return false;
+    }
+
+    private boolean isPresetAvailable(int m) {
+        return m != 11 && isPresetModeValue(m) && moduleOrder.contains("p" + m);
+    }
+
+    private int firstAvailablePreset() {
+        for (int i = 0; i < moduleOrder.size(); i++) {
+            int m = presetModeOf(moduleOrder.get(i));
+            if (m >= 0 && m != 11) return m;
+        }
+        return -1;
+    }
+
+    /** 返回仍然存在的 lastMode；没有可用预设时返回 11。 */
+    private int usableLastMode() {
+        if (isPresetAvailable(lastMode)) return lastMode;
+        int m = firstAvailablePreset();
+        if (m >= 0) {
+            lastMode = m;
+            return m;
+        }
+        return 11;
+    }
+
+    private void repairLastMode() {
+        if (!isPresetAvailable(lastMode)) {
+            int m = firstAvailablePreset();
+            lastMode = m >= 0 ? m : 0;
+        }
     }
 
     private boolean isModuleActive(String token) {
@@ -1178,6 +1244,7 @@ public class MainActivity extends Activity {
         boolean active = isModuleActive(token);
         if (t >= 0) workTimingOn[t] = false;
         if (active) selectFallbackModule();
+        repairLastMode();
         save();
         refreshAll();
     }
@@ -1656,26 +1723,73 @@ public class MainActivity extends Activity {
         }
     };
 
-    /** 状态点：未连接灰；旧执行器/下发失败为琥珀；新执行器接管且成功为绿。 */
+    private static int jsonInt(String s, String key, int def) {
+        if (s == null) return def;
+        String needle = "\"" + key + "\":";
+        int i = s.indexOf(needle);
+        if (i < 0) return def;
+        int j = i + needle.length();
+        while (j < s.length() && Character.isWhitespace(s.charAt(j))) j++;
+        int start = j;
+        if (j < s.length() && s.charAt(j) == '-') j++;
+        int digits = j;
+        while (j < s.length() && Character.isDigit(s.charAt(j))) j++;
+        if (digits == j) return def;
+        try {
+            return Integer.parseInt(s.substring(start, j));
+        } catch (NumberFormatException e) {
+            return def;
+        }
+    }
+
+    private String readStatusText(File f) {
+        try (FileInputStream in = new FileInputStream(f)) {
+            byte[] b = new byte[2048];
+            int total = 0;
+            while (total < b.length) {
+                int n = in.read(b, total, b.length - total);
+                if (n <= 0) break;
+                total += n;
+            }
+            return total > 0 ? new String(b, 0, total) : null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** 状态点：未连接灰；旧执行器/拦截异常/未生效为琥珀；新执行器健康且成功为绿。 */
     private void updateStatusUi() {
-        boolean live = statusLive();
-        boolean verified = live && statusHasAttach();
-        boolean applied = verified && statusApplyOk();
-        int color = !live ? 0xFF6B6B75 : (!verified ? 0xFFFFA000 : (applied ? Ui.GREEN : 0xFFFFA000));
+        File f = statusFile();
+        boolean fresh = f != null && f.exists()
+                && System.currentTimeMillis() - f.lastModified() < 8000;
+        String s = fresh ? readStatusText(f) : null;
+        boolean hasAttach = s != null && s.contains("\"attached\":");
+        boolean hasIntercept = s != null && s.contains("\"intercept_ok\":");
+        boolean attached = jsonInt(s, "attached", 0) == 1;
+        boolean live = fresh && s != null && (!hasAttach || attached);
+        boolean interceptOk = hasIntercept && jsonInt(s, "intercept_ok", 0) == 1;
+        boolean verified = live && hasAttach && attached && interceptOk;
+        boolean applied = verified
+                && (!s.contains("\"apply_ok\":") || jsonInt(s, "apply_ok", 1) == 1);
+        int color = !live ? 0xFF6B6B75
+                : (!verified ? 0xFFFFA000 : (applied ? Ui.GREEN : 0xFFFFA000));
         setDotColor(color);
         if (statusText != null) {
             if (!live) {
                 statusText.setText("未连接");
                 statusText.setTextColor(Ui.FAINT);
-            } else if (!verified) {
+            } else if (!hasAttach || !hasIntercept) {
                 statusText.setText("旧执行器 · 未验证");
                 statusText.setTextColor(0xFFFFA000);
-            } else if (applied) {
-                statusText.setText("已连接");
-                statusText.setTextColor(Ui.GREEN);
-            } else {
+            } else if (!interceptOk) {
+                statusText.setText("已连接 · 拦截异常");
+                statusText.setTextColor(0xFFFFA000);
+            } else if (!applied) {
                 statusText.setText("已连接 · 未生效");
                 statusText.setTextColor(0xFFFFA000);
+            } else {
+                statusText.setText("已连接");
+                statusText.setTextColor(Ui.GREEN);
             }
         }
         if (connectRow != null) {
@@ -1696,75 +1810,23 @@ public class MainActivity extends Activity {
         return d == null ? null : new File(d, "halo_status.json");
     }
 
-    private long statusAgeMs() {
-        File f = statusFile();
-        if (f == null || !f.exists()) return Long.MAX_VALUE;
-        return System.currentTimeMillis() - f.lastModified();
-    }
-
-    /** 状态新鲜 + 执行器确实拿到 ptrace 才叫“已连接”；老执行器没有 attached 字段时只能按新鲜度判断。 */
-    private boolean statusLive() {
-        if (statusAgeMs() >= 8000) return false;
-        File f = statusFile();
-        if (f == null) return false;
-        try {
-            byte[] b = new byte[512];
-            FileInputStream in = new FileInputStream(f);
-            int n = in.read(b);
-            in.close();
-            if (n <= 0) return false;
-            String s = new String(b, 0, n);
-            int i = s.indexOf("\"attached\":");
-            if (i < 0) return true;
-            int j = i + 11;
-            while (j < s.length() && s.charAt(j) == ' ') j++;
-            return j < s.length() && s.charAt(j) == '1';
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
-    /** 状态文件里有没有 attached 字段（区分新/老执行器）。 */
-    private boolean statusHasAttach() {
-        File f = statusFile();
-        if (f == null) return false;
-        try {
-            byte[] b = new byte[512];
-            FileInputStream in = new FileInputStream(f);
-            int n = in.read(b);
-            in.close();
-            if (n <= 0) return false;
-            return new String(b, 0, n).indexOf("\"attached\":") >= 0;
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
-    /** 最近一次效果下发是否成功；老执行器没有 apply_ok 字段时按成功处理。 */
-    private boolean statusApplyOk() {
-        File f = statusFile();
-        if (f == null) return true;
-        try {
-            byte[] b = new byte[512];
-            FileInputStream in = new FileInputStream(f);
-            int n = in.read(b);
-            in.close();
-            if (n <= 0) return true;
-            String s = new String(b, 0, n);
-            int i = s.indexOf("\"apply_ok\":");
-            if (i < 0) return true;
-            int j = i + 11;
-            while (j < s.length() && s.charAt(j) == ' ') j++;
-            return j < s.length() && s.charAt(j) == '1';
-        } catch (Throwable t) {
-            return true;
-        }
-    }
-
     // ---------------- 数据 ----------------
 
     private int readInt(String k, int def) {
-        return sp.getInt(k, def);
+        try {
+            return sp.getInt(k, def);
+        } catch (RuntimeException e) {
+            return def;
+        }
+    }
+
+    private String readString(String k, String def) {
+        try {
+            String v = sp.getString(k, def);
+            return v == null ? def : v;
+        } catch (RuntimeException e) {
+            return def;
+        }
     }
 
     private void load() {
@@ -1788,7 +1850,7 @@ public class MainActivity extends Activity {
         workModeOn = readInt("work_mode_on", 0) != 0;
         workMode = Math.max(0, Math.min(10, readInt("work_mode", 0)));
         for (int i = 0; i <= 10; i++) {
-            String n = sp.getString("work_mode_name_" + i, "");
+            String n = readString("work_mode_name_" + i, "");
             if (n == null) continue;
             n = n.trim();
             if (n.length() == 0) continue;
@@ -1797,13 +1859,19 @@ public class MainActivity extends Activity {
         }
         int[][] parsedTiming = new int[4][5];
         for (int i = 0; i <= 10; i++) {
-            if (!parseWorkTiming(sp.getString("work_timing_" + i, ""), parsedTiming)) continue;
+            if (!parseWorkTiming(readString("work_timing_" + i, ""), parsedTiming)) continue;
             for (int lamp = 0; lamp < 4; lamp++) {
                 System.arraycopy(parsedTiming[lamp], 0, workTiming[i][lamp], 0, 5);
             }
             workTimingOn[i] = true;
         }
         loadModuleOrder();
+        if (workModeOn && !workTimingOn[workMode]) workModeOn = false;
+        if (mode != 11 && !isPresetAvailable(mode)) {
+            int fb = firstAvailablePreset();
+            mode = fb >= 0 ? fb : (workModeOn ? 0 : 11);
+        }
+        repairLastMode();
 
         for (int i = 0; i < 4; i++) {
             cols[i] = readInt("p" + i, cols[i]);
@@ -1814,15 +1882,21 @@ public class MainActivity extends Activity {
         stagesOn = readInt("stage_on", 1) != 0;
 
         stages.clear();
-        String s = sp.getString("stages", "");
+        String s = readString("stages", "");
         if (s != null && s.length() > 0) {
             for (String part : s.split(";")) {
                 String[] f = part.split(":");
                 if (f.length != 3) continue;
+                if (stages.size() >= 8) break;
                 try {
-                    stages.add(new Stage(Integer.parseInt(f[0]),
+                    int m = Integer.parseInt(f[0]);
+                    int ms = Integer.parseInt(f[2]);
+                    if (!isPresetModeValue(m)) continue;
+                    if (ms < 500) ms = 500;
+                    if (ms > 30000) ms = 30000;
+                    stages.add(new Stage(m,
                             (Integer.parseInt(f[1], 16) & 0xFFFFFF) | 0xFF000000,
-                            Integer.parseInt(f[2])));
+                            ms));
                 } catch (Exception ignored) {
                 }
             }

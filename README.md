@@ -4,7 +4,7 @@
 
 iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。Android 应用负责界面、参数和状态显示；root 执行器负责灯光下发和 HAL 停止拦截。
 
-当前版本：v22.0（versionCode 225）。v21.17 起应用包名改为 `com.monsterhalo.pub`，旧版不能直接覆盖升级，需要安装新包；旧版里的模块和配置不会自动带过去。
+当前版本：v22.1（versionCode 226）。v21.17 起应用包名改为 `com.monsterhalo.pub`，旧版不能直接覆盖升级，需要安装新包；旧版里的模块和配置不会自动带过去。
 
 ## 验证环境
 
@@ -39,7 +39,7 @@ halo_hook_pub（root）
   └─ 写状态文件
 ```
 
-执行器只跟踪 `vlight-service` 的主线程。本机该服务只有主线程；状态文件的 `threads` 字段会写出启动时看到的线程数，大于 1 时说明需要扩展跟踪范围。
+执行器只支持单线程的 `vlight-service`。OOS7 实机该服务只有 1 个线程；执行器在接管前会核对 exe、argv0、UID 1000 和线程数，线程数不是 1 时不接管。接管后状态文件的 `intercept_ok` 表示拦截链路健康，`threads` 是看到的线程数；App 只有在 `attached=1` 且 `intercept_ok=1` 时才显示「已连接」。
 
 `HaloPreview` 为界面示意，不读取硬件状态。模式 1–4 对应 type 3 渐变（周期不同），模式 5/6 对应 type 5 流光。
 
@@ -92,19 +92,26 @@ App 在“效果”卡片的模块下面放了一个“+”方框。点开后先
 
 - Android 17 / OriginOS 7（OOS7）/ 内核 6.6.127（`PD2408D_A_17.2.13.3.W10`）：驱动的命令表只接受 312 字节 `ioctl(0xC1387612)`，主测试机实测可用。
 - Android 16 / OriginOS 6（OOS6）/ 内核 6.6.89（`PD2408D_A_16.1.15.3.W10`）：驱动的命令表只接受 304 字节 `ioctl(0xC1307612)`，前 296 字节布局相同。**抖音 @抉择** 已在该版本上实测通过；v22.0 起按 Android SDK 36 优先发 304，不再先故意发一次 312。
-- 两代官方固件的 `vendor_boot` 里驱动文件同名：`lib/modules/leds-aw22xxx.ko`。静态反汇编显示命令分发逻辑基本一致，差异是编译进驱动的 ioctl 结构大小（304 / 312）；传错大小时命令校验直接返回 `EPERM`，不读取用户缓冲区，也不发起 I²C 读写；分发前只多做一次 `cancel_work_sync`。详见 `docs/OriginOS6-OOS7-vlight驱动逆向.md`。
+- 两代官方固件的 `vendor_boot` 里驱动文件同名：`lib/modules/leds-aw22xxx.ko`。静态反汇编显示命令分发逻辑基本一致，差异是编译进驱动的 ioctl 结构大小（304 / 312）；传错大小时命令校验直接返回 `EPERM`，不读取用户缓冲区，也不发起 I²C 读写；在节点正常打开的路径上，分发前会调用一次 `cancel_work_sync`。详见 `docs/OriginOS6-OOS7-vlight驱动逆向.md`。
 - Android 15（`PD2408_A_15.0.26.0.W10.V000L1`）：早期测试中 312 字节命令返回 `EPERM`；304 回退路径仍未实测，暂不宣称支持。
 - 其它机型与系统版本未验证。
 
 ## 机型与系统检查
 
 - App 读取 `Build.MODEL`。不包含 `V2408A` 时拒绝启动。
-- 执行器读取 `ro.product.model`。不包含 `V2408A` 时退出。
+- 执行器读取 `ro.product.model`。读取失败或不包含 `V2408A` 时退出。
 - Android 16 与 Android 17 放行；其它 Android 版本显示“未验证”提示，确认后仍可继续尝试。
 
 ## 使用
 
-1. 安装仓库中的 `HaloControlPub.apk`。
+1. 先把 `HaloControlPub.apk` 放到 `/data/local/tmp`，再从那里安装（从 `/sdcard` 直接 `pm install` 可能因 system_server 对 FUSE 无权限失败）：
+
+   ```bash
+   cp /sdcard/Download/HaloControlPub.apk /data/local/tmp/h.apk
+   pm install -r -t /data/local/tmp/h.apk
+   ```
+
+   用电脑时先 `adb push HaloControlPub.apk /data/local/tmp/h.apk`，再执行 `adb shell pm install -r -t /data/local/tmp/h.apk`。
 2. 打开 App，点击「一键启动」，在 root 管理器中授权。
 3. 选择效果、颜色和亮度。点效果区下面的“+”，选一个官方 Type，进模块编辑改名称/时序（也可以不改），点「保存」生成模块；长按效果区里的模块可以移动或删除。
 
@@ -114,11 +121,11 @@ App 在“效果”卡片的模块下面放了一个“+”方框。点开后先
 - 更换执行器版本或一键启动失败时，使用顶部「重装 / 重启执行器」。
 - 一键启动部署到 `/data/adb/monster_halo_pub/`，并在 `/data/adb/monster_halo.lock` 申请单实例锁（公私两版共用，锁文件所在目录只有 root 可写）。
 - App 在执行器启动前会把当前界面配置写入 `halo.xml`，首次使用即使没改过任何设置也能正常启动。
-- 执行器连续 5 秒读不到 `halo.xml`（App 被卸载或数据被清）会灭灯并放行官方控制；配置重新出现后自动恢复。启动时没有 `halo.xml` 也不会用默认颜色点灯。
+- 执行器连续 5 秒读不到 `halo.xml`（App 被卸载或数据被清）会灭灯并放行官方控制；文件存在但类型、大小、XML 结构或 `mode` 非法时会立即关闭并放行，配置恢复合法后自动恢复。启动时没有 `halo.xml` 也不会用默认颜色点灯。
 - 一键启动不覆盖已有的 `/data/adb/monster_halo_pub/filter`。文件不存在时写入 `pass-system`。
 - `filter=block` 只在光环开启时拦截官方 SET/EFF。关闭光环（包括多段中的关闭阶段）时，官方 SET/EFF/STOP 全部放行，官方氛围光效能正常关闭。
-- `halo_hook17` 与 `halo_hook_pub` 不能同时运行。对外版一键启动前会检查 `halo_hook17`。
-- 状态文件为 `/storage/emulated/0/Android/data/com.monsterhalo.pub/files/halo_status.json`。旧执行器缺少 `attached` 字段时，App 显示「旧执行器 · 未验证」。新状态还带 `threads` 字段。
+- `halo_hook17` 与 `halo_hook_pub` 不能同时运行。对外版一键启动前会检查 `halo_hook17`；停止时若 `halo_hook17` 仍在运行，会如实报告系统控制未完全归还，不会谎报已归还。
+- 状态文件为 `/storage/emulated/0/Android/data/com.monsterhalo.pub/files/halo_status.json`。旧执行器缺少 `attached` 或 `intercept_ok` 字段时，App 显示「旧执行器 · 未验证」；新状态带 `intercept_ok` 和 `threads`，只有 `attached=1` 且 `intercept_ok=1` 才显示「已连接」。
 - 执行器日志在 `/data/adb/monster_halo_pub/halo_hook_pub.log`。正常切段不写日志，只记录启动、attach、配置变化和限速后的错误；每次一键启动会截断重建。
 - 模块的顺序和删除只影响主效果网格；多段编排和「试听全部效果」仍按原有 8 个预设工作。
 - 每个官方 Type 目前只对应一个自定义模块；再次保存是更新。
@@ -126,7 +133,7 @@ App 在“效果”卡片的模块下面放了一个“+”方框。点开后先
 
 ## 构建
 
-需要 JDK（`javac` / `java`）、Android SDK（platform 37、build-tools 35，d8 使用 35）、`zip` 和 keystore。仓库不包含签名密钥。
+需要 JDK 17 或 21（本仓库在 JDK 17 上验证；build-tools 35 的 D8 在 JDK 25 上会崩溃）、Android SDK（platform 37、build-tools 35，d8 使用 35，脚本默认优先使用 SDK 里的 d8/apksigner）、`zip`、`readelf`、`sha256sum` 和 keystore。仓库不包含签名密钥。
 
 ```bash
 keytool -genkey -v -keystore keystore.jks -alias halo \
@@ -137,12 +144,15 @@ export KS=$PWD/keystore.jks
 export KS_PASS='你的密码'
 export KEY_ALIAS=halo
 
+./build-hook.sh    # 改了 C 执行器时需要；会重新生成 src/halo_hook_pub.sha256
 ./build-pub.sh
 ```
 
-产物：`HaloControlPub.apk`。当前版本两个二进制的 SHA-256 见根目录 `SHA256SUMS`。
+产物：`HaloControlPub.apk`。当前版本两个二进制的 SHA-256 见根目录 `SHA256SUMS`；执行器构建哈希见 `src/halo_hook_pub.sha256`。`build-pub.sh` 会校验执行器架构/路径/哈希、证书指纹、v2/v3 签名、zipalign、包名版本和 APK 内执行器哈希，全部通过后才替换正式 APK。
 
-可选环境变量：`BT_DIR`、`ANDROID_JAR`、`D8_JAR`、`KEY_PASS`。
+可选环境变量：`BT_DIR`、`ANDROID_JAR`、`D8_JAR`、`APKSIGNER_JAR`、`HOOK_HASH_FILE`、`KEY_PASS`、`VERSION_CODE`、`VERSION_NAME`、`SOURCE_DATE_EPOCH`。签名口令只通过 `KS_PASS` / `KEY_PASS` 环境变量传给 apksigner，不进入命令行参数。
+
+`SOURCE_DATE_EPOCH` 默认取当前提交时间。本机在固定 JDK 17 + SDK 35 工具链下连续两次构建得到相同 APK SHA-256；尚未承诺跨操作系统/工具链版本的逐字节复现。每次构建的工具链版本和 jar 哈希记录在 `out-pub/build-info.txt`。
 
 ### 构建执行器
 
@@ -153,11 +163,19 @@ export KEY_ALIAS=halo
 # 交叉编译：CC=aarch64-linux-gnu-gcc ./build-hook.sh
 ```
 
-`build-hook.sh` 使用 `-static-pie`、stack protector、FORTIFY_SOURCE、RELRO/NOW 和 strip，并以 `-Wall -Wextra` 编译；编译后检查 ELF 架构，结果不是 AArch64 时退出，不替换现有资产。
+`build-hook.sh` 使用 `-static-pie`、stack protector、FORTIFY_SOURCE、RELRO/NOW 和 strip，并以 `-Wall -Wextra` 编译；编译后强制用 `readelf` 校验 AArch64，并检查二进制内只有对外版包名路径，结果不符时不替换现有资产。成功后会更新 `src/halo_hook_pub.sha256`。
 
 `src/halo_hook17.c` 与 `src/halo_hook_pub.c` 有三处路径常量不同，使用相同编译参数。
 
-APK 使用新的签名证书，SHA-256：`DE:B3:09:4B:79:77:8A:51:24:31:89:C7:9C:D2:13:18:7B:9E:3E:7E:AE:15:74:11:46:87:78:02:03:3E:B0:5F`（keystore alias `halo`）。v21.17 更换了包名和签名证书，旧版 APK 无法覆盖升级。
+### 回归测试
+
+```bash
+./tests/run-tests.sh
+```
+
+测试覆盖 prefs 严格解析：模块名文本不能冒充 `mode`，截断 XML / 越界 mode 不会覆盖上一次有效状态，FIFO 在 `O_NONBLOCK` 下不会阻塞读取。测试只依赖本机 C 编译器，不需要 Android SDK、keystore 或真机。
+
+APK 使用新的签名证书，SHA-256：`DE:B3:09:4B:79:77:8A:51:24:31:89:C7:9C:D2:13:18:7B:9E:3E:7E:AE:15:74:11:46:87:78:02:03:3E:B0:5F`（keystore alias `halo`）。`build-pub.sh` 默认固定校验该指纹，不匹配时不会产出新 APK。v21.17 更换了包名和签名证书，旧版 APK 无法覆盖升级。
 
 `--target-sdk-version 37`。App 只申请 `VIBRATE`，状态文件写在 App 自己的外部私有目录，不需要存储权限；Android 15+ 的强制 edge-to-edge 已通过 `WindowInsets` 给状态栏/导航栏留出间距。
 
@@ -169,8 +187,10 @@ APK 使用新的签名证书，SHA-256：`DE:B3:09:4B:79:77:8A:51:24:31:89:C7:9C
 | `app/assets/` | 后盖图、四段光环遮罩、预编译执行器 |
 | `src/halo_hook_pub.c` | 对外版执行器源码 |
 | `src/halo_hook17.c` | 自用版执行器源码 |
+| `src/halo_hook_pub.sha256` | 构建门禁使用的执行器哈希清单 |
 | `build-pub.sh` | 构建 APK |
 | `build-hook.sh` | 构建执行器（需要 aarch64 工具链） |
+| `tests/` | prefs 解析与 FIFO 不阻塞回归测试 |
 | `docs/` | 技术文档 |
 
 ## 执行器访问范围
@@ -209,7 +229,7 @@ rmdir /data/adb/monster_halo_pub 2>/dev/null
 
 ## 适用范围
 
-本工具仅在 iQOO 13（V2408A）上验证。Android 17 / OriginOS 7 / 内核 6.6.127（`PD2408D_A_17.2.13.3.W10`）为主测试环境；Android 16 / OriginOS 6 / 内核 6.6.89（`PD2408D_A_16.1.15.3.W10`）的 304 字节协议由 **抖音 @抉择** 实测后授权合入。v22.0 另对 OOS6 16.1.19.14 与 OOS7 17.2.13.3 的 vlight HAL / `leds-aw22xxx.ko` 做了静态核对。其它机型、系统版本和修改后的系统未验证。
+本工具仅在 iQOO 13（V2408A）上验证。Android 17 / OriginOS 7 / 内核 6.6.127（`PD2408D_A_17.2.13.3.W10`）为主测试环境；Android 16 / OriginOS 6 / 内核 6.6.89（`PD2408D_A_16.1.15.3.W10`）的 304 字节协议由 **抖音 @抉择** 实测后授权合入。v22.0 起另对 OOS6 16.1.19.14 与 OOS7 17.2.13.3 的 vlight HAL / `leds-aw22xxx.ko` 做了静态核对；v22.1 基于代码审计收紧了锁范围、目标进程校验和发布门禁。其它机型、系统版本和修改后的系统未验证。
 
 使用前请确认设备型号和系统版本与上表一致。运行需要 root 权限；临时 root 在重启后失效。
 
@@ -223,9 +243,23 @@ MIT License，见 [LICENSE](LICENSE)。允许使用、修改和再分发；需�
 
 ## 版本记录
 
+### v22.1（versionCode 226）- 2026-12-19
+
+- 执行器：把 prefs 读取、effect 节点访问和 `/dev/vlight` ioctl 移出全局锁；锁内只做参数快照与结果提交。ptrace 主线程在目标已停住时不再等待 I/O 锁，修复可能挂住 `vlight-service` 的可用性风险。
+- 执行器：PREFS 以非阻塞方式打开并要求是大小受控的常规文件；XML 只在内存中解析，要求合法 `mode` 和 `<map>` 结构。损坏或截断的配置会立即熄灭并放行官方控制，不再按默认常亮处理。
+- 执行器：接管前校验 `vlight-service` 的 exe、argv0、UID 1000 和线程数；只接管单线程服务，发现多线程时拒绝接管并尽快放行。syscall/寄存器读取失败、PTRACE 关键失败和 detach 失败都会降级为未接管；状态新增 `intercept_ok`。
+- 执行器：watcher 创建失败、机型属性读取失败直接退出；prefs 缺失 5 秒仍按原逻辑关闭；补上状态 JSON 转义、写入结果检查和错误日志限速。
+- App：一键启动先写临时文件、`cmp` 校验、停旧进程，再原子替换；su 的 stdout/stderr 改写到临时文件，避免管道写满后卡到超时。查找和停止都会检查另一版执行器；停止时若 `halo_hook17` 仍在，会如实报告系统控制未完全归还。
+- App：删除最后使用的预设后，重新开灯不会再复活已删模式；载入时校验 `mode`、`lastMode` 和多段模式/时长；SharedPreferences 类型损坏不再让启动崩溃；状态读取改为单次读取并正确关闭流，状态轮询随生命周期暂停。
+- 构建：默认使用 SDK 35 的 D8/apksigner 和 JDK 17/21；`build-hook.sh` 生成执行器哈希清单，`build-pub.sh` 校验证书指纹、v2/v3 签名、zipalign、包名版本、执行器架构/路径/哈希和内嵌资产哈希，全部通过才替换正式 APK。签名口令改由环境变量传入，不再出现在命令行。
+- 测试：新增 `tests/run-tests.sh`，覆盖 prefs 严格解析、模块名冒充 `mode`、截断/越界配置和 FIFO 读取不阻塞。
+- 文档：补 `/data/local/tmp` 安装步骤，修正 `_IOWR`、`cancel_work_sync` 条件、OOS6/OOS7 内核版本与方法数量等描述，并删除 README 中“历史已重写”的不实声明。
+- **抖音 @抉择**：本版继续保留并再次感谢其对 OriginOS 6 / Android 16 304 字节协议的实测与授权。没有该验证，OOS6 路径无法合入。
+- 版本号：v22.1（versionCode 226）。
+
 ### v22.0（versionCode 225）- 2026-12-19
 
-- 逆向：核对 OOS6 全量包 16.1.19.14 和 OOS7 实机 17.2.13.3 的 vlight HAL、AIDL V2/V3 库、`vendor_boot` 中的 `leds-aw22xxx.ko`。两代驱动命令表分别只接受 304 字节 `0xC1307612` 和 312 字节 `0xC1387612`；OOS6 收到 312 时在命令校验处直接返回 `EPERM`，没有读取用户缓冲区或发起 I²C。命令分发前两代驱动都会执行一次 `cancel_work_sync`，这一点已写明，避免把它误称为“完全零副作用”。
+- 逆向：核对 OOS6 全量包 16.1.19.14 和 OOS7 实机 17.2.13.3 的 vlight HAL、AIDL V2/V3 库、`vendor_boot` 中的 `leds-aw22xxx.ko`。两代驱动命令表分别只接受 304 字节 `0xC1307612` 和 312 字节 `0xC1387612`；OOS6 收到 312 时在命令校验处直接返回 `EPERM`，没有读取用户缓冲区或发起 I²C。在节点正常打开的路径上，两代驱动命令分发前都会执行一次 `cancel_work_sync`，这一点已写明，避免把它误称为“完全零副作用”。
 - 执行器：启动时读取 `ro.build.version.sdk`；Android 16（SDK 36）优先 304 字节，Android 17（SDK 37）优先 312 字节，判断失败仍回退另一协议并缓存。OOS6 首次下发不再故意先打一次 312。
 - App：Android 16 与 Android 17 都直接放行，其它版本才弹“未验证”确认框；页脚与源码注释同步。root 提示从“请打开面具”改为通用“root 管理器”。
 - 文档：新增 `docs/OriginOS6-OOS7-vlight驱动逆向.md`，更新兼容性、技术原理和版本信息。原有 8 个预设、自定义 Type 0–10、时序/多段/保存/长按管理功能保持不变。
@@ -370,7 +404,6 @@ MIT License，见 [LICENSE](LICENSE)。允许使用、修改和再分发；需�
 - 执行器：检查 regs_write 返回值；初始化 b2；状态文件写入真实 stages 数量。
 - App：测试广播 Receiver 改为不导出；一键启动校验执行器 PID；修正 RootHalo 超时判断顺序。
 - 构建：修复 KEY_ALIAS 参数顺序。
-- 仓库：重写历史以移除构建脚本中的旧签名口令；签名密钥未上传。
 
 ### v21.2（versionCode 207）
 

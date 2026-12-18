@@ -5,8 +5,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CC="${CC:-gcc}"
 OUT="$ROOT/app/assets/halo_hook_pub"
+HASHFILE="$ROOT/src/halo_hook_pub.sha256"
 TMP="${OUT}.tmp.$$"
-trap 'rm -f "$TMP"' EXIT
+HASH_TMP="${HASHFILE}.tmp.$$"
+trap 'rm -f "$TMP" "$HASH_TMP"' EXIT
+
+command -v readelf >/dev/null 2>&1 || {
+  echo "错误：缺少 readelf，无法校验 AArch64 / ELF 类型，拒绝构建" >&2; exit 1;
+}
 
 "$CC" -static-pie -O2 -s \
   -fstack-protector-strong -D_FORTIFY_SOURCE=2 \
@@ -14,16 +20,26 @@ trap 'rm -f "$TMP"' EXIT
   -o "$TMP" "$ROOT/src/halo_hook_pub.c" -lpthread
 
 # 防止在 x86 开发机上误把执行器资产换成 x86 ELF；换资产前先校验。
-if command -v readelf >/dev/null 2>&1; then
-  if ! readelf -h "$TMP" | grep -q 'Machine:.*AArch64'; then
-    echo "错误：编译结果不是 AArch64 ELF。请用 aarch64-linux-gnu-gcc / NDK clang 交叉编译。" >&2
-    exit 1
-  fi
-else
-  echo "警告：没有 readelf，跳过执行器目标架构校验" >&2
+if ! readelf -h "$TMP" | grep -q 'Machine:.*AArch64'; then
+  echo "错误：编译结果不是 AArch64 ELF。请用 aarch64-linux-gnu-gcc / NDK clang 交叉编译。" >&2
+  exit 1
+fi
+
+# 防止误把自用版（com.monsterhalo）执行器打进对外 APK。
+if ! grep -aq '/data/user/0/com.monsterhalo.pub/shared_prefs/halo.xml' "$TMP"; then
+  echo "错误：执行器里找不到对外版包名路径，资产可能混版" >&2
+  exit 1
+fi
+if grep -aq '/data/user/0/com.monsterhalo/shared_prefs/halo.xml' "$TMP"; then
+  echo "错误：执行器里出现自用版包名路径，拒绝打包" >&2
+  exit 1
 fi
 
 chmod 755 "$TMP"
 mv -f "$TMP" "$OUT"
+HASH="$(sha256sum "$OUT" | awk '{print $1}')"
+printf '%s  app/assets/halo_hook_pub\n' "$HASH" > "$HASH_TMP"
+mv -f "$HASH_TMP" "$HASHFILE"
 echo "OK -> app/assets/halo_hook_pub"
+echo "SHA-256 -> $HASH"
 ls -l "$OUT"

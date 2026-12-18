@@ -3,3 +3,6 @@ out/
 *.idsig
 keystore.jks
 *.keystore
+*.jks
+*.p12
+*.pfx

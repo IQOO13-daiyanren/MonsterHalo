@@ -39,11 +39,13 @@
 #include <sys/stat.h>
 #include <sys/file.h>
 #include <elf.h>
+#include <limits.h>
 #include <asm/ptrace.h>
 #include <dirent.h>
 
 static volatile sig_atomic_t g_stop = 0;
 static volatile int g_attached = 0;   // 是否真的接管了 vlight-service（写进状态文件）
+static int g_intercept_ok = 0;        // 已 attach 且拦截链路健康；状态和 App 用这个判断
 static int g_apply_ok = 1;            // 最近一次效果下发是否成功
 static int g_apply_errno = 0;
 static long long g_last_ok_ts = 0;
@@ -55,6 +57,7 @@ static void on_sig(int s) { (void)s; g_stop = 1; }
 #define CMD_EFF    0xc020760cUL
 #define CMD_STOP   0x0000760fUL
 #define SZ 312
+#define HALO_VERSION "22.1"
 
 /* 协议选择：-1=未探测，0=312 字节(Android 17)，1=304 字节(Android 16)。
  * 反汇编确认这两代驱动只认各自编译出的结构大小；首次下发先按 SDK 的偏好试，
@@ -62,13 +65,18 @@ static void on_sig(int s) { (void)s; g_stop = 1; }
 static int g_proto_v6 = -1;
 static int g_proto_prefer_v6 = 0;   // 0=先试 312，1=先试 304
 
+#ifndef PREFS
 #define PREFS   "/data/user/0/com.monsterhalo.pub/shared_prefs/halo.xml"
+#endif
 #define ST_DIR  "/storage/emulated/0/Android/data/com.monsterhalo.pub/files"
 #define ST_PATH ST_DIR "/halo_status.json"
 /* 锁放在 root-only 的 /data/adb，避免 shell 预建文件或符号链接干扰启动。
  * 自用版也用同一路径，保证两版执行器不能同时 attach vlight-service。 */
 #define LOCK_PATH "/data/adb/monster_halo.lock"
 #define PREFS_LOST_GRACE_MS 5000
+#define PREFS_MAX 65536
+#define VLIGHT_EXE "/vendor/bin/hw/vendor.vivo.hardware.vlight-service"
+#define VLIGHT_UID 1000
 
 /* Linux 5.3+ 的 PTRACE_GET_SYSCALL_INFO ABI。这里自己定义，避免
  * 不同 libc 头文件对 struct ptrace_syscall_info 的暴露方式不同。 */
@@ -93,13 +101,16 @@ struct halo_syscall_info {
 
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_apply_lock = PTHREAD_MUTEX_INITIALIZER;
 static int g_fd = -1;
 static int g_lock_fd = -1;
 static unsigned long g_blocked = 0;
 static int g_block_set = 0;   // 0=只拦stop；1=光环开启时全部拦（关闭后仍放行官方）
 static unsigned int g_seen_cmds[12];
 static int g_seen_n = 0;
-static volatile int g_threads = 0;     // vlight-service 当前线程数；只跟踪主线程，>1 时写进状态
+static volatile int g_threads = 0;     // vlight-service 当前线程数；只支持单线程服务
+static int g_target_pid = 0;           // 已接管的 vlight-service（只在 g_lock 内读写）
+static int g_trace_bad = 0;            // watcher 发现主线程之外还有线程时置位，主循环尽快放行
 static int g_vlight_ref_ok = 0;       // 是否拿到了 /dev/vlight 的设备号用于校验 fd
 static dev_t g_vlight_rdev = 0;
 static long long g_last_apply_log = 0;
@@ -194,7 +205,7 @@ static int send_packet(int type, uint32_t c[4], int q8,
             elog_open++;
             fprintf(stderr, "[apply] open /dev/vlight failed errno=%d (%s)\n", e, strerror(e));
         }
-        g_apply_errno = e;
+        errno = e;
         return -1;
     }
     memset(P, 0, sizeof(P));
@@ -258,7 +269,7 @@ static int send_packet(int type, uint32_t c[4], int q8,
             elog++;
             fprintf(stderr, "[apply] SET ioctl r=%d errno=%d (%s)\n", r, e, strerror(e));
         }
-        g_apply_errno = e;
+        errno = e;
         return -1;
     }
     return 0;
@@ -342,32 +353,102 @@ static int read_small(const char *path, char *buf, int n) {
 
 
 // ---------- status 回写 ----------
+static int write_all(int fd, const char *buf, size_t n) {
+    size_t done = 0;
+    while (done < n) {
+        ssize_t w = write(fd, buf + done, n - done);
+        if (w < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        if (w == 0) return -1;
+        done += (size_t)w;
+    }
+    return 0;
+}
+
+static void json_escape(const char *in, char *out, size_t cap) {
+    size_t o = 0;
+    if (cap == 0) return;
+    for (; *in != 0 && o + 7 < cap; in++) {
+        unsigned char c = (unsigned char)*in;
+        if (c == '"' || c == '\\') {
+            out[o++] = '\\';
+            out[o++] = (char)c;
+        } else if (c == '\n') {
+            out[o++] = '\\'; out[o++] = 'n';
+        } else if (c == '\r') {
+            out[o++] = '\\'; out[o++] = 'r';
+        } else if (c == '\t') {
+            out[o++] = '\\'; out[o++] = 't';
+        } else if (c < 0x20) {
+            int n = snprintf(out + o, cap - o, "\\u%04x", c);
+            if (n <= 0) break;
+            o += (size_t)n;
+        } else {
+            out[o++] = (char)c;
+        }
+    }
+    out[o] = 0;
+}
+
 static void write_status(void) {
-    int nstages = stages_n;
-    const char *sc = mode_code == 11 ? "off" : ((nstages > 0 && stages_on) ? "stages" : "idle");
-    char path[256], tmp[256];
+    int nstages, mode, last_type, attached, threads, apply_ok, err, intercept_ok, stages_on_local;
+    long long last_ok_ts;
+    pthread_mutex_lock(&g_lock);
+    nstages = stages_n;
+    mode = mode_code;
+    last_type = g_last_type;
+    attached = g_attached ? 1 : 0;
+    threads = g_threads;
+    apply_ok = g_apply_ok ? 1 : 0;
+    err = g_apply_errno;
+    intercept_ok = g_intercept_ok ? 1 : 0;
+    stages_on_local = stages_on;
+    last_ok_ts = g_last_ok_ts;
+    pthread_mutex_unlock(&g_lock);
+    const char *sc = mode == 11 ? "off" : ((nstages > 0 && stages_on_local) ? "stages" : "idle");
+    char fw_esc[256];
+    json_escape(g_fw, fw_esc, sizeof(fw_esc));
+    char path[512], tmp[512];
     snprintf(path, sizeof(path), "%s/.halo_status.tmp", ST_DIR);
     snprintf(tmp, sizeof(tmp), "%s", path);
     int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0644);
     if (fd < 0) return;
-    char buf[512];
+    char buf[1024];
     int n = snprintf(buf, sizeof(buf),
-                     "{\"scene\":\"%s\",\"mode\":%d,\"type\":%d,\"stages\":%d,\"attached\":%d,\"threads\":%d,\"apply_ok\":%d,\"errno\":%d,\"pid\":%d,\"fw\":\"%s\",\"last_ok\":%lld,\"ts\":%lld}\n",
-                     sc, mode_code, g_last_type, nstages, g_attached ? 1 : 0,
-                     g_threads, g_apply_ok ? 1 : 0, g_apply_errno, (int)getpid(), g_fw,
-                     g_last_ok_ts, now_ms());
-    if (write(fd, buf, n) != n) { close(fd); unlink(tmp); return; }
+                     "{\"scene\":\"%s\",\"mode\":%d,\"type\":%d,\"stages\":%d,\"attached\":%d,\"intercept_ok\":%d,\"threads\":%d,\"apply_ok\":%d,\"errno\":%d,\"pid\":%d,\"fw\":\"%s\",\"last_ok\":%lld,\"ts\":%lld}\n",
+                     sc, mode, last_type, nstages, attached, intercept_ok, threads,
+                     apply_ok, err, (int)getpid(), fw_esc, last_ok_ts, now_ms());
+    if (n <= 0 || n >= (int)sizeof(buf) || write_all(fd, buf, (size_t)n) != 0) {
+        close(fd);
+        unlink(tmp);
+        return;
+    }
     close(fd);
     rename(tmp, ST_PATH);
 }
 
 // ---------- 生效效果 ----------
-static int apply_light(int mode, uint32_t c[4], int period) {
-    if (mode == 11) {
+typedef struct {
+    int mode;
+    uint32_t colors[4];
+    int bright[4];
+    int amp;
+    int period;
+    int u18_ms;
+    int work_mode_on;
+    int work_mode;
+    int work_timing_on;
+    int work_timing[4][5];
+} effect_cfg;
+
+static int apply_light(const effect_cfg *cfg, int *last_type) {
+    if (cfg->mode == 11) {
         uint32_t z[4] = { 0, 0, 0, 0 };
         int tl[4][4] = {{0}};
         int ul[4] = { 0, 0, 0, 0 };
-        g_last_type = 0;
+        *last_type = 0;
         int r = send_packet(0, z, 0, tl, ul, 0, -1);
         int s = -1;
         if (g_fd >= 0) s = ioctl(g_fd, CMD_STOP, NULL);
@@ -375,10 +456,12 @@ static int apply_light(int mode, uint32_t c[4], int period) {
         return -1;
     }
     // 应用 App 亮度/幅度（0 表示不缩放，沿用 v14 语义）
+    uint32_t c[4];
+    memcpy(c, cfg->colors, sizeof(c));
     for (int i = 0; i < 4; i++) {
         uint32_t v = c[i];
-        if (v && bright[i] > 0) v = scale_a(v, bright[i]);
-        if (v && amp < 100) v = scale_a(v, amp);
+        if (v && cfg->bright[i] > 0) v = scale_a(v, cfg->bright[i]);
+        if (v && cfg->amp < 100) v = scale_a(v, cfg->amp);
         c[i] = v;
     }
     // 每通道压到 200：满值 255 触发 pwm_x over 0xff，芯片反而把通道压暗
@@ -390,6 +473,7 @@ static int apply_light(int mode, uint32_t c[4], int period) {
         if (b > 200) b = 200;
         cc[i] = (c[i] & 0xFF000000u) | ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
     }
+    int mode = cfg->mode;
     int type = 3;
     int tt = 0x7FFFFFFF;
     int tz[4] = { 0, 0, 0, 0 };
@@ -399,13 +483,13 @@ static int apply_light(int mode, uint32_t c[4], int period) {
         tz[0] = 1000; tz[1] = 0; tz[2] = 1000; tz[3] = 0;
     } else if (mode == 5 || mode == 6 || mode == 10) {
         // 流光/跑马：官方实测 type 5 + t=(0,period,0,0) + totalTime=0
-        int pp = period >= 300 ? period : 5000;
+        int pp = cfg->period >= 300 ? cfg->period : 5000;
         type = 5;
         tt = 0;
         tz[0] = 0; tz[1] = pp; tz[2] = 0; tz[3] = 0;
     } else {
         // 呼吸/心跳/脉冲/闪烁：type 3 marquee 四段等分（四色渐变）
-        int p = period >= 300 ? period : 2000;
+        int p = cfg->period >= 300 ? cfg->period : 2000;
         if (mode == 2) p = 1200;
         else if (mode == 3) p = 900;
         else if (mode == 4) p = 500;
@@ -415,92 +499,117 @@ static int apply_light(int mode, uint32_t c[4], int period) {
 
     // 只选官方 type 时沿用原时间模板；该 type 配了逐灯时序则用它，
     // totalTime 按实验值固定为 0x7FFFFFFF。
-    int custom = work_mode_on && work_timing_on;
+    int custom = cfg->work_mode_on && cfg->work_timing_on;
     int tl[4][4];
     int ul[4];
     for (int i = 0; i < 4; i++) {
-        for (int j = 0; j < 4; j++) tl[i][j] = custom ? work_timing[i][j] : tz[j];
-        ul[i] = custom ? work_timing[i][4] : u18_ms;
+        for (int j = 0; j < 4; j++)
+            tl[i][j] = custom ? cfg->work_timing[i][j] : tz[j];
+        ul[i] = custom ? cfg->work_timing[i][4] : cfg->u18_ms;
     }
-    if (work_mode_on) type = work_mode;
+    if (cfg->work_mode_on) type = cfg->work_mode;
     if (custom) tt = 0x7FFFFFFF;
-    g_last_type = type;
+    *last_type = type;
     return send_packet(type, cc, 0, tl, ul, tt, -1);
 }
 
 static void apply_effective(const char *why) {
-    pthread_mutex_lock(&g_lock);
+    pthread_mutex_lock(&g_apply_lock);
 
-    int mode = mode_code;
-    uint32_t base[4];
-    memcpy(base, cols, sizeof(base));
-    int period = speed_ms >= 300 ? speed_ms : 2000;
+    effect_cfg cfg;
+    memset(&cfg, 0, sizeof(cfg));
     const char *tag = "base";
+    pthread_mutex_lock(&g_lock);
+    cfg.mode = mode_code;
+    memcpy(cfg.colors, cols, sizeof(cfg.colors));
+    cfg.period = speed_ms >= 300 ? speed_ms : 2000;
 
     // 顶部光环开关关掉（mode=11）就全灭；多段总开关关掉时也不覆盖。
     // 官方 WorkMode 覆盖时忽略多段，保留基础效果的颜色/时序模板。
     if (mode_code != 11 && !work_mode_on && stages_n > 0 && stages_on) {
         if (g_stage_idx >= stages_n) g_stage_idx = 0;
-        mode = st_mode[g_stage_idx];
-        for (int i = 0; i < 4; i++) base[i] = st_color[g_stage_idx];
+        cfg.mode = st_mode[g_stage_idx];
+        for (int i = 0; i < 4; i++) cfg.colors[i] = st_color[g_stage_idx];
         tag = "stage";
     }
+    memcpy(cfg.bright, bright, sizeof(cfg.bright));
+    cfg.amp = amp;
+    cfg.u18_ms = u18_ms;
+    cfg.work_mode_on = work_mode_on;
+    cfg.work_mode = work_mode;
+    cfg.work_timing_on = work_timing_on;
+    memcpy(cfg.work_timing, work_timing, sizeof(cfg.work_timing));
+    char prev_fp[512];
+    snprintf(prev_fp, sizeof(prev_fp), "%s", g_eff_fp);
+    pthread_mutex_unlock(&g_lock);
 
     char fp[512];
     int off = snprintf(fp, sizeof(fp),
                        "%s|%d|%08X%08X%08X%08X|%d|%d,%d,%d,%d|%d,%d|wm=%d:%d|wt=%d",
-                       tag, mode, base[0], base[1], base[2], base[3], period,
-                       bright[0], bright[1], bright[2], bright[3], amp, u18_ms,
-                       work_mode_on, work_mode, work_timing_on);
-    if (off > 0 && work_timing_on) {
+                       tag, cfg.mode, cfg.colors[0], cfg.colors[1],
+                       cfg.colors[2], cfg.colors[3], cfg.period,
+                       cfg.bright[0], cfg.bright[1], cfg.bright[2], cfg.bright[3],
+                       cfg.amp, cfg.u18_ms, cfg.work_mode_on, cfg.work_mode,
+                       cfg.work_timing_on);
+    if (off > 0 && cfg.work_timing_on) {
         for (int i = 0; i < 4 && off < (int)sizeof(fp); i++) {
             int n = snprintf(fp + off, sizeof(fp) - (size_t)off,
                              "|%d,%d,%d,%d,%d",
-                             work_timing[i][0], work_timing[i][1],
-                             work_timing[i][2], work_timing[i][3],
-                             work_timing[i][4]);
+                             cfg.work_timing[i][0], cfg.work_timing[i][1],
+                             cfg.work_timing[i][2], cfg.work_timing[i][3],
+                             cfg.work_timing[i][4]);
             if (n < 0) break;
             off += n;
         }
     }
     // 指纹相同也可能被外部断电；读取 effect 是安全的（绝不碰 reg）。
-    if (mode != 11) {
+    int same = (strcmp(fp, prev_fp) == 0);
+    if (same && cfg.mode != 11) {
         char eff[32];
         if (read_small("/sys/class/leds/aw22xxx_led/effect", eff, sizeof(eff)) == 0 &&
             strstr(eff, "0x00") != NULL) {
-            g_eff_fp[0] = 0;
+            same = 0;
         }
     }
-    if (!strcmp(fp, g_eff_fp)) {
-        pthread_mutex_unlock(&g_lock);
+    if (same) {
+        pthread_mutex_unlock(&g_apply_lock);
         return;
     }
 
     // 用最终生效的 mode 判断电源（关闭优先；只有多段真正接管时才用 stage）
-    if (mode != 11 && !ensure_power()) {
+    if (cfg.mode != 11 && !ensure_power()) {
         static long long last_power_log = 0;
         long long t = now_ms();
         if (t - last_power_log >= 60000) {
             last_power_log = t;
             fprintf(stderr, "[apply] power not ready why=%s (will retry)\n", why);
         }
+        pthread_mutex_lock(&g_lock);
         g_apply_ok = 0;
         g_apply_errno = EIO;
         pthread_mutex_unlock(&g_lock);
+        pthread_mutex_unlock(&g_apply_lock);
         return;
     }
 
-    int ok = (apply_light(mode, base, period) == 0);
+    int last_type = 0;
+    int ok = (apply_light(&cfg, &last_type) == 0);
+    int apply_errno = ok ? 0 : (errno ? errno : EIO);
+    pthread_mutex_lock(&g_lock);
+    g_last_type = last_type;
     if (ok) {
         g_apply_ok = 1;
         g_apply_errno = 0;
         g_last_ok_ts = (long long)time(NULL);
-    } else {
-        g_apply_ok = 0;
-    }
-    if (ok) {
         // 只有真正下发成功才提交指纹；失败时不提交，watcher 每 2 秒重试
         snprintf(g_eff_fp, sizeof(g_eff_fp), "%s", fp);
+    } else {
+        g_apply_ok = 0;
+        g_apply_errno = apply_errno;
+    }
+    pthread_mutex_unlock(&g_lock);
+
+    if (ok) {
         // 多段每 500ms 切一次，不能每切一次都写日志；只记状态变化，并限速。
         long long t = now_ms();
         int important = strcmp(why, "stage-tick") != 0 && strcmp(why, "retry") != 0;
@@ -509,7 +618,7 @@ static void apply_effective(const char *why) {
         if (important && (always || t - g_last_apply_log >= 60000)) {
             g_last_apply_log = t;
             fprintf(stderr, "[apply] why=%s tag=%s mode=%d type=%d period=%d\n",
-                    why, tag, mode, g_last_type, period);
+                    why, tag, cfg.mode, last_type, cfg.period);
         }
     } else {
         static long long last_fail_log = 0;
@@ -517,10 +626,10 @@ static void apply_effective(const char *why) {
         if (t - last_fail_log >= 60000) {
             last_fail_log = t;
             fprintf(stderr, "[apply] FAILED why=%s tag=%s mode=%d period=%d (will retry)\n",
-                    why, tag, mode, period);
+                    why, tag, cfg.mode, cfg.period);
         }
     }
-    pthread_mutex_unlock(&g_lock);
+    pthread_mutex_unlock(&g_apply_lock);
 }
 
 // ---------- prefs ----------
@@ -540,35 +649,36 @@ static const char *str_in(const char *xml, const char *name, char *out, int n) {
         out[len] = 0;
         return out;
     }
-    // 兼容 <int name="x" value="..."> 形式
-    snprintf(key, sizeof(key), "name=\"%s\" value=\"", name);
-    p = strstr(xml, key);
-    if (!p) return NULL;
-    p += strlen(key);
-    const char *e = strchr(p, '"');
-    if (!e) return NULL;
-    int len = (int)(e - p);
-    if (len >= n) len = n - 1;
-    memcpy(out, p, len);
-    out[len] = 0;
-    return out;
+    return NULL;
 }
-static int parse_int(const char *xml, const char *name, int def) {
+// 只匹配真正的 <int name="x" value="N" /> 元素，且数字必须能解析完整。
+// 1=有效，0=不存在，-1=存在但格式错误。
+static int parse_int_elem(const char *xml, const char *name, int *out) {
     char key[64];
-    snprintf(key, sizeof(key), "name=\"%s\" value=\"", name);
-    const char *p = strstr(xml, key);
-    if (!p) return def;
-    p += strlen(key);
-    return atoi(p);
-}
-// 区分“键不存在”和“值就是 -1”（-1 是合法的纯白颜色）
-static int parse_int_opt(const char *xml, const char *name, int *out) {
-    char key[64];
-    snprintf(key, sizeof(key), "name=\"%s\" value=\"", name);
+    int kn = snprintf(key, sizeof(key), "<int name=\"%s\" value=\"", name);
+    if (kn <= 0 || kn >= (int)sizeof(key)) return -1;
     const char *p = strstr(xml, key);
     if (!p) return 0;
-    *out = atoi(p + strlen(key));
+    p += kn;
+    errno = 0;
+    char *end = NULL;
+    long v = strtol(p, &end, 10);
+    if (errno != 0 || end == p || v < INT_MIN || v > INT_MAX) return -1;
+    if (*end != '"') return -1;
+    const char *q = end + 1;
+    while (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n') q++;
+    if (q[0] != '/' || q[1] != '>') return -1;
+    *out = (int)v;
     return 1;
+}
+static int parse_int(const char *xml, const char *name, int def) {
+    int v;
+    return parse_int_elem(xml, name, &v) == 1 ? v : def;
+}
+// 区分“键不存在”和“值合法但为 -1”（-1 是合法的纯白颜色）。
+// 1=有效，0=不存在，-1=格式错误。
+static int parse_int_opt(const char *xml, const char *name, int *out) {
+    return parse_int_elem(xml, name, out);
 }
 
 // 一灯五个数：t1,t2,t3,t4,u18，单位毫秒；越界钳到 0–60000。
@@ -623,36 +733,66 @@ static void parse_stages(const char *s) {
     }
 }
 
-static int load_prefs_once(void) {
-    char buf[65536];
-    int fd = open(PREFS, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+// 锁外读取 prefs。0=成功；-1=文件不存在/打不开；-2=类型、大小或 XML 结构非法。
+static int read_prefs_buf(char *buf, size_t cap) {
+    int fd = open(PREFS, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     if (fd < 0) return -1;
-    int n = read(fd, buf, sizeof(buf) - 1);
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) ||
+        st.st_size <= 0 || (uintmax_t)st.st_size >= cap) {
+        close(fd);
+        return -2;
+    }
+    size_t total = 0;
+    while (total < cap - 1) {
+        ssize_t r = read(fd, buf + total, cap - 1 - total);
+        if (r < 0) {
+            if (errno == EINTR) continue;
+            close(fd);
+            return -2;
+        }
+        if (r == 0) break;
+        total += (size_t)r;
+    }
     close(fd);
-    if (n <= 0) return -1;
-    buf[n] = 0;
+    if (total == 0 || total >= cap - 1) return -2;
+    if (memchr(buf, 0, total) != NULL) return -2;
+    buf[total] = 0;
+    if (strstr(buf, "<map") == NULL || strstr(buf, "</map>") == NULL) return -2;
+    return 0;
+}
+
+// 解析在内存中完成，调用者必须持有 g_lock。
+static int parse_prefs_buf(const char *buf) {
+    int m;
+    if (parse_int_elem(buf, "mode", &m) != 1 || m < 0 || m > 11) return -1;
 
     int changed = 0;
-    int om = mode_code;
-    mode_code = parse_int(buf, "mode", 0);
-    if (mode_code < 0 || mode_code > 11) mode_code = 0;
-    if (mode_code != om) changed = 1;
+    if (mode_code != m) changed = 1;
+    mode_code = m;
 
     int v;
-    if (parse_int_opt(buf, "p0", &v)) cols[0] = (uint32_t)v;
-    if (parse_int_opt(buf, "p1", &v)) cols[1] = (uint32_t)v;
-    if (parse_int_opt(buf, "p2", &v)) cols[2] = (uint32_t)v;
-    if (parse_int_opt(buf, "p3", &v)) cols[3] = (uint32_t)v;
-    bright[0] = parse_int(buf, "b0", 0);
-    bright[1] = parse_int(buf, "b1", 0);
-    bright[2] = parse_int(buf, "b2", 0);
-    bright[3] = parse_int(buf, "b3", 0);
+    if (parse_int_opt(buf, "p0", &v) == 1) cols[0] = (uint32_t)v;
+    if (parse_int_opt(buf, "p1", &v) == 1) cols[1] = (uint32_t)v;
+    if (parse_int_opt(buf, "p2", &v) == 1) cols[2] = (uint32_t)v;
+    if (parse_int_opt(buf, "p3", &v) == 1) cols[3] = (uint32_t)v;
+    for (int i = 0; i < 4; i++) {
+        char key[8];
+        snprintf(key, sizeof(key), "b%d", i);
+        bright[i] = parse_int(buf, key, 0);
+        if (bright[i] < 0) bright[i] = 0;
+        if (bright[i] > 100) bright[i] = 100;
+    }
     t1 = parse_int(buf, "t1", 1000);
     t2 = parse_int(buf, "t2", 0);
     t3 = parse_int(buf, "t3", 1000);
     t4 = parse_int(buf, "t4", 0);
     speed_ms = parse_int(buf, "speed_ms", 0);
+    if (speed_ms < 0) speed_ms = 0;
+    if (speed_ms > 60000) speed_ms = 60000;
     u18_ms = parse_int(buf, "u18", 0);
+    if (u18_ms < 0) u18_ms = 0;
+    if (u18_ms > 60000) u18_ms = 60000;
     amp = parse_int(buf, "amp", 100);
     if (amp < 0) amp = 0;
     if (amp > 100) amp = 100;
@@ -673,7 +813,7 @@ static int load_prefs_once(void) {
 
     int old_n = stages_n;
     char st[1024] = "";
-    str_in(buf, "stages", st, sizeof(st));
+    if (!str_in(buf, "stages", st, sizeof(st))) st[0] = 0;
     // 段列表内容变了就复位计时与索引；否则删空再加回来可能直接跳过第一段
     {
         static char last_stages[1024] = "";
@@ -691,9 +831,32 @@ static int load_prefs_once(void) {
     return changed;
 }
 
+// 启动阶段使用：完整读入后在锁内解析。
+static int load_prefs_once(void) {
+    char *buf = malloc(PREFS_MAX);
+    if (!buf) return -2;
+    int rr = read_prefs_buf(buf, PREFS_MAX);
+    if (rr != 0) {
+        free(buf);
+        return rr;
+    }
+    pthread_mutex_lock(&g_lock);
+    int changed = parse_prefs_buf(buf);
+    pthread_mutex_unlock(&g_lock);
+    free(buf);
+    return changed;
+}
+
 // ---------- watcher ----------
+static int count_threads(pid_t pid);
 static void *watcher(void *arg) {
     (void)arg;
+    char *pbuf = malloc(PREFS_MAX);
+    if (!pbuf) {
+        fprintf(stderr, "[hook] watcher malloc failed\n");
+        g_stop = 1;
+        return NULL;
+    }
     long last_sec = 0, last_nsec = -1, last_size = -1;
     unsigned long last_ino = 0;
     int pending = 0;
@@ -728,15 +891,36 @@ static void *watcher(void *arg) {
         stat_was_ok = stat_ok;
         if (pending && now_ms() - pending_at >= 300) {
             pending = 0;
-            pthread_mutex_lock(&g_lock);
-            int prefs_ok = load_prefs_once() >= 0;
-            pthread_mutex_unlock(&g_lock);
-            if (prefs_ok) {
+            int rr = read_prefs_buf(pbuf, PREFS_MAX);
+            if (rr == 0) {
+                pthread_mutex_lock(&g_lock);
+                int parsed = parse_prefs_buf(pbuf);
+                pthread_mutex_unlock(&g_lock);
+                if (parsed >= 0) {
+                    prefs_lost_at = 0;
+                    prefs_forced_off = 0;
+                    apply_effective("prefs");
+                } else {
+                    rr = -2;
+                }
+            }
+            if (rr == -2) {
+                prefs_forced_off = 1;
                 prefs_lost_at = 0;
-                prefs_forced_off = 0;
-                apply_effective("prefs");
-            } else if (prefs_lost_at == 0) {
-                prefs_lost_at = now_ms();
+                pthread_mutex_lock(&g_lock);
+                mode_code = 11;
+                pthread_mutex_unlock(&g_lock);
+                {
+                    static long long last_invalid_log = 0;
+                    long long t = now_ms();
+                    if (t - last_invalid_log >= 60000) {
+                        last_invalid_log = t;
+                        fprintf(stderr, "[hook] prefs malformed, staying off and passing official controls\n");
+                    }
+                }
+                apply_effective("prefs-invalid");
+            } else if (rr == -1) {
+                if (prefs_lost_at == 0) prefs_lost_at = now_ms();
             }
         }
         // App 被卸载或数据被清后 prefs 会消失。连续几秒读不到就当作关闭：
@@ -782,15 +966,58 @@ static void *watcher(void *arg) {
         // 状态回写：App 靠这个文件的 mtime 判断执行器还在不在
         if (now_ms() - last_status >= 2000) {
             last_status = now_ms();
+            pid_t tpid = 0;
+            pthread_mutex_lock(&g_lock);
+            if (g_intercept_ok) tpid = g_target_pid;
+            pthread_mutex_unlock(&g_lock);
+            if (tpid > 0) {
+                int nt = count_threads(tpid);
+                if (nt > 0) {
+                    int newly_bad = 0;
+                    pthread_mutex_lock(&g_lock);
+                    g_threads = nt;
+                    if (nt > 1 && g_intercept_ok) {
+                        g_intercept_ok = 0;
+                        g_trace_bad = 1;
+                        newly_bad = 1;
+                    }
+                    pthread_mutex_unlock(&g_lock);
+                    if (newly_bad)
+                        fprintf(stderr, "[hook] target now has %d threads; stopping partial interception\n", nt);
+                }
+            }
             write_status();
         }
     }
+    free(pbuf);
     return NULL;
 }
 
 // ---------- 场景线程 ----------
 
 // ---------- 找 vlight-service ----------
+static int process_identity_ok(pid_t pid);
+
+static int read_file_limited(const char *path, char *buf, size_t cap) {
+    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) return -1;
+    size_t total = 0;
+    while (total < cap - 1) {
+        ssize_t r = read(fd, buf + total, cap - 1 - total);
+        if (r < 0) {
+            if (errno == EINTR) continue;
+            close(fd);
+            return -1;
+        }
+        if (r == 0) break;
+        total += (size_t)r;
+    }
+    close(fd);
+    if (total == 0 || total >= cap - 1) return -1;
+    buf[total] = 0;
+    return (int)total;
+}
+
 static pid_t find_vlight_pid(void) {
     DIR *d = opendir("/proc");
     if (!d) return -1;
@@ -798,19 +1025,16 @@ static pid_t find_vlight_pid(void) {
     pid_t found = -1;
     while ((e = readdir(d)) != NULL) {
         if (e->d_name[0] < '0' || e->d_name[0] > '9') continue;
-        char path[300], buf[256];
+        char path[300], buf[1024];
         snprintf(path, sizeof(path), "/proc/%s/cmdline", e->d_name);
-        int fd = open(path, O_RDONLY);
-        if (fd < 0) continue;
-        int n = read(fd, buf, sizeof(buf) - 1);
-        close(fd);
-        if (n <= 0) continue;
-        buf[n] = 0;
+        if (read_file_limited(path, buf, sizeof(buf)) <= 0) continue;
         // 只认 argv[0] 的进程名，避免 grep vlight-service 之类的进程被误 attach
         char *base = strrchr(buf, '/');
         base = base ? base + 1 : buf;
-        if (strcmp(base, "vendor.vivo.hardware.vlight-service") == 0) {
-            found = (pid_t)atoi(e->d_name);
+        if (strcmp(base, "vendor.vivo.hardware.vlight-service") != 0) continue;
+        pid_t candidate = (pid_t)atoi(e->d_name);
+        if (candidate > 0 && process_identity_ok(candidate)) {
+            found = candidate;
             break;
         }
     }
@@ -839,7 +1063,7 @@ static int fd_is_vlight(pid_t pid, unsigned long fd) {
     return S_ISCHR(st.st_mode) && st.st_rdev == g_vlight_rdev;
 }
 
-// 只跟踪主线程；把线程数写进状态，系统将来改多线程下发时能看出来。
+// 只支持单线程服务。调用方在 attach 前核对线程数，接管后 watcher 还会复查。
 static int count_threads(pid_t pid) {
     char path[64];
     snprintf(path, sizeof(path), "/proc/%d/task", (int)pid);
@@ -852,6 +1076,31 @@ static int count_threads(pid_t pid) {
     }
     closedir(d);
     return n;
+}
+
+static int process_identity_ok(pid_t pid) {
+    char path[96], exe[256], cmd[512], status[8192];
+    snprintf(path, sizeof(path), "/proc/%d/exe", (int)pid);
+    ssize_t l = readlink(path, exe, sizeof(exe) - 1);
+    if (l <= 0 || l >= (ssize_t)sizeof(exe)) return 0;
+    exe[l] = 0;
+    if (strcmp(exe, VLIGHT_EXE) != 0) return 0;
+
+    snprintf(path, sizeof(path), "/proc/%d/cmdline", (int)pid);
+    if (read_file_limited(path, cmd, sizeof(cmd)) <= 0) return 0;
+    char *base = strrchr(cmd, '/');
+    base = base ? base + 1 : cmd;
+    if (strcmp(base, "vendor.vivo.hardware.vlight-service") != 0) return 0;
+
+    snprintf(path, sizeof(path), "/proc/%d/status", (int)pid);
+    if (read_file_limited(path, status, sizeof(status)) <= 0) return 0;
+    char *u = strstr(status, "Uid:");
+    if (!u) return 0;
+    int ru = -1, eu = -1, su = -1, fu = -1;
+    if (sscanf(u, "Uid:%d%d%d%d", &ru, &eu, &su, &fu) != 4) return 0;
+    (void)su;
+    (void)fu;
+    return ru == VLIGHT_UID && eu == VLIGHT_UID;
 }
 
 // ---------- ptrace ----------
@@ -912,7 +1161,8 @@ int main(int argc, char **argv) {
             return 2;
         }
     } else {
-        fprintf(stderr, "[hook] 读不到 ro.product.model，继续（App 侧已检查机型）\n");
+        fprintf(stderr, "[hook] 读不到 ro.product.model，无法确认机型，退出\n");
+        return 2;
     }
     if (getprop_value("ro.build.display.id", g_fw, sizeof(g_fw)) != 0)
         g_fw[0] = 0;
@@ -970,7 +1220,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "[hook] prefs unavailable at startup, staying off\n");
     }
     g_fd = open("/dev/vlight", O_RDWR | O_CLOEXEC);
-    fprintf(stderr, "[hook] v15 vlight fd=%d\n", g_fd);
+    fprintf(stderr, "[hook] halo_hook %s vlight fd=%d\n", HALO_VERSION, g_fd);
     {
         struct stat vst;
         if (g_fd >= 0 && fstat(g_fd, &vst) == 0 && S_ISCHR(vst.st_mode)) {
@@ -990,7 +1240,13 @@ int main(int argc, char **argv) {
     pthread_sigmask(SIG_BLOCK, &sigs, NULL);
     pthread_t tw;
     int have_watcher = (pthread_create(&tw, NULL, watcher, NULL) == 0);
-    if (!have_watcher) fprintf(stderr, "[hook] watcher thread create failed\n");
+    if (!have_watcher) {
+        fprintf(stderr, "[hook] watcher thread create failed, refusing to attach\n");
+        pthread_sigmask(SIG_UNBLOCK, &sigs, NULL);
+        if (g_fd >= 0) close(g_fd);
+        if (g_lock_fd >= 0) close(g_lock_fd);
+        return 4;
+    }
     pthread_sigmask(SIG_UNBLOCK, &sigs, NULL);
 
     // 启动先按基础效果点一次
@@ -999,12 +1255,43 @@ int main(int argc, char **argv) {
     pid_t pid = (argc >= 2 && atoi(argv[1]) > 0) ? (pid_t)atoi(argv[1]) : find_vlight_pid();
 
     while (!g_stop) {
+        pthread_mutex_lock(&g_lock);
         g_attached = 0;
-        if (pid <= 0 || kill(pid, 0) != 0) {
+        g_intercept_ok = 0;
+        g_trace_bad = 0;
+        g_threads = 0;
+        g_target_pid = 0;
+        pthread_mutex_unlock(&g_lock);
+
+        if (pid <= 0 || !process_identity_ok(pid)) {
             pid = find_vlight_pid();
+            if (pid <= 0) {
+                usleep(1000000);
+                continue;
+            }
+        }
+        int threads = count_threads(pid);
+        if (threads != 1) {
+            static long long last_mt_log = 0;
+            long long t = now_ms();
+            if (t - last_mt_log >= 60000) {
+                last_mt_log = t;
+                fprintf(stderr, "[hook] target thread count=%d; only a single-threaded service is supported, not attaching\n",
+                        threads);
+            }
+            pthread_mutex_lock(&g_lock);
+            g_threads = threads > 0 ? threads : 0;
+            pthread_mutex_unlock(&g_lock);
             usleep(1000000);
             continue;
         }
+        pthread_mutex_lock(&g_lock);
+        g_threads = threads;
+        g_eff_fp[0] = 0;
+        pthread_mutex_unlock(&g_lock);
+        // 目标仍在运行时先下发；绝不在 PTRACE_ATTACH 停住目标之后等待 I/O 锁。
+        apply_effective("attach");
+
         if (ptrace(PTRACE_ATTACH, pid, NULL, NULL) != 0) {
             usleep(1000000);
             pid = -1;
@@ -1021,12 +1308,14 @@ int main(int argc, char **argv) {
             pid = -1;
             continue;
         }
-        g_threads = count_threads(pid);
-        fprintf(stderr, "[hook] attached pid=%d threads=%d\n", pid, g_threads);
-        pthread_mutex_lock(&g_lock);
-        g_eff_fp[0] = 0;
-        pthread_mutex_unlock(&g_lock);
-        apply_effective("attach");
+        if (!process_identity_ok(pid) || count_threads(pid) != 1) {
+            fprintf(stderr, "[hook] target identity/thread count changed before attach settled; detaching\n");
+            ptrace(PTRACE_DETACH, pid, NULL, NULL);
+            usleep(500000);
+            pid = -1;
+            continue;
+        }
+        fprintf(stderr, "[hook] attached pid=%d threads=%d\n", pid, threads);
 
         if (ptrace(PTRACE_SETOPTIONS, pid, NULL, (void *)PTRACE_O_TRACESYSGOOD) != 0) {
             fprintf(stderr, "[hook] SETOPTIONS pid=%d failed errno=%d (%s)\n",
@@ -1043,7 +1332,15 @@ int main(int argc, char **argv) {
             pid = -1;
             continue;
         }
+        pthread_mutex_lock(&g_lock);
         g_attached = 1;
+        g_intercept_ok = 1;
+        g_target_pid = pid;
+        g_threads = threads;
+        g_trace_bad = 0;
+        // 强制 watcher 在目标恢复运行后重新下发一次，避免在目标停住时等锁。
+        g_eff_fp[0] = 0;
+        pthread_mutex_unlock(&g_lock);
 
         int gone = 0;
         int dead = 0;   // 目标已经退出并被 waitpid 收走
@@ -1060,6 +1357,15 @@ int main(int argc, char **argv) {
             if (WIFEXITED(st) || WIFSIGNALED(st)) { gone = 1; dead = 1; break; }
             if (!WIFSTOPPED(st)) continue;
 
+            pthread_mutex_lock(&g_lock);
+            int trace_bad = g_trace_bad;
+            pthread_mutex_unlock(&g_lock);
+            if (trace_bad) {
+                fprintf(stderr, "[hook] target thread count changed while tracing; detaching\n");
+                gone = 1;
+                break;
+            }
+
             int sig = WSTOPSIG(st);
             if (sig == (SIGTRAP | 0x80)) {
                 // attach 时目标可能正阻塞在 binder ioctl，第一个 syscall-stop 是
@@ -1072,6 +1378,7 @@ int main(int argc, char **argv) {
                         fprintf(stderr, "[hook] GET_SYSCALL_INFO pid=%d failed errno=%d (%s)\n",
                                 pid, errno, strerror(errno));
                     }
+                    gone = 1;
                 } else if (si.op == PTRACE_SYSCALL_INFO_ENTRY) {
                     long nr = (long)si.entry.nr;
                     unsigned int cmd = (unsigned int)si.entry.args[1];
@@ -1110,8 +1417,9 @@ int main(int argc, char **argv) {
                         // 这不是改 fd；request 被改掉后目标调用返回 ENOTTY。
                         regs.regs[1] = 0;
                         if (regs_write(pid, &regs) != 0) {
-                            fprintf(stderr, "[hook] SETREGSET pid=%d failed errno=%d (%s) cmd=0x%x\n",
+                            fprintf(stderr, "[hook] SETREGSET pid=%d failed errno=%d (%s) cmd=0x%x; detaching\n",
                                     pid, errno, strerror(errno), cmd);
+                            gone = 1;
                         } else {
                             g_blocked++;
                             long long now = now_ms();
@@ -1135,14 +1443,25 @@ int main(int argc, char **argv) {
             }
         }
         // 尝试 DETACH。目标仍在运行或已被收走时失败是正常的，进程退出时内核会
-        // 自动解除剩余跟踪关系；这里不能假设“必须 DETACH 成功”。
+        // 自动解除剩余跟踪关系；失败时短暂重试，并把状态降到“未接管”。
         if (!dead) {
-            if (ptrace(PTRACE_DETACH, pid, NULL, NULL) != 0)
+            int dr = -1;
+            for (int i = 0; i < 3; i++) {
+                dr = ptrace(PTRACE_DETACH, pid, NULL, NULL);
+                if (dr == 0) break;
+                usleep(50000);
+            }
+            if (dr != 0)
                 fprintf(stderr, "[hook] detach pid=%d failed errno=%d (%s)\n",
                         pid, errno, strerror(errno));
         }
+        pthread_mutex_lock(&g_lock);
         g_attached = 0;
+        g_intercept_ok = 0;
+        g_trace_bad = 0;
         g_threads = 0;
+        g_target_pid = 0;
+        pthread_mutex_unlock(&g_lock);
         fprintf(stderr, "[hook] service lost, reconnecting...\n");
         pid = -1;
         usleep(1000000);
