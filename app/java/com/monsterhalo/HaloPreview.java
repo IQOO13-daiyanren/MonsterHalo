@@ -23,7 +23,7 @@ import android.view.animation.LinearInterpolator;
  *   halo_ring0..3   光环按左上/右上/左下/右下四个灯位切开的遮罩
  *
  * 四颗灯分别位于环的四个角，颜色向环的两侧扩散；不是一条边只涂一种颜色。
- * 界面里的 1–4 号灯与硬件顺序一致：1 左上、2 右上、3 左下、4 右下。
+ * 显示时前两颗互换：数据里的 0 号画右上、1 号画左上；3、4 号位置不变。
  * 四层遮罩在独立图层里相加后盖到底图上，相邻两个角的颜色才能自然过渡。
  */
 public class HaloPreview extends View {
@@ -40,6 +40,8 @@ public class HaloPreview extends View {
     private static final float SRC_W = 460f;
     private static final float SRC_H = 434f;
 
+    // 下标是角（0 左上、1 右上、2 左下、3 右下），值是颜色数据序号。
+    private static final int[] LAMP_AT_CORNER = {1, 0, 2, 3};
     private final int[] cols = {0xFFFF2979, 0xFFFF0000, 0xFFFFD400, 0xFF9C27FF};
     private final int[] brights = {100, 100, 100, 100};
     private int mode = 0;
@@ -74,8 +76,10 @@ public class HaloPreview extends View {
         try {
             AssetManager am = c.getAssets();
             phone = BitmapFactory.decodeStream(am.open("halo_phone.png"));
-            for (int i = 0; i < 4; i++) {
-                rings[i] = BitmapFactory.decodeStream(am.open("halo_ring" + i + ".png"));
+            for (int corner = 0; corner < 4; corner++) {
+                int lamp = LAMP_AT_CORNER[corner];
+                rings[lamp] = BitmapFactory.decodeStream(
+                        am.open("halo_ring" + corner + ".png"));
             }
         } catch (Exception e) {
             phone = null;
@@ -264,9 +268,8 @@ public class HaloPreview extends View {
             float dy = e.getY() - ringCy;
             float d = (float) Math.hypot(dx, dy);
             if (d < ringHalf * 1.20f) {
-                // 硬件顺序：1 左上、2 右上、3 左下、4 右下。
-                int q = (dy < 0 ? 0 : 2) + (dx < 0 ? 0 : 1);
-                cb.onLamp(q);
+                int corner = (dy < 0 ? 0 : 2) + (dx < 0 ? 0 : 1);
+                cb.onLamp(LAMP_AT_CORNER[corner]);
                 performClick();
                 return true;
             }
