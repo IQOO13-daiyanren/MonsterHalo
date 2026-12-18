@@ -8,7 +8,10 @@ OUT="$ROOT/app/assets/halo_hook_pub"
 TMP="${OUT}.tmp.$$"
 trap 'rm -f "$TMP"' EXIT
 
-"$CC" -static -O2 -o "$TMP" "$ROOT/src/halo_hook_pub.c" -lpthread
+"$CC" -static-pie -O2 -s \
+  -fstack-protector-strong -D_FORTIFY_SOURCE=2 \
+  -Wall -Wextra -Wl,-z,relro,-z,now \
+  -o "$TMP" "$ROOT/src/halo_hook_pub.c" -lpthread
 
 # 防止在 x86 开发机上误把执行器资产换成 x86 ELF；换资产前先校验。
 if command -v readelf >/dev/null 2>&1; then

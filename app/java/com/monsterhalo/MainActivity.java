@@ -246,6 +246,9 @@ public class MainActivity extends Activity {
     /** 机型/版本检查通过后，真正用 root 部署并启动执行器。 */
     private void reallyStartHook() {
         if (starting) return;
+        // 执行器只认 SharedPreferences。首次使用（还没改过任何设置）时
+        // halo.xml 可能还不存在，启动前先把当前界面状态落盘，避免被当成无配置。
+        doSave();
         starting = true;
         connectBtn.setText("启动中…");
         new Thread(new Runnable() {

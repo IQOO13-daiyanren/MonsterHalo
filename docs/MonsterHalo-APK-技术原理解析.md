@@ -2,7 +2,7 @@
 
 > 说明：下文里的路径均为**仓库相对路径**（如 `app/`、`src/`、`docs/`）。本文以对外版（包名 `com.monsterhalo.pub`、执行器 `halo_hook_pub`）为例。
 
-> 写于 2026-12-18 · 对应 versionName 21.17 / versionCode 222
+> 写于 2026-12-18 · 对应 versionName 21.18 / versionCode 223
 > 配套执行器：halo_hook_pub（v15 逻辑）
 > 设备：iQOO 13（V2408A）
 
@@ -113,9 +113,9 @@
 
 关键参数：
 - `--min-sdk-version 26` / `--target-sdk-version 37`
-- `--version-code 222` / `--version-name 21.17`
+- `--version-code 223` / `--version-name 21.18`
 - 签名 v1 + v2（apksigner 默认还会带 v3）
-- `build-hook.sh` 编译后会检查 ELF 架构，x86 结果不会覆盖执行器资产
+- `build-hook.sh` 使用 `-static-pie`、stack protector、FORTIFY_SOURCE、RELRO/NOW、strip 和 `-Wall -Wextra`；编译后会检查 ELF 架构，x86 结果不会覆盖执行器资产
 
 targetSdk 37 适配核对：Manifest 只有一个 Activity 且已声明 `android:exported="true"`；没有 PendingIntent、Receiver/Service/Provider；不需要新增权限，只保留 `VIBRATE`。Android 15+ 的强制 edge-to-edge 由 `MainActivity` 的 `WindowInsets` 监听处理，把状态栏、导航栏和挖孔区域从内容区让开。
 
@@ -280,12 +280,12 @@ App 每 2 秒读 `getExternalFilesDir()/halo_status.json`：
 - 文件新鲜但没有 `attached` 字段（老执行器）：琥珀点「旧执行器 · 未验证」，不再显示“已连接”
 - 否则 → 灰点「未连接」
 
-执行器每 2 秒写这个文件；`attached` 表示是否真的 ptrace 接管了 `vlight-service`，`apply_ok` 表示最近一次下发是否成功，`type` 是最近一次实际下发的 312 type，`errno` / `pid` / `fw` / `last_ok` 用于排查。
+执行器每 2 秒写这个文件；`attached` 表示是否真的 ptrace 接管了 `vlight-service`，`apply_ok` 表示最近一次下发是否成功，`type` 是最近一次实际下发的 312 type，`threads` 是接管时看到的 vlight-service 线程数（大于 1 说明只跟踪主线程可能漏拦截），`errno` / `pid` / `fw` / `last_ok` 用于排查。
 
 状态文件内容：
 
 ```json
-{"scene":"idle","mode":6,"type":5,"stages":0,"attached":1,"apply_ok":1,"errno":0,"pid":12345,"fw":"PD2408D_A_17.2.13.3.W10","last_ok":181533200,"ts":181533231}
+{"scene":"idle","mode":6,"type":5,"stages":0,"attached":1,"threads":1,"apply_ok":1,"errno":0,"pid":12345,"fw":"PD2408D_A_17.2.13.3.W10","last_ok":181533200,"ts":181533231}
 ```
 
 ---
@@ -296,12 +296,14 @@ App 每 2 秒读 `getExternalFilesDir()/halo_status.json`：
 
 ```bash
 cd /data/adb/monster_halo_pub
-setsid ./halo_hook_pub >hook17.log 2>&1 </dev/null &
+setsid ./halo_hook_pub >halo_hook_pub.log 2>&1 </dev/null &
 ```
 
 静态编译，无依赖。root 来自临时内核 root（KernelSU），**重启即丢**，所以每次重启后要重新授权、再点一次「一键启动」。
 
-启动时会申请 `/data/local/tmp/monster_halo.lock` 单实例锁；已有执行器时新进程会退出。正常退出由内核释放锁；锁文件本身会保留。
+启动时会申请 `/data/adb/monster_halo.lock` 单实例锁；已有执行器时新进程会退出。公私两版共用这个 root-only 锁文件，正常退出由内核释放，锁文件本身会保留。旧版本留在 `/data/local/tmp/monster_halo.lock` 的文件不再使用。
+
+启动时如果读不到 `halo.xml`，执行器保持关闭、不用默认颜色点灯；运行中连续 5 秒读不到 `halo.xml`，会灭灯并放行官方 STOP，等文件出现后重新读取。这样 App 被卸载或数据被清后，不会留下一个继续拦官方控制的僵尸执行器。
 
 `halo_hook_pub` 由 App 的「一键启动」自动部署到 `/data/adb/monster_halo_pub/` 并拉起（见 `RootHook.java`），不依赖自启模块。一键启动前会检查 `halo_hook17`；自用版执行器在运行时，对外版会拒绝启动，避免两个拦截器同时存在。
 
@@ -315,7 +317,10 @@ watcher 线程：
 4. `load_prefs_once()` 读 XML、解析所有字段
 5. `apply_effective()` 算指纹（tag|mode|四色|period|b0-b3|amp|u18|wm=开关:type|wt=开关和四灯时序），和上次一样就直接 return（**绝不重复下发**）
 6. 多段：`stages` 字符串变化时复位索引/计时；`stage_on` 开且 `mode_code != 11` 时按 `st_ms` 到点切下一段；`stage_loop=0` 走完一轮停在最后一段
-7. 每 2 秒 `write_status()`
+7. 连续 5 秒 `stat` 失败或读失败：把 `mode_code` 设为 11（灭灯、放行官方），文件重新出现且成功读取后恢复
+8. 每 2 秒 `write_status()`
+
+**日志**：日志在 `/data/adb/monster_halo_pub/halo_hook_pub.log`。启动、attach、配置变化会记一条；正常多段切段不写；错误日志按 60 秒限速并封顶，避免 500ms 切段把 `/data/adb` 写满。
 
 **为什么去重**：每次 SET 都会触发驱动 `cancel_work_sync + aw22xxx_led_init`，重复下发会出现 16ms 的过渡闪。
 
@@ -394,10 +399,11 @@ App 的“效果”卡片里有“+”方框，点开后先列出 Type 0–Type 
 
 1. `PTRACE_ATTACH` 到 `vendor.vivo.hardware.vlight-service`
 2. `PTRACE_O_TRACESYSGOOD` + `PTRACE_SYSCALL`
-3. 每条 syscall 进出都停：读 `user_pt_regs`
-4. arm64 的 syscall 号在 `x8`（`regs.regs[8]`），**ioctl = 29**
-5. ioctl 的 cmd 在 `x1`（`regs.regs[1]`）
-6. 如果 cmd 是需要吞的命令，就把 `regs[1]` 改成 0，`PTRACE_SETREGSET` 写回 → 这次 ioctl 参数非法，直接失败
+3. 每条 syscall 进出都停：用 `PTRACE_GET_SYSCALL_INFO` 读取 `op`，只有 `PTRACE_SYSCALL_INFO_ENTRY` 才处理，退出停点直接跳过。**不能靠停点次数的奇偶猜进入/退出**：attach 时目标可能正阻塞在 binder ioctl，第一个停点就是退出，奇偶会反过来，导致 `attached=1` 但拦截静默失效
+4. `syscall_info.entry.nr` 是 syscall 号，**ioctl = 29**
+5. `syscall_info.entry.args[1]` 是 ioctl 的 request（cmd）；命中后读回 `user_pt_regs`，把 `regs[1]` 改成 0，再 `PTRACE_SETREGSET` 写回 → 这次 ioctl 参数非法，直接失败（不是改 fd）
+6. 命中前还会看 `args[0]` 对应的 `/proc/<pid>/fd/<fd>`，用 `st_rdev` 确认它和 `/dev/vlight` 是同一个字符设备；不是同一设备就放行。若读 `/proc` 失败则回退旧行为，避免权限问题把正常拦截关掉
+7. 若 `GET_SYSCALL_INFO` 失败会限速记日志；Android 17 / Linux 6.6 内核支持这个接口
 
 要吞的命令（按当前有效 mode 判断：mode=11 包括多段里的“关闭”阶段；官方 WorkMode 覆盖时不取多段 stage）：
 
@@ -422,13 +428,13 @@ App 的“效果”卡片里有“+”方框，点开后先列出 Type 0–Type 
 | `pass-system`（默认） | 光环开启时吞 STOP；关闭光环后官方 SET/EFF/STOP 全部放行，官方氛围光效能正常关闭。 |
 | `block` | 只在光环开启时 STOP + SET + EFF 全吞；关闭光环后官方 SET/EFF/STOP 全部放行，不会锁死系统灯效。 |
 
-执行器启动时读一次。切换后要重启执行器；正常退出用 SIGTERM，让主线程 DETACH，不要用 `kill -9` 当常规步骤：
+执行器启动时读一次。切换后要重启执行器；正常退出用 SIGTERM 通知执行器收尾。目标若正在运行，`PTRACE_DETACH` 可能失败，执行器退出时内核会自动解除剩余跟踪关系；不要用 `kill -9` 当常规步骤：
 
 ```bash
 echo block > /data/adb/monster_halo_pub/filter
 for p in $(pidof halo_hook_pub); do kill $p; done
 sleep 2
-cd /data/adb/monster_halo_pub && setsid ./halo_hook_pub >hook17.log 2>&1 </dev/null &
+cd /data/adb/monster_halo_pub && setsid ./halo_hook_pub >halo_hook_pub.log 2>&1 </dev/null &
 ```
 
 ### 5.7 状态回写
@@ -436,7 +442,7 @@ cd /data/adb/monster_halo_pub && setsid ./halo_hook_pub >hook17.log 2>&1 </dev/n
 每 2 秒写 `/storage/emulated/0/Android/data/com.monsterhalo.pub/files/halo_status.json`：
 
 ```json
-{"scene":"idle","mode":6,"type":5,"stages":0,"attached":1,"apply_ok":1,"errno":0,"pid":12345,"fw":"PD2408D_A_17.2.13.3.W10","last_ok":181533200,"ts":181533231}
+{"scene":"idle","mode":6,"type":5,"stages":0,"attached":1,"threads":1,"apply_ok":1,"errno":0,"pid":12345,"fw":"PD2408D_A_17.2.13.3.W10","last_ok":181533200,"ts":181533231}
 ```
 
 先写 `.tmp` 再 `rename`，避免 App 读到半个文件。
@@ -520,9 +526,9 @@ cd /data/adb/monster_halo_pub && setsid ./halo_hook_pub >hook17.log 2>&1 </dev/n
 | `src/halo_hook_pub.c` | 执行器源码 |
 | `halo_hook_pub` | 执行器产物（自行编译生成，APK 内为 `app/assets/halo_hook_pub`） |
 | `/data/adb/monster_halo_pub/halo_hook_pub` | 设备上的执行器 |
-| `/data/adb/monster_halo_pub/hook17.log` | 执行器日志 |
+| `/data/adb/monster_halo_pub/halo_hook_pub.log` | 执行器日志（每次一键启动截断；正常切段不写） |
 | `/data/adb/monster_halo_pub/filter` | 拦截开关（pass-system / block） |
-| `/data/local/tmp/monster_halo.lock` | 单实例锁（进程退出由内核释放，文件会保留） |
+| `/data/adb/monster_halo.lock` | 单实例锁（公私公用，root-only；进程退出由内核释放，文件会保留） |
 | `/storage/emulated/0/Android/data/com.monsterhalo.pub/files/halo_status.json` | 状态文件 |
 | `HaloControlPub.apk`（或自行构建的 APK） | 安装包 |
 

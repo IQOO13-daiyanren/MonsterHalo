@@ -32,27 +32,16 @@ public final class RootHook {
     };
 
     private static String findSu() {
+        String fallback = null;
         for (String p : SU_PATHS) {
             File f = new File(p);
-            if (f.exists() && f.canExecute()) return p;
+            if (!f.exists()) continue;
+            // canExecute() 会被 SELinux 影响而误判；优先用能执行的路径，
+            // 实在都不可执行时也返回一个存在的路径，交给真正 exec 再判断。
+            if (f.canExecute()) return p;
+            if (fallback == null) fallback = p;
         }
-        return null;
-    }
-
-    /** su 是否可用，并且真的拿到了 root。 */
-    public static boolean hasRoot() {
-        String su = findSu();
-        if (su == null) return false;
-        try {
-            Process p = Runtime.getRuntime().exec(new String[]{su, "-c", "id"});
-            BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()));
-            String line = r.readLine();
-            r.close();
-            p.waitFor();
-            return line != null && line.contains("uid=0");
-        } catch (Throwable t) {
-            return false;
-        }
+        return fallback;
     }
 
     /** 用单引号包住一段 shell 参数，并把内部的单引号转义掉。 */
@@ -63,13 +52,12 @@ public final class RootHook {
     /** 把 assets 里的执行器解到 App 私有目录。 */
     private static File extract(Context c) throws Exception {
         File f = new File(c.getFilesDir(), "halo_hook_pub");
-        InputStream in = c.getAssets().open("halo_hook_pub");
-        FileOutputStream out = new FileOutputStream(f);
-        byte[] buf = new byte[1 << 16];
-        int n;
-        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-        out.close();
-        in.close();
+        try (InputStream in = c.getAssets().open("halo_hook_pub");
+             FileOutputStream out = new FileOutputStream(f)) {
+            byte[] buf = new byte[1 << 16];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        }
         return f;
     }
 
@@ -90,12 +78,12 @@ public final class RootHook {
                     + "cp " + sq(bin.getAbsolutePath()) + " /data/adb/monster_halo_pub/halo_hook_pub; "
                     + "chmod 755 /data/adb/monster_halo_pub/halo_hook_pub; "
                     + "if [ ! -f /data/adb/monster_halo_pub/filter ]; then echo pass-system > /data/adb/monster_halo_pub/filter; fi; "
-                    + "cd /data/adb/monster_halo_pub && setsid ./halo_hook_pub >hook17.log 2>&1 </dev/null & "
+                    + "cd /data/adb/monster_halo_pub && setsid ./halo_hook_pub >halo_hook_pub.log 2>&1 </dev/null & "
                     + "sleep 3; "
                     + "P=$(pidof halo_hook_pub 2>/dev/null | awk '{print $1}'); "
-                    + "if [ -z \"$P\" ]; then echo \"DEPLOY_FAIL\"; tail -5 /data/adb/monster_halo_pub/hook17.log 2>/dev/null; "
-                    + "elif grep -q '\"attached\":1' /storage/emulated/0/Android/data/com.monsterhalo.pub/files/halo_status.json 2>/dev/null "
-                    + "&& grep -q '\"pid\":'$P /storage/emulated/0/Android/data/com.monsterhalo.pub/files/halo_status.json 2>/dev/null; then echo \"DEPLOY_OK pid=$P\"; "
+                    + "if [ -z \"$P\" ]; then echo \"DEPLOY_FAIL\"; tail -5 /data/adb/monster_halo_pub/halo_hook_pub.log 2>/dev/null; "
+                    + "elif grep -q '\"attached\":1[,}]' /storage/emulated/0/Android/data/com.monsterhalo.pub/files/halo_status.json 2>/dev/null "
+                    + "&& grep -q '\"pid\":'$P'[,}]' /storage/emulated/0/Android/data/com.monsterhalo.pub/files/halo_status.json 2>/dev/null; then echo \"DEPLOY_OK pid=$P\"; "
                     + "else echo \"DEPLOY_WARN pid=$P\"; fi";
             Process p = Runtime.getRuntime().exec(new String[]{su, "-c", cmd});
             if (!p.waitFor(60, TimeUnit.SECONDS)) {

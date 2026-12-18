@@ -4,7 +4,7 @@
 
 iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。Android 应用负责界面、参数和状态显示；root 执行器负责灯光下发和 HAL 停止拦截。
 
-当前版本：v21.17（versionCode 222）。v21.17 起应用包名改为 `com.monsterhalo.pub`，旧版不能直接覆盖升级，需要安装新包；旧版里的模块和配置不会自动带过去。
+当前版本：v21.18（versionCode 223）。v21.17 起应用包名改为 `com.monsterhalo.pub`，旧版不能直接覆盖升级，需要安装新包；旧版里的模块和配置不会自动带过去。
 
 ## 验证环境
 
@@ -38,7 +38,7 @@ halo_hook_pub（root）
   └─ 写状态文件
 ```
 
-执行器只跟踪 `vlight-service` 的主线程。本机该服务只有主线程。若系统改为从其它线程下发 STOP，需要扩展跟踪范围。
+执行器只跟踪 `vlight-service` 的主线程。本机该服务只有主线程；状态文件的 `threads` 字段会写出启动时看到的线程数，大于 1 时说明需要扩展跟踪范围。
 
 `HaloPreview` 为界面示意，不读取硬件状态。模式 1–4 对应 type 3 渐变（周期不同），模式 5/6 对应 type 5 流光。
 
@@ -108,11 +108,14 @@ App 在“效果”卡片的模块下面放了一个“+”方框。点开后先
 
 - 临时 root 在重启后失效。重启后需要重新授权并再点击一次「一键启动」。
 - 更换执行器版本或一键启动失败时，使用顶部「重装 / 重启执行器」。
-- 一键启动部署到 `/data/adb/monster_halo_pub/`，并在 `/data/local/tmp/monster_halo.lock` 申请单实例锁。
+- 一键启动部署到 `/data/adb/monster_halo_pub/`，并在 `/data/adb/monster_halo.lock` 申请单实例锁（公私两版共用，锁文件所在目录只有 root 可写）。
+- App 在执行器启动前会把当前界面配置写入 `halo.xml`，首次使用即使没改过任何设置也能正常启动。
+- 执行器连续 5 秒读不到 `halo.xml`（App 被卸载或数据被清）会灭灯并放行官方控制；配置重新出现后自动恢复。启动时没有 `halo.xml` 也不会用默认颜色点灯。
 - 一键启动不覆盖已有的 `/data/adb/monster_halo_pub/filter`。文件不存在时写入 `pass-system`。
 - `filter=block` 只在光环开启时拦截官方 SET/EFF。关闭光环（包括多段中的关闭阶段）时，官方 SET/EFF/STOP 全部放行，官方氛围光效能正常关闭。
 - `halo_hook17` 与 `halo_hook_pub` 不能同时运行。对外版一键启动前会检查 `halo_hook17`。
-- 状态文件为 `/storage/emulated/0/Android/data/com.monsterhalo.pub/files/halo_status.json`。旧执行器缺少 `attached` 字段时，App 显示「旧执行器 · 未验证」。
+- 状态文件为 `/storage/emulated/0/Android/data/com.monsterhalo.pub/files/halo_status.json`。旧执行器缺少 `attached` 字段时，App 显示「旧执行器 · 未验证」。新状态还带 `threads` 字段。
+- 执行器日志在 `/data/adb/monster_halo_pub/halo_hook_pub.log`。正常切段不写日志，只记录启动、attach、配置变化和限速后的错误；每次一键启动会截断重建。
 - 模块的顺序和删除只影响主效果网格；多段编排和「试听全部效果」仍按原有 8 个预设工作。
 - 每个官方 Type 目前只对应一个自定义模块；再次保存是更新。
 - 自定义时序统一为每灯一个秒数，写入 `t1=t2=t3=t4`、`u18=0`，没有逐阶段的 `u18` 调节。
@@ -133,7 +136,7 @@ export KEY_ALIAS=halo
 ./build-pub.sh
 ```
 
-产物：`HaloControlPub.apk`。
+产物：`HaloControlPub.apk`。当前版本两个二进制的 SHA-256 见根目录 `SHA256SUMS`。
 
 可选环境变量：`BT_DIR`、`ANDROID_JAR`、`D8_JAR`、`KEY_PASS`。
 
@@ -146,7 +149,7 @@ export KEY_ALIAS=halo
 # 交叉编译：CC=aarch64-linux-gnu-gcc ./build-hook.sh
 ```
 
-`build-hook.sh` 编译后检查 ELF 架构。结果不是 AArch64 时退出，不替换现有资产。
+`build-hook.sh` 使用 `-static-pie`、stack protector、FORTIFY_SOURCE、RELRO/NOW 和 strip，并以 `-Wall -Wextra` 编译；编译后检查 ELF 架构，结果不是 AArch64 时退出，不替换现有资产。
 
 `src/halo_hook17.c` 与 `src/halo_hook_pub.c` 有三处路径常量不同，使用相同编译参数。
 
@@ -177,7 +180,7 @@ APK 使用新的签名证书，SHA-256：`DE:B3:09:4B:79:77:8A:51:24:31:89:C7:9C
 - `/sys/class/leds/aw22xxx_led/effect`：读取状态，值为 `0x00` 时写入 `1`
 - `/data/adb/monster_halo_pub/filter`：只读
 - 状态文件 `/storage/emulated/0/Android/data/com.monsterhalo.pub/files/halo_status.json`
-- 单实例锁 `/data/local/tmp/monster_halo.lock`
+- 单实例锁 `/data/adb/monster_halo.lock`
 
 不访问：
 
@@ -196,7 +199,7 @@ APK 使用新的签名证书，SHA-256：`DE:B3:09:4B:79:77:8A:51:24:31:89:C7:9C
 
 ```bash
 for p in $(pidof halo_hook_pub); do kill $p; done
-rm -f /data/adb/monster_halo_pub/halo_hook_pub /data/adb/monster_halo_pub/filter /data/adb/monster_halo_pub/hook17.log /data/local/tmp/monster_halo.lock
+rm -f /data/adb/monster_halo_pub/halo_hook_pub /data/adb/monster_halo_pub/filter /data/adb/monster_halo_pub/halo_hook_pub.log /data/adb/monster_halo.lock /data/local/tmp/monster_halo.lock
 rmdir /data/adb/monster_halo_pub 2>/dev/null
 ```
 
@@ -211,6 +214,18 @@ rmdir /data/adb/monster_halo_pub 2>/dev/null
 MIT License，见 [LICENSE](LICENSE)。允许使用、修改和再分发；需要保留版权声明和许可声明。
 
 ## 版本记录
+
+### v21.18（versionCode 223）- 2026-12-18
+
+- 执行器：用 `PTRACE_GET_SYSCALL_INFO` 判断 syscall 停点是进入还是退出，修复 attach 到阻塞中的 vlight-service 时奇偶翻转导致 `attached=1` 但拦截静默失效的问题。
+- 执行器：prefs 消失超过 5 秒自动灭灯并放行官方 STOP；启动时没有 prefs 不再用默认颜色点灯；prefs 恢复后自动重新读取。
+- 执行器：锁文件从 `/data/local/tmp/monster_halo.lock` 移到 root-only 的 `/data/adb/monster_halo.lock`，并加 `O_NOFOLLOW`；prefs、状态临时文件、filter、sysfs 节点也使用 `O_NOFOLLOW`。
+- 执行器：正常切段不再逐次写 `[apply]` 日志，成功日志限速，错误日志有上限；pub 日志文件名改为 `halo_hook_pub.log`。
+- 执行器：312 字节包改用 `memcpy` 写 uint32，消除未对齐指针和严格别名问题；修正 ioctl 参数注释（改的是 x1/request，不是 fd）；状态文件增加 `threads`。
+- 执行器：命中拦截前用 `/proc/<pid>/fd/<fd>` 的 char 设备号确认 fd 确实指向 `/dev/vlight`，不再只凭 cmd 匹配；读不到 `/proc` 时回退旧行为，避免误伤拦截。
+- 执行器：使用 `-static-pie`、stack protector、FORTIFY_SOURCE、RELRO/NOW、strip 和 `-Wall -Wextra` 构建。
+- App：一键启动前先保存当前配置文件；RootHook 的流改为 try-with-resources；删除未使用且无超时的 `hasRoot()`；改进 su 路径探测；状态匹配不再把 `pid` 前缀误配成别的进程。
+- 文档：同步锁、日志、状态字段、调试行为和构建参数。
 
 ### v21.17（versionCode 222）- 2026-12-18
 

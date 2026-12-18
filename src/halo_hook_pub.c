@@ -50,7 +50,31 @@ static void on_sig(int s) { (void)s; g_stop = 1; }
 #define PREFS   "/data/user/0/com.monsterhalo.pub/shared_prefs/halo.xml"
 #define ST_DIR  "/storage/emulated/0/Android/data/com.monsterhalo.pub/files"
 #define ST_PATH ST_DIR "/halo_status.json"
-#define LOCK_PATH "/data/local/tmp/monster_halo.lock"
+/* 锁放在 root-only 的 /data/adb，避免 shell 预建文件或符号链接干扰启动。
+ * 自用版也用同一路径，保证两版执行器不能同时 attach vlight-service。 */
+#define LOCK_PATH "/data/adb/monster_halo.lock"
+#define PREFS_LOST_GRACE_MS 5000
+
+/* Linux 5.3+ 的 PTRACE_GET_SYSCALL_INFO ABI。这里自己定义，避免
+ * 不同 libc 头文件对 struct ptrace_syscall_info 的暴露方式不同。 */
+struct halo_syscall_info {
+    uint8_t op;
+    uint8_t pad[3];
+    uint32_t arch;
+    uint64_t instruction_pointer;
+    uint64_t stack_pointer;
+    union {
+        struct { uint64_t nr; uint64_t args[6]; } entry;
+        struct { int64_t rval; uint8_t is_error; } exit;
+        struct { uint64_t nr; uint64_t args[6]; uint32_t ret_data; } seccomp;
+    };
+};
+#ifndef PTRACE_GET_SYSCALL_INFO
+#define PTRACE_GET_SYSCALL_INFO 0x420e
+#endif
+#ifndef PTRACE_SYSCALL_INFO_ENTRY
+#define PTRACE_SYSCALL_INFO_ENTRY 1
+#endif
 
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -60,6 +84,10 @@ static unsigned long g_blocked = 0;
 static int g_block_set = 0;   // 0=只拦stop；1=光环开启时全部拦（关闭后仍放行官方）
 static unsigned int g_seen_cmds[12];
 static int g_seen_n = 0;
+static volatile int g_threads = 0;     // vlight-service 当前线程数；只跟踪主线程，>1 时写进状态
+static int g_vlight_ref_ok = 0;       // 是否拿到了 /dev/vlight 的设备号用于校验 fd
+static dev_t g_vlight_rdev = 0;
+static long long g_last_apply_log = 0;
 static void note_cmd(unsigned int cmd) {
     for (int i = 0; i < g_seen_n; i++) if (g_seen_cmds[i] == cmd) return;
     if (g_seen_n < 12) {
@@ -104,6 +132,11 @@ static int g_stage_idx = 0;
 
 static unsigned char P[SZ];
 
+// 312 字节包按 ABI 是小端 uint32；用 memcpy 避免不对齐指针和严格别名问题。
+static void put_u32(unsigned char *p, uint32_t v) {
+    memcpy(p, &v, sizeof(v));
+}
+
 // ---------- 工具 ----------
 static long long now_ms(void) {
     struct timespec ts;
@@ -138,7 +171,7 @@ static int enc(int ms, int q8) {
 // ---------- 发包 ----------
 static int send_packet(int type, uint32_t c[4], int q8,
                        const int tl[4][4], const int ul[4], int tt, int repeat) {
-    if (g_fd < 0) g_fd = open("/dev/vlight", O_RDWR);
+    if (g_fd < 0) g_fd = open("/dev/vlight", O_RDWR | O_CLOEXEC);
     if (g_fd < 0) {
         int e = errno;
         static int elog_open = 0;
@@ -150,20 +183,20 @@ static int send_packet(int type, uint32_t c[4], int q8,
         return -1;
     }
     memset(P, 0, sizeof(P));
-    *(uint32_t *)(P + 0x00) = (uint32_t)type;
-    *(uint32_t *)(P + 0x04) = 4;
+    put_u32(P + 0x00, (uint32_t)type);
+    put_u32(P + 0x04, 4);
     for (int i = 0; i < 4; i++) {
         unsigned char *b = P + 8 + 28 * i;
-        *(uint32_t *)(b + 0)  = (uint32_t)i;
-        *(uint32_t *)(b + 4)  = c[i];
-        *(uint32_t *)(b + 8)  = (uint32_t)enc(tl[i][0], q8);
-        *(uint32_t *)(b + 12) = (uint32_t)enc(tl[i][1], q8);
-        *(uint32_t *)(b + 16) = (uint32_t)enc(tl[i][2], q8);
-        *(uint32_t *)(b + 20) = (uint32_t)enc(tl[i][3], q8);
-        *(uint32_t *)(b + 24) = (uint32_t)enc(ul[i], q8);
+        put_u32(b + 0,  (uint32_t)i);
+        put_u32(b + 4,  c[i]);
+        put_u32(b + 8,  (uint32_t)enc(tl[i][0], q8));
+        put_u32(b + 12, (uint32_t)enc(tl[i][1], q8));
+        put_u32(b + 16, (uint32_t)enc(tl[i][2], q8));
+        put_u32(b + 20, (uint32_t)enc(tl[i][3], q8));
+        put_u32(b + 24, (uint32_t)enc(ul[i], q8));
     }
-    *(uint32_t *)(P + 288) = (uint32_t)tt;
-    *(uint32_t *)(P + 292) = (uint32_t)repeat;
+    put_u32(P + 288, (uint32_t)tt);
+    put_u32(P + 292, (uint32_t)repeat);
     int r = ioctl(g_fd, CMD_SET, P);
     if (r != 0) {
         int e = errno;
@@ -186,25 +219,41 @@ static int ensure_power(void) {
     char b[32];
     if (read_small("/sys/class/leds/aw22xxx_led/effect", b, sizeof(b)) < 0) return 1;  // 判断不了就不阻断
     if (!strstr(b, "0x00")) return 1;   // 已经通电
-    int fd = open("/sys/class/leds/aw22xxx_led/effect", O_WRONLY);
+    int fd = open("/sys/class/leds/aw22xxx_led/effect", O_WRONLY | O_CLOEXEC | O_NOFOLLOW);
     if (fd < 0) {
-        fprintf(stderr, "[power] open effect failed errno=%d (%s)\n", errno, strerror(errno));
+        static int power_err_log = 0;
+        if (power_err_log < 8) {
+            power_err_log++;
+            fprintf(stderr, "[power] open effect failed errno=%d (%s)\n", errno, strerror(errno));
+        }
         return 0;
     }
     ssize_t w = write(fd, "1", 1);
     int e = errno;
     close(fd);
     if (w != 1) {
-        fprintf(stderr, "[power] write effect failed errno=%d (%s)\n", e, strerror(e));
+        static int power_write_log = 0;
+        if (power_write_log < 8) {
+            power_write_log++;
+            fprintf(stderr, "[power] write effect failed errno=%d (%s)\n", e, strerror(e));
+        }
         return 0;
     }
     usleep(120000);
     char b2[32] = "";
     if (read_small("/sys/class/leds/aw22xxx_led/effect", b2, sizeof(b2)) == 0 && strstr(b2, "0x01")) {
-        fprintf(stderr, "[power] effect 0x00 -> 0x01 ok\n");
+        static int power_ok_log = 0;
+        if (power_ok_log < 8) {
+            power_ok_log++;
+            fprintf(stderr, "[power] effect 0x00 -> 0x01 ok\n");
+        }
         return 1;
     }
-    fprintf(stderr, "[power] effect write failed (read back: %s)\n", b2);
+    static int power_verify_log = 0;
+    if (power_verify_log < 8) {
+        power_verify_log++;
+        fprintf(stderr, "[power] effect write failed (read back: %s)\n", b2);
+    }
     return 0;
 }
 
@@ -222,7 +271,7 @@ static int ensure_power(void) {
 
 // ---------- 场景检测 ----------
 static int read_small(const char *path, char *buf, int n) {
-    int fd = open(path, O_RDONLY);
+    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
     if (fd < 0) return -1;
     int r = read(fd, buf, n - 1);
     close(fd);
@@ -246,13 +295,13 @@ static void write_status(void) {
     char path[256], tmp[256];
     snprintf(path, sizeof(path), "%s/.halo_status.tmp", ST_DIR);
     snprintf(tmp, sizeof(tmp), "%s", path);
-    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0644);
     if (fd < 0) return;
     char buf[512];
     int n = snprintf(buf, sizeof(buf),
-                     "{\"scene\":\"%s\",\"mode\":%d,\"type\":%d,\"stages\":%d,\"attached\":%d,\"apply_ok\":%d,\"errno\":%d,\"pid\":%d,\"fw\":\"%s\",\"last_ok\":%lld,\"ts\":%lld}\n",
+                     "{\"scene\":\"%s\",\"mode\":%d,\"type\":%d,\"stages\":%d,\"attached\":%d,\"threads\":%d,\"apply_ok\":%d,\"errno\":%d,\"pid\":%d,\"fw\":\"%s\",\"last_ok\":%lld,\"ts\":%lld}\n",
                      sc, mode_code, g_last_type, nstages, g_attached ? 1 : 0,
-                     g_apply_ok ? 1 : 0, g_apply_errno, (int)getpid(), g_fw,
+                     g_threads, g_apply_ok ? 1 : 0, g_apply_errno, (int)getpid(), g_fw,
                      g_last_ok_ts, now_ms());
     if (write(fd, buf, n) != n) { close(fd); unlink(tmp); return; }
     close(fd);
@@ -269,10 +318,7 @@ static int apply_light(int mode, uint32_t c[4], int period) {
         int r = send_packet(0, z, 0, tl, ul, 0, -1);
         int s = -1;
         if (g_fd >= 0) s = ioctl(g_fd, CMD_STOP, NULL);
-        if (r == 0 || s == 0) {
-            fprintf(stderr, "[apply] off\n");
-            return 0;
-        }
+        if (r == 0 || s == 0) return 0;
         return -1;
     }
     // 应用 App 亮度/幅度（0 表示不缩放，沿用 v14 语义）
@@ -294,21 +340,16 @@ static int apply_light(int mode, uint32_t c[4], int period) {
     int type = 3;
     int tt = 0x7FFFFFFF;
     int tz[4] = { 0, 0, 0, 0 };
-    int log_period = 0;
-    const char *kind = "breathe";
     if (mode == 0 || mode == 7) {
         // 常亮：type 0 单次下发（实测可长时间保持）
         type = 0;
         tz[0] = 1000; tz[1] = 0; tz[2] = 1000; tz[3] = 0;
-        kind = "const";
     } else if (mode == 5 || mode == 6 || mode == 10) {
         // 流光/跑马：官方实测 type 5 + t=(0,period,0,0) + totalTime=0
         int pp = period >= 300 ? period : 5000;
         type = 5;
         tt = 0;
         tz[0] = 0; tz[1] = pp; tz[2] = 0; tz[3] = 0;
-        log_period = pp;
-        kind = "flowing";
     } else {
         // 呼吸/心跳/脉冲/闪烁：type 3 marquee 四段等分（四色渐变）
         int p = period >= 300 ? period : 2000;
@@ -317,8 +358,6 @@ static int apply_light(int mode, uint32_t c[4], int period) {
         else if (mode == 4) p = 500;
         type = 3;
         tz[0] = p / 4; tz[1] = p / 4; tz[2] = p / 4; tz[3] = p / 4;
-        log_period = p;
-        kind = "breathe";
     }
 
     // 只选官方 type 时沿用原时间模板；该 type 配了逐灯时序则用它，
@@ -333,18 +372,7 @@ static int apply_light(int mode, uint32_t c[4], int period) {
     if (work_mode_on) type = work_mode;
     if (custom) tt = 0x7FFFFFFF;
     g_last_type = type;
-    int r = send_packet(type, cc, 0, tl, ul, tt, -1);
-    if (r == 0) {
-        if (work_mode_on) {
-            fprintf(stderr, "[apply] official type=%d custom=%d (mode=%d)\n",
-                    type, custom, mode);
-        } else if (!strcmp(kind, "const")) {
-            fprintf(stderr, "[apply] const\n");
-        } else {
-            fprintf(stderr, "[apply] %s period=%d\n", kind, log_period);
-        }
-    }
-    return r;
+    return send_packet(type, cc, 0, tl, ul, tt, -1);
 }
 
 static void apply_effective(const char *why) {
@@ -420,7 +448,16 @@ static void apply_effective(const char *why) {
     if (ok) {
         // 只有真正下发成功才提交指纹；失败时不提交，watcher 每 2 秒重试
         snprintf(g_eff_fp, sizeof(g_eff_fp), "%s", fp);
-        fprintf(stderr, "[apply] why=%s tag=%s mode=%d period=%d\n", why, tag, mode, period);
+        // 多段每 500ms 切一次，不能每切一次都写日志；只记状态变化，并限速。
+        long long t = now_ms();
+        int important = strcmp(why, "stage-tick") != 0 && strcmp(why, "retry") != 0;
+        int always = !strcmp(why, "boot") || !strcmp(why, "attach") ||
+                     !strcmp(why, "prefs-lost");
+        if (important && (always || t - g_last_apply_log >= 60000)) {
+            g_last_apply_log = t;
+            fprintf(stderr, "[apply] why=%s tag=%s mode=%d type=%d period=%d\n",
+                    why, tag, mode, g_last_type, period);
+        }
     } else {
         static long long last_fail_log = 0;
         long long t = now_ms();
@@ -535,7 +572,7 @@ static void parse_stages(const char *s) {
 
 static int load_prefs_once(void) {
     char buf[65536];
-    int fd = open(PREFS, O_RDONLY);
+    int fd = open(PREFS, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
     if (fd < 0) return -1;
     int n = read(fd, buf, sizeof(buf) - 1);
     close(fd);
@@ -609,10 +646,15 @@ static void *watcher(void *arg) {
     int pending = 0;
     long long pending_at = 0;
     long long last_status = 0;
+    int stat_was_ok = 0;
+    long long prefs_lost_at = 0;
+    int prefs_forced_off = 0;
     struct stat st;
     while (!g_stop) {
         usleep(150000);
-        if (stat(PREFS, &st) == 0) {
+        int stat_ok = (stat(PREFS, &st) == 0);
+        if (stat_ok) {
+            int changed = !stat_was_ok;
             if (st.st_mtim.tv_sec != last_sec ||
                 st.st_mtim.tv_nsec != last_nsec ||
                 st.st_size != last_size ||
@@ -621,16 +663,41 @@ static void *watcher(void *arg) {
                 last_nsec = st.st_mtim.tv_nsec;
                 last_size = st.st_size;
                 last_ino = (unsigned long)st.st_ino;
+                changed = 1;
+            }
+            if (changed) {
                 pending = 1;
                 pending_at = now_ms();
             }
+        } else if (prefs_lost_at == 0) {
+            prefs_lost_at = now_ms();
         }
+        stat_was_ok = stat_ok;
         if (pending && now_ms() - pending_at >= 300) {
             pending = 0;
             pthread_mutex_lock(&g_lock);
-            load_prefs_once();
+            int prefs_ok = load_prefs_once() >= 0;
             pthread_mutex_unlock(&g_lock);
-            apply_effective("prefs");
+            if (prefs_ok) {
+                prefs_lost_at = 0;
+                prefs_forced_off = 0;
+                apply_effective("prefs");
+            } else if (prefs_lost_at == 0) {
+                prefs_lost_at = now_ms();
+            }
+        }
+        // App 被卸载或数据被清后 prefs 会消失。连续几秒读不到就当作关闭：
+        // 灭掉自己的效果并放行官方 STOP，避免执行器残留拦截。文件重新出现会自动恢复。
+        if (prefs_lost_at != 0 &&
+            now_ms() - prefs_lost_at >= PREFS_LOST_GRACE_MS &&
+            !prefs_forced_off) {
+            prefs_forced_off = 1;
+            pthread_mutex_lock(&g_lock);
+            mode_code = 11;
+            pthread_mutex_unlock(&g_lock);
+            fprintf(stderr, "[hook] prefs missing >%dms, turning off and passing official controls\n",
+                    PREFS_LOST_GRACE_MS);
+            apply_effective("prefs-lost");
         }
         // stages 到点切段。stage_loop=0 时只播一轮，停在最后一段。
         // 光环关掉（mode=11）或多段总开关关掉时切段暂停，重新打开后从当前段重新计时。
@@ -698,6 +765,42 @@ static pid_t find_vlight_pid(void) {
     return found;
 }
 
+// 确认 ioctl 的 fd 指向 /dev/vlight，避免只凭 cmd 误拦同进程的其它设备。
+// 读不到 /proc/<pid>/fd 时返回 1，保持原行为，不让权限/SELinux 问题导致拦截失效。
+static int fd_is_vlight(pid_t pid, unsigned long fd) {
+    if (!g_vlight_ref_ok) return 1;
+    if (fd > 0x7fffffffUL) return 0;
+    char path[64];
+    int n = snprintf(path, sizeof(path), "/proc/%d/fd/%lu", (int)pid, fd);
+    if (n <= 0 || n >= (int)sizeof(path)) return 1;
+    struct stat st;
+    if (stat(path, &st) != 0) {
+        static int verify_err_log = 0;
+        if (verify_err_log < 8) {
+            verify_err_log++;
+            fprintf(stderr, "[hook] stat %s failed errno=%d (%s); keeping old behavior\n",
+                    path, errno, strerror(errno));
+        }
+        return 1;
+    }
+    return S_ISCHR(st.st_mode) && st.st_rdev == g_vlight_rdev;
+}
+
+// 只跟踪主线程；把线程数写进状态，系统将来改多线程下发时能看出来。
+static int count_threads(pid_t pid) {
+    char path[64];
+    snprintf(path, sizeof(path), "/proc/%d/task", (int)pid);
+    DIR *d = opendir(path);
+    if (!d) return 0;
+    int n = 0;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (e->d_name[0] >= '0' && e->d_name[0] <= '9') n++;
+    }
+    closedir(d);
+    return n;
+}
+
 // ---------- ptrace ----------
 static int regs_read(pid_t pid, struct user_pt_regs *r) {
     struct iovec iov = { r, sizeof(*r) };
@@ -706,6 +809,11 @@ static int regs_read(pid_t pid, struct user_pt_regs *r) {
 static int regs_write(pid_t pid, struct user_pt_regs *r) {
     struct iovec iov = { r, sizeof(*r) };
     return ptrace(PTRACE_SETREGSET, pid, (void *)NT_PRSTATUS, &iov);
+}
+static int get_syscall_info(pid_t pid, struct halo_syscall_info *si) {
+    memset(si, 0, sizeof(*si));
+    return ptrace(PTRACE_GET_SYSCALL_INFO, pid,
+                  (void *)sizeof(*si), (void *)si) < 0 ? -1 : 0;
 }
 
 
@@ -758,11 +866,19 @@ int main(int argc, char **argv) {
 
     // 单实例锁：pub 与自用版共用同一个 lock，同一时间只能有一个执行器。
     // 正常退出/被杀时内核会释放 flock；锁文件本身保留。
-    g_lock_fd = open(LOCK_PATH, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    g_lock_fd = open(LOCK_PATH, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
     if (g_lock_fd < 0) {
         fprintf(stderr, "[hook] open lock %s failed errno=%d (%s)\n",
                 LOCK_PATH, errno, strerror(errno));
         return 3;
+    }
+    {
+        struct stat lst;
+        if (fstat(g_lock_fd, &lst) != 0 || !S_ISREG(lst.st_mode)) {
+            fprintf(stderr, "[hook] lock %s is not a regular file\n", LOCK_PATH);
+            close(g_lock_fd);
+            return 3;
+        }
     }
     if (flock(g_lock_fd, LOCK_EX | LOCK_NB) != 0) {
         fprintf(stderr, "[hook] another executor is running, exiting\n");
@@ -786,9 +902,23 @@ int main(int argc, char **argv) {
         fprintf(stderr, "[hook] filter=%s\n", g_block_set ? "block-system" : "pass-system");
     }
 
-    load_prefs_once();
-    g_fd = open("/dev/vlight", O_RDWR);
+    if (load_prefs_once() < 0) {
+        // 没有 App 配置就不要用默认颜色点灯；先保持关闭，等 prefs 出现。
+        mode_code = 11;
+        fprintf(stderr, "[hook] prefs unavailable at startup, staying off\n");
+    }
+    g_fd = open("/dev/vlight", O_RDWR | O_CLOEXEC);
     fprintf(stderr, "[hook] v15 vlight fd=%d\n", g_fd);
+    {
+        struct stat vst;
+        if (g_fd >= 0 && fstat(g_fd, &vst) == 0 && S_ISCHR(vst.st_mode)) {
+            g_vlight_rdev = vst.st_rdev;
+            g_vlight_ref_ok = 1;
+        } else if (stat("/dev/vlight", &vst) == 0 && S_ISCHR(vst.st_mode)) {
+            g_vlight_rdev = vst.st_rdev;
+            g_vlight_ref_ok = 1;
+        }
+    }
 
     // 信号只给主线程（watcher 继承屏蔽），确保能打断卡在 waitpid 的主线程
     sigset_t sigs;
@@ -829,7 +959,8 @@ int main(int argc, char **argv) {
             pid = -1;
             continue;
         }
-        fprintf(stderr, "[hook] attached pid=%d\n", pid);
+        g_threads = count_threads(pid);
+        fprintf(stderr, "[hook] attached pid=%d threads=%d\n", pid, g_threads);
         pthread_mutex_lock(&g_lock);
         g_eff_fp[0] = 0;
         pthread_mutex_unlock(&g_lock);
@@ -852,7 +983,6 @@ int main(int argc, char **argv) {
         }
         g_attached = 1;
 
-        int in_sys = 0;
         int gone = 0;
         int dead = 0;   // 目标已经退出并被 waitpid 收走
         while (!g_stop && !gone) {
@@ -870,16 +1000,19 @@ int main(int argc, char **argv) {
 
             int sig = WSTOPSIG(st);
             if (sig == (SIGTRAP | 0x80)) {
-                struct user_pt_regs regs;
-                if (regs_read(pid, &regs) != 0) {
-                    fprintf(stderr, "[hook] GETREGSET pid=%d failed errno=%d (%s)\n",
-                            pid, errno, strerror(errno));
-                    gone = 1;
-                    break;
-                }
-                if (!in_sys) {
-                    long nr = (long)regs.regs[8];
-                    unsigned int cmd = (unsigned int)regs.regs[1];
+                // attach 时目标可能正阻塞在 binder ioctl，第一个 syscall-stop 是
+                // “退出”而不是“进入”。不能靠奇偶翻转猜，必须问内核这次停点类型。
+                struct halo_syscall_info si;
+                if (get_syscall_info(pid, &si) != 0) {
+                    static int info_err_log = 0;
+                    if (info_err_log < 8) {
+                        info_err_log++;
+                        fprintf(stderr, "[hook] GET_SYSCALL_INFO pid=%d failed errno=%d (%s)\n",
+                                pid, errno, strerror(errno));
+                    }
+                } else if (si.op == PTRACE_SYSCALL_INFO_ENTRY) {
+                    long nr = (long)si.entry.nr;
+                    unsigned int cmd = (unsigned int)si.entry.args[1];
                     int hit = 0;
                     if (nr == 29) {
                         note_cmd(cmd);
@@ -898,24 +1031,35 @@ int main(int argc, char **argv) {
                             }
                         }
                     }
+                    if (hit && !fd_is_vlight(pid, (unsigned long)si.entry.args[0])) {
+                        hit = 0;
+                    }
                     if (hit) {
-                        // 把这次 ioctl 的 fd 参数改成 0（无效），让它直接失败。
-                        // 灯只认执行器直发的 /dev/vlight；block 只在光环开启时适用，
-                        // 关闭光环后官方 SET/EFF 必须放行。
+                        struct user_pt_regs regs;
+                        if (regs_read(pid, &regs) != 0) {
+                            fprintf(stderr, "[hook] GETREGSET pid=%d failed errno=%d (%s)\n",
+                                    pid, errno, strerror(errno));
+                            gone = 1;
+                            break;
+                        }
+                        // arm64 ioctl(fd, request, arg) 中 x1 是 request（cmd）。
+                        // 把它改成 0，让这次 ioctl 参数非法直接失败。
+                        // 这不是改 fd；request 被改掉后目标调用返回 ENOTTY。
                         regs.regs[1] = 0;
                         if (regs_write(pid, &regs) != 0) {
                             fprintf(stderr, "[hook] SETREGSET pid=%d failed errno=%d (%s) cmd=0x%x\n",
                                     pid, errno, strerror(errno), cmd);
                         } else {
                             g_blocked++;
-                            if ((g_blocked & 31u) == 1u)
+                            long long now = now_ms();
+                            static long long last_block_log = 0;
+                            if (g_blocked == 1 || now - last_block_log >= 60000) {
+                                last_block_log = now;
                                 fprintf(stderr, "[hook] blocked external ioctl cmd=0x%x total=%lu\n",
                                         cmd, (unsigned long)g_blocked);
+                            }
                         }
                     }
-                    in_sys = 1;
-                } else {
-                    in_sys = 0;
                 }
             }
             int deliver = 0;
@@ -927,13 +1071,15 @@ int main(int argc, char **argv) {
                 break;
             }
         }
-        // 任何异常出口只要目标还活着、还在跟踪关系里，都必须 DETACH，否则 vlight-service 会一直停着
+        // 尝试 DETACH。目标仍在运行或已被收走时失败是正常的，进程退出时内核会
+        // 自动解除剩余跟踪关系；这里不能假设“必须 DETACH 成功”。
         if (!dead) {
             if (ptrace(PTRACE_DETACH, pid, NULL, NULL) != 0)
                 fprintf(stderr, "[hook] detach pid=%d failed errno=%d (%s)\n",
                         pid, errno, strerror(errno));
         }
         g_attached = 0;
+        g_threads = 0;
         fprintf(stderr, "[hook] service lost, reconnecting...\n");
         pid = -1;
         usleep(1000000);
