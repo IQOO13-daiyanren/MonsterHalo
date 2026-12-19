@@ -19,8 +19,9 @@ import android.view.animation.LinearInterpolator;
  * iQOO 13 后盖示意预览（不是硬件回读）；iQOO 15 理论适配版暂时沿用同一示意。
  *
  * 底图和光环遮罩全部从官方「气氛光效」页面截图里 1:1 抠出来：
- *   halo_phone.png  机身 + 相机模组 + 四摄（官方原图，透明底）
- *   halo_ring0..3   光环按左上/右上/左下/右下四个灯位切开的遮罩
+ *   halo_phone.png        深色主题的机身 + 相机模组 + 四摄（官方原图，透明底）
+ *   halo_phone_light.png  浅色主题的白色机身（同一张图重新着色）
+ *   halo_ring0..3         光环按左上/右上/左下/右下四个灯位切开的遮罩
  *
  * 四颗灯分别位于环的四个角，颜色向环的两侧扩散；不是一条边只涂一种颜色。
  * 显示时前两颗互换：数据里的 0 号画右上、1 号画左上；3、4 号位置不变。
@@ -75,7 +76,8 @@ public class HaloPreview extends View {
     private void load(Context c) {
         try {
             AssetManager am = c.getAssets();
-            phone = BitmapFactory.decodeStream(am.open("halo_phone.png"));
+            phone = BitmapFactory.decodeStream(am.open(
+                    Ui.isDark() ? "halo_phone.png" : "halo_phone_light.png"));
             for (int corner = 0; corner < 4; corner++) {
                 int lamp = LAMP_AT_CORNER[corner];
                 rings[lamp] = BitmapFactory.decodeStream(
