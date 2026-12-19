@@ -1,6 +1,6 @@
 # FAQ
 
-当前版本 v23.1（versionCode 239），执行器 23.1。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，操作细节见 [USAGE.md](USAGE.md)。
+当前版本 v24.0（versionCode 240），执行器 24.0。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，操作细节见 [USAGE.md](USAGE.md)。
 
 ## 安装与升级
 
@@ -20,7 +20,7 @@ pm install -r -t /data/local/tmp/h.apk
 - 同包名（`com.monsterhalo.pub`）的后续版本可直接覆盖安装。模块、多段与设置保存在 SharedPreferences 中，覆盖安装不丢失。
 - v21.17 起包名与签名证书更换。v21.16 及更早版本不能直接覆盖到新包，需安装新包；旧包中的模块与配置不迁移。
 - 升级 App 后点一次「重装 / 重启执行器」。
-- 当前版本 v23.1，versionCode 239。APK 哈希与仓库根目录 `SHA256SUMS` 对照。
+- 当前版本 v24.0，versionCode 240。APK 哈希与仓库根目录 `SHA256SUMS` 对照。
 
 ## 执行器与系统控制
 
@@ -28,7 +28,7 @@ pm install -r -t /data/local/tmp/h.apk
 
 执行器是 `/data/adb/monster_halo_pub` 下的独立 root 进程，升级 APK 不替换运行中的旧进程。
 
-- v22.9 起，「高级参数」小字显示 App 版本、内置执行器版本、运行中执行器版本与协议。例：第一行 `App 23.1（239） · 内置执行器 23.1`，第二行 `运行执行器 23.1 · 协议 312B`。运行版本与内置不一致时，运行版本后加「（可更新）」。
+- v22.9 起，「高级参数」小字显示 App 版本、内置执行器版本、运行中执行器版本与协议。例：第一行 `App 24.0（240） · 内置执行器 24.0`，第二行 `运行执行器 24.0 · 协议 312B`。运行版本与内置不一致时，运行版本后加「（可更新）」。
 - 运行版本缺失或与内置不一致时，状态胶囊第二行显示「执行器可更新」（未连接时不显示），不弹窗。
 - 更旧的执行器缺少 `attached` / `intercept_ok` 字段时显示「旧执行器 · 未验证」。
 - 处理：点「重装 / 重启执行器」。重装部署 APK 内置执行器，不覆盖已有 `filter`。
@@ -85,9 +85,13 @@ pm install -r -t /data/local/tmp/h.apk
 
 本机 OOS7 的 HAL 与驱动没有可用的官方 FLASH / LASER 路径：HAL 拒绝 WorkMode 0/3；WorkMode 9/10 被映射成 312 字节包的底层 type 7/8，而 `leds-aw22xxx.ko` 只处理 type 0–6。官方 `startLightJson` 也不能表达 0/3/9/10。激光等官方灯效当前使用系统自带灯光控制。详见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md) 第 3 条。
 
-### 实时动画怎么用
+### 深浅色怎么切换
 
-主界面点「实时动画」。先「一键启动」并点亮光环，执行器需 23.1。页面可选渐变流转、四灯追光、拖尾、逐格点亮、双色呼吸，调四灯颜色、速度和亮度，点「开始」。点「停止」或返回页面会恢复原来的灯效；切到后台不主动写停止。控制文件、字段和 `tools/haloctl` 见 [USAGE.md](USAGE.md) 第 11 节。v23.1 的页面和执行器还没有完整真机验收记录，见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md) 第 9 条。
+App 没有单独的深浅色开关，颜色跟随系统设置：系统深色时保持原有深色外观，系统浅色时使用新增的浅色配色。系统切换深浅色时由系统自动重建界面并应用新配色，无需重启；已保存的设置保留，未保存的弹窗编辑与滚动位置可能重置。该改动尚未做真机验收。
+
+### 「实时动画」怎么没有了
+
+v23.0 引入的独立「实时动画」功能已在 v24.0 彻底移除：约 30fps 逐帧下发会触发 `led_init` 导致频闪，且没有可用绕法。原来的「实时动画」入口与页面、`tools/haloctl` 与 `anim_*` 状态字段均已移除；`halo_anim` 控制文件不再被读取。本次只移除这个独立功能，普通灯效（常亮、呼吸、心跳、闪烁、流光、跑马等）与后盖预览原有动态效果全部保留。历史说明见 [CHANGELOG.md](../CHANGELOG.md) 的 v23.0 与 v24.0 条目。
 
 ### 预览与实际灯效不一致
 

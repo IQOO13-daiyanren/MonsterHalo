@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 深色基础主题：保持原来的黑底 + 浅色图标。 -->
+    <style name="Theme.MonsterHalo" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#060608</item>
+        <item name="android:colorAccent">#FF3D8B</item>
+        <item name="android:colorPrimary">#FF3D8B</item>
+        <item name="android:colorPrimaryDark">#060608</item>
+        <item name="android:statusBarColor">#060608</item>
+        <item name="android:navigationBarColor">#060608</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>

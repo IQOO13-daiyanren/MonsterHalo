@@ -49,7 +49,7 @@ import java.util.List;
 /**
  * Monster Halo 控制台。
  *
- * 视觉：纯黑底 + 26dp 玻璃卡片，强调色走我们自己的粉→紫→青，
+ * 视觉：深浅色跟随系统，26dp 卡片，强调色走我们自己的粉→紫→青；
  * 顶部是示意后盖预览（HaloPreview），中间是总开关和效果选择，
  * 下面是多段编排时间轴。所有数值仍旧只写 SharedPreferences，
  * 执行器 halo_hook_pub 每 150ms 轮询，键名一个没改。
@@ -111,8 +111,6 @@ public class MainActivity extends Activity {
     private HaloPreview preview;
     private ToggleView power;
     private TextView previewCap;
-    private LinearLayout animBanner;
-    private TextView animBannerText;
     private LinearLayout effRow;
     private LinearLayout lampRow;
     private LinearLayout stageRow;
@@ -146,6 +144,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Ui.applyTheme(this);
+        Ui.applySystemBars(this);
         ui = new Ui(this);
         sp = getSharedPreferences("halo", 0);
         appVersionLabel = HealthPack.appVersionLabel(this);
@@ -160,7 +160,6 @@ public class MainActivity extends Activity {
         super.onResume();
         uiThread.removeCallbacks(statusTick);
         uiThread.postDelayed(statusTick, 200);
-        refreshAnimationBanner();
     }
 
     @Override
@@ -172,7 +171,6 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onStop() {
-        if (isFinishing()) HaloAnimFile.setOn(this, false);
         flushSave();
         super.onStop();
     }
@@ -220,7 +218,7 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setBackground(ui.round(0xFF1B1B21, 22));
+        row.setBackground(ui.round(Ui.CARD_HI, 22));
         row.setPadding(ui.dp(14), ui.dp(10), ui.dp(10), ui.dp(10));
 
         LinearLayout texts = new LinearLayout(this);
@@ -337,7 +335,6 @@ public class MainActivity extends Activity {
 
     private void stopHook() {
         if (starting) return;
-        if (HaloAnimFile.isOn(this)) HaloAnimFile.setOn(this, false);
         starting = true;
         Toast.makeText(this, "正在停止执行器…", Toast.LENGTH_SHORT).show();
         final Context app = getApplicationContext();
@@ -403,51 +400,7 @@ public class MainActivity extends Activity {
         previewCap = ui.text("", 12f, Ui.SUB);
         previewCap.setGravity(Gravity.CENTER);
         root.addView(previewCap, ui.lp(-1, -2, 0, 12));
-
-        animBanner = new LinearLayout(this);
-        animBanner.setOrientation(LinearLayout.HORIZONTAL);
-        animBanner.setGravity(Gravity.CENTER_VERTICAL);
-        animBanner.setBackground(ui.round(0xFF1C1828, 18));
-        animBanner.setPadding(ui.dp(14), ui.dp(7), ui.dp(8), ui.dp(7));
-        animBanner.setVisibility(View.GONE);
-        animBanner.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startActivity(new Intent(MainActivity.this, AnimationActivity.class));
-            }
-        });
-        animBannerText = ui.text("", 12.5f, Ui.TEXT);
-        animBanner.addView(animBannerText, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView animStop = ui.chip("停止", true);
-        animStop.setTextSize(12f);
-        animStop.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (HaloAnimFile.setOn(MainActivity.this, false)) {
-                    Toast.makeText(MainActivity.this, "已停止实时动画", Toast.LENGTH_SHORT).show();
-                } else {
-                    Toast.makeText(MainActivity.this, "无法写入停止请求，请重试", Toast.LENGTH_SHORT).show();
-                }
-                refreshAnimationBanner();
-            }
-        });
-        attachTap(animStop, Haptics.LIGHT);
-        LinearLayout.LayoutParams animStopLp = new LinearLayout.LayoutParams(-2, ui.dp(36));
-        animStopLp.leftMargin = ui.dp(8);
-        animBanner.addView(animStop, animStopLp);
-        root.addView(animBanner, ui.lp(-1, -2, 0, 10));
         root.addView(powerCard(), ui.lp(-1, -2, 0, 12));
-
-        TextView animBtn = ui.chip("实时动画  ›", true);
-        animBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startActivity(new Intent(MainActivity.this, AnimationActivity.class));
-            }
-        });
-        attachTap(animBtn, Haptics.MEDIUM);
-        root.addView(animBtn, ui.lp(-1, ui.dp(50), 0, 12));
-
         root.addView(effectCard(), ui.lp(-1, -2, 0, 12));
         root.addView(stageCard(), ui.lp(-1, -2, 0, 12));
 
@@ -531,7 +484,7 @@ public class MainActivity extends Activity {
         chip.setOrientation(LinearLayout.HORIZONTAL);
         chip.setGravity(Gravity.CENTER_VERTICAL);
         GradientDrawable cg = new GradientDrawable();
-        cg.setColor(0xFF14141A);
+        cg.setColor(Ui.CHIP_BG);
         cg.setCornerRadius(ui.dp(20));
         cg.setStroke(ui.dp(1), Ui.LINE);
         chip.setBackground(cg);
@@ -604,7 +557,6 @@ public class MainActivity extends Activity {
                         mode = target;
                     }
                 } else {
-                    stopAnimationForManual();
                     stopTour();
                     if (mode != 11) lastMode = mode;
                     mode = 11;
@@ -643,7 +595,7 @@ public class MainActivity extends Activity {
         plus.setTypeface(Ui.MEDIUM);
         plus.setContentDescription("官方灯效选择");
         GradientDrawable plusBg = new GradientDrawable();
-        plusBg.setColor(0xFF17171C);
+        plusBg.setColor(Ui.INSET);
         plusBg.setCornerRadius(ui.dp(14));
         plusBg.setStroke(ui.dp(1), Ui.LINE);
         plus.setBackground(plusBg);
@@ -751,7 +703,7 @@ public class MainActivity extends Activity {
                         + "点一个可用灯效，设置名字和每颗灯的快慢，最后点保存生成模块。",
                 11.5f, Ui.SUB);
         notice.setLineSpacing(0, 1.1f);
-        notice.setBackground(ui.round(0xFF1B1B21, 14));
+        notice.setBackground(ui.round(Ui.CARD_HI, 14));
         notice.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
         box.addView(notice);
 
@@ -826,7 +778,6 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Type " + type + " 目前调不了", Toast.LENGTH_SHORT).show();
             return;
         }
-        stopAnimationForManual();
         stopTour();
         pauseStagesForManual();
         if (mode == 11) {
@@ -955,7 +906,7 @@ public class MainActivity extends Activity {
                         + "名字留空就保留默认名字。",
                 11.5f, Ui.SUB);
         help.setLineSpacing(0, 1.1f);
-        help.setBackground(ui.round(0xFF1B1B21, 14));
+        help.setBackground(ui.round(Ui.CARD_HI, 14));
         help.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
         box.addView(help);
 
@@ -969,7 +920,7 @@ public class MainActivity extends Activity {
         nameInput.setTextSize(14f);
         nameInput.setTextColor(Ui.TEXT);
         nameInput.setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8));
-        nameInput.setBackground(ui.round(0xFF17171C, 10));
+        nameInput.setBackground(ui.round(Ui.INSET, 10));
         box.addView(nameInput, ui.lp(-1, -2, 4, 0));
 
         box.addView(ui.text("每颗灯的快慢", 11.5f, Ui.SUB), ui.lp(-1, -2, 12, 0));
@@ -1083,7 +1034,7 @@ public class MainActivity extends Activity {
         head.addView(ui.label("多段编排"), new LinearLayout.LayoutParams(0, -2, 1f));
 
         stageOnChip = ui.text(stagesOn ? "多段 · 开" : "多段 · 关", 12f, Ui.SUB);
-        stageOnChip.setBackground(ui.round(0xFF1B1B21, 14));
+        stageOnChip.setBackground(ui.round(Ui.CARD_HI, 14));
         stageOnChip.setPadding(ui.dp(10), ui.dp(4), ui.dp(10), ui.dp(4));
         stageOnChip.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -1093,7 +1044,6 @@ public class MainActivity extends Activity {
                     workModeOn = false;
                     Toast.makeText(MainActivity.this, "已退出官方类型覆盖", Toast.LENGTH_SHORT).show();
                 }
-                if (turningOn) stopAnimationForManual();
                 stagesOn = turningOn;
                 if (stagesOn) stopTour();
                 save();
@@ -1106,7 +1056,7 @@ public class MainActivity extends Activity {
         head.addView(stageOnChip, stageOnLp);
 
         final TextView loop = ui.text(stageLoop ? "循环 · 开" : "循环 · 关", 12f, Ui.SUB);
-        loop.setBackground(ui.round(0xFF1B1B21, 14));
+        loop.setBackground(ui.round(Ui.CARD_HI, 14));
         loop.setPadding(ui.dp(10), ui.dp(4), ui.dp(10), ui.dp(4));
         loop.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -1122,7 +1072,7 @@ public class MainActivity extends Activity {
 
         stageBar = new LinearLayout(this);
         stageBar.setOrientation(LinearLayout.HORIZONTAL);
-        stageBar.setBackground(ui.round(0xFF1B1B21, 6));
+        stageBar.setBackground(ui.round(Ui.CARD_HI, 6));
         card.addView(stageBar, ui.lp(-1, ui.dp(12), 12, 0));
 
         stageSummary = ui.text("", 12f, Ui.SUB);
@@ -1138,7 +1088,6 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 if (stages.size() >= 8) return;
-                stopAnimationForManual();
                 stopTour();
                 stages.add(newPresetStage(1, 2000));
                 stagesOn = true;
@@ -1303,7 +1252,7 @@ public class MainActivity extends Activity {
         preview.setLineSpacing(0, 1.08f);
         ScrollView sv = new ScrollView(this);
         sv.setVerticalScrollBarEnabled(true);
-        sv.setBackground(ui.round(0xFF17171C, 12));
+        sv.setBackground(ui.round(Ui.INSET, 12));
         sv.setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8));
         sv.addView(preview, new ViewGroup.LayoutParams(-1, -2));
         box.addView(sv, new LinearLayout.LayoutParams(-1, ui.dp(330)));
@@ -1685,7 +1634,6 @@ public class MainActivity extends Activity {
                         if (cellMode >= 100) {
                             applyWorkMode(cellMode - 100);
                         } else {
-                            stopAnimationForManual();
                             stopTour();
                             pauseStagesForManual();
                             workModeOn = false;
@@ -1712,12 +1660,12 @@ public class MainActivity extends Activity {
         GradientDrawable g = new GradientDrawable();
         g.setCornerRadius(ui.dp(16));
         if (on) {
-            g.setColors(new int[]{0x33FF3D8B, 0x33A05CFF});
+            g.setColors(new int[]{Ui.SELECT_A, Ui.SELECT_B});
             g.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
             g.setStroke(ui.dp(1.4f), Ui.PINK);
         } else {
-            g.setColor(0xFF17171C);
-            g.setStroke(ui.dp(1), 0x0AFFFFFF);
+            g.setColor(Ui.INSET);
+            g.setStroke(ui.dp(1), Ui.HAIRLINE);
         }
         return g;
     }
@@ -1742,6 +1690,10 @@ public class MainActivity extends Activity {
                 cell.setBackground(cellBg(on));
                 TextView n = (TextView) cell.getChildAt(0);
                 n.setTextColor(on ? 0xFFFFFFFF : Ui.TEXT);
+                if (cell.getChildCount() > 1 && cell.getChildAt(1) instanceof TextView) {
+                    // 选中格背景是粉紫强调色（浅色下为不透明深色），描述用半透明白，避免 Ui.FAINT 糊在底色上。
+                    ((TextView) cell.getChildAt(1)).setTextColor(on ? 0xCCFFFFFF : Ui.FAINT);
+                }
             }
         }
         if (effCurrent != null) {
@@ -1839,7 +1791,7 @@ public class MainActivity extends Activity {
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(ui.dp(10), ui.dp(8), ui.dp(6), ui.dp(8));
-            row.setBackground(ui.round(0xFF17171C, 15));
+            row.setBackground(ui.round(Ui.INSET, 15));
 
             View sw = new View(this);
             GradientDrawable sg = new GradientDrawable(
@@ -2177,7 +2129,6 @@ public class MainActivity extends Activity {
             stopTour();
             return;
         }
-        stopAnimationForManual();
         tourRunning = true;
         pauseStagesForManual();
         workModeOn = false;
@@ -2259,7 +2210,7 @@ public class MainActivity extends Activity {
 
     private String readStatusText(File f) {
         try (FileInputStream in = new FileInputStream(f)) {
-            byte[] b = new byte[4096];
+            byte[] b = new byte[2048];
             int total = 0;
             while (total < b.length) {
                 int n = in.read(b, total, b.length - total);
@@ -2285,13 +2236,13 @@ public class MainActivity extends Activity {
         boolean interceptOk = st.hasIntercept && st.interceptOk == 1;
         boolean verified = live && st.hasAttach && attached && interceptOk;
         boolean applied = verified && (!st.hasApply || st.applyOk == 1);
-        int color = !live ? 0xFF6B6B75
-                : (!verified ? 0xFFFFA000 : (applied ? Ui.GREEN : 0xFFFFA000));
+        int color = !live ? Ui.OFFLINE
+                : (!verified ? Ui.WARN : (applied ? Ui.GREEN : Ui.WARN));
         setDotColor(color);
         String base = HaloStatus.statusLabel(live, st.hasAttach, st.hasIntercept, interceptOk, applied);
         if (statusText != null) {
             int textColor = !live ? Ui.FAINT
-                    : (!verified ? 0xFFFFA000 : (applied ? Ui.GREEN : 0xFFFFA000));
+                    : (!verified ? Ui.WARN : (applied ? Ui.GREEN : Ui.WARN));
             statusText.setTextColor(textColor);
             setStatusLine(base, live, st);
         }
@@ -2299,30 +2250,6 @@ public class MainActivity extends Activity {
         if (connectRow != null) {
             connectRow.setVisibility(live ? View.GONE : View.VISIBLE);
         }
-        refreshAnimationBanner();
-    }
-
-    private void refreshAnimationBanner() {
-        if (animBanner == null || animBannerText == null) return;
-        HaloAnim a = HaloAnimFile.read(this);
-        if (a == null || !a.on) {
-            animBanner.setVisibility(View.GONE);
-            return;
-        }
-        String state = mode == 11 ? "光环关闭，点亮后续播" : HaloAnim.patternName(a.pattern);
-        animBannerText.setText("实时动画已启动 · " + state);
-        animBanner.setVisibility(View.VISIBLE);
-    }
-
-    /** 主界面手动改灯前调用：有动画请求则先写 on=0。 */
-    private boolean stopAnimationForManual() {
-        if (!HaloAnimFile.isOn(this)) return true;
-        boolean ok = HaloAnimFile.setOn(this, false);
-        if (ok) {
-            Toast.makeText(this, "已停止实时动画", Toast.LENGTH_SHORT).show();
-            refreshAnimationBanner();
-        }
-        return ok;
     }
 
     /**

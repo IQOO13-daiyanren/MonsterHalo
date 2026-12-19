@@ -19,7 +19,9 @@ public class ColorPicker extends Dialog {
     private int curColor;
 
     public ColorPicker(Context ctx, int initial, OnPick cb) {
-        super(ctx, android.R.style.Theme_Material_NoActionBar);
+        super(ctx, Ui.isDark()
+                ? android.R.style.Theme_Material_NoActionBar
+                : android.R.style.Theme_Material_Light_NoActionBar);
         curColor = initial;
         setTitle("调色盘");
 
@@ -29,11 +31,11 @@ public class ColorPicker extends Dialog {
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp * 24, dp * 32, dp * 24, dp * 32);
-        root.setBackgroundColor(0xFF0D1119);
+        root.setBackgroundColor(Ui.DIALOG_BG);
 
         TextView title = new TextView(ctx);
         title.setText("调色盘");
-        title.setTextColor(0xFFFFFFFF);
+        title.setTextColor(Ui.TEXT);
         title.setTextSize(20);
         title.setTypeface(null, 1);
         root.addView(title);
@@ -67,7 +69,7 @@ public class ColorPicker extends Dialog {
 
         TextView valLabel = new TextView(ctx);
         valLabel.setText("明度 " + currentVal[0] + "%");
-        valLabel.setTextColor(0xFF8899AA);
+        valLabel.setTextColor(Ui.SUB);
         valLabel.setTextSize(12);
         valLabel.setPadding(0, dp * 12, 0, 0);
         root.addView(valLabel);
@@ -101,7 +103,7 @@ public class ColorPicker extends Dialog {
 
         TextView cancel = new TextView(ctx);
         cancel.setText("取消");
-        cancel.setTextColor(0xFF8899AA);
+        cancel.setTextColor(Ui.SUB);
         cancel.setTextSize(15);
         cancel.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, dp * 52, 1f);
@@ -115,7 +117,7 @@ public class ColorPicker extends Dialog {
         ok.setTextSize(15);
         ok.setTypeface(null, 1);
         ok.setGravity(Gravity.CENTER);
-        ok.setBackground(round(0xFF2A9D8F, dp * 12));
+        ok.setBackground(round(Ui.PINK, dp * 12));
         LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(0, dp * 52, 1f);
         olp.leftMargin = dp * 8;
         btnRow.addView(ok, olp);

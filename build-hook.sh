@@ -6,11 +6,6 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CC="${CC:-gcc}"
 SRC="$ROOT/src/halo_hook_pub.c"
 OUT="$ROOT/app/assets/halo_hook_pub"
-# 实时动画公共引擎：halo_hook_pub.c 会 #include "halo_anim.h"（同目录）。
-if [ ! -f "$ROOT/src/halo_anim.h" ]; then
-  echo "错误：缺少 src/halo_anim.h（实时动画公共引擎）" >&2
-  exit 1
-fi
 VERFILE="$ROOT/app/assets/halo_hook_pub.version"
 HASHFILE="$ROOT/src/halo_hook_pub.sha256"
 TMP="${OUT}.tmp.$$"

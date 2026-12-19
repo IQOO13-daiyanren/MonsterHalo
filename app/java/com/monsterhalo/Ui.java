@@ -1,6 +1,8 @@
 package com.monsterhalo;
 
+import android.app.Activity;
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.LinearGradient;
 import android.graphics.Shader;
 import android.graphics.Typeface;
@@ -8,37 +10,62 @@ import android.graphics.drawable.ClipDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
+import android.os.Build;
 import android.view.Gravity;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowInsetsController;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
 /**
- * Monster Halo 的视觉底座：一套深色玻璃卡片的颜色、圆角、字体和控件工厂。
+ * Monster Halo 的视觉底座：深/浅两套配色、圆角、字体和控件工厂。
  *
- * 设计取向（对着官方「气氛光效」那张图定）：
- *   底色比官方更黑（#060608），卡片更薄更透，强调色用我们自己的
- *   粉 → 紫 → 青 三段渐变，而不是官方那根 iOS 蓝。
+ * 跟随系统深浅色：applyTheme() 按 UiMode 切换调色板，深色保持原来的
+ * 黑底玻璃卡片，浅色用浅灰底 + 白卡片；主色仍是粉 → 紫 → 青。
  */
 public final class Ui {
 
-    // ---- 底色 ----
-    public static final int BG      = 0xFF060608;
-    public static final int CARD    = 0xFF111114;
-    public static final int CARD_HI = 0xFF1B1B21;
-    public static final int LINE    = 0x14FFFFFF;   // 8% 白，卡片描边
-    public static final int DIVIDER = 0x0FFFFFFF;   // 6% 白，分隔线
+    // ---- 底色（applyTheme 按系统深浅色切换，深色为原值） ----
+    public static int BG      = 0xFF060608;
+    public static int CARD    = 0xFF111114;
+    public static int CARD_HI = 0xFF1B1B21;
+    public static int LINE    = 0x14FFFFFF;   // 8% 白，卡片描边
+    public static int DIVIDER = 0x0FFFFFFF;   // 6% 白，分隔线
 
     // ---- 文字 ----
-    public static final int TEXT  = 0xFFF2F2F5;
-    public static final int SUB   = 0xFF8C8C95;
-    public static final int FAINT = 0xFF565660;
+    public static int TEXT  = 0xFFF2F2F5;
+    public static int SUB   = 0xFF8C8C95;
+    public static int FAINT = 0xFF565660;
 
     // ---- 品牌色 ----
-    public static final int PINK   = 0xFFFF3D8B;
-    public static final int PURPLE = 0xFFA05CFF;
-    public static final int CYAN   = 0xFF29E0FF;
-    public static final int GREEN  = 0xFF3DDC84;
+    public static int PINK   = 0xFFFF3D8B;
+    public static int PURPLE = 0xFFA05CFF;
+    public static int CYAN   = 0xFF29E0FF;
+    public static int GREEN  = 0xFF3DDC84;
+
+    // ---- 局部底色（公开给 MainActivity 替换硬编码；深色保持原值） ----
+    public static int INSET         = 0xFF17171C;  // 输入框 / 内嵌小底
+    public static int CHIP_BG       = 0xFF14141A;  // 状态胶囊底
+    public static int HAIRLINE      = 0x0AFFFFFF;  // 细描边
+    public static int WARN          = 0xFFFFA000;  // 警告琥珀色
+    public static int OFFLINE       = 0xFF6B6B75;  // 未连接灰
+    public static int TOGGLE_OFF    = 0xFF2B2B33;  // 开关关闭轨道
+    public static int SEEK_TRACK    = 0xFF23232A;  // 滑杆轨道
+    public static int PREVIEW_BEZEL = 0xFF1A1A1E;  // 预览兜底机身底色
+    public static int DIALOG_BG     = 0xFF0D1119;  // 调色盘弹窗底
+    public static int SELECT_A      = 0x33FF3D8B;  // 选中效果格渐变起点
+    public static int SELECT_B      = 0x33A05CFF;  // 选中效果格渐变终点
+
+    // 仅 Ui 内部使用的可切换色（深色保持原值）。
+    private static int CARD_HI_LINE       = 0x22FFFFFF;
+    private static int LAMP_HALO_ON       = 0x33FFFFFF;
+    private static int LAMP_HALO_OFF      = 0x0AFFFFFF;
+    private static int LAMP_RING_ON       = 0xFFFFFFFF;
+    private static int LAMP_RING_OFF_ALPHA = 0x55;
+
+    private static boolean dark = true;
 
     public static final Typeface BLACK  = Typeface.create("sans-serif-black", Typeface.NORMAL);
     public static final Typeface MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
@@ -49,6 +76,118 @@ public final class Ui {
     public Ui(Context c) {
         ctx = c;
         density = c.getResources().getDisplayMetrics().density;
+        applyTheme(c);
+    }
+
+    // ---------------- 深浅色 ----------------
+
+    /** 读取系统当前深浅色并刷新整套调色板；深色数值与原来逐项一致。 */
+    public static void applyTheme(Context c) {
+        if (c == null) return;
+        boolean night = (c.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        dark = night;
+        if (night) {
+            BG = 0xFF060608;
+            CARD = 0xFF111114;
+            CARD_HI = 0xFF1B1B21;
+            LINE = 0x14FFFFFF;
+            DIVIDER = 0x0FFFFFFF;
+
+            TEXT = 0xFFF2F2F5;
+            SUB = 0xFF8C8C95;
+            FAINT = 0xFF565660;
+
+            PINK = 0xFFFF3D8B;
+            PURPLE = 0xFFA05CFF;
+            CYAN = 0xFF29E0FF;
+            GREEN = 0xFF3DDC84;
+
+            INSET = 0xFF17171C;
+            CHIP_BG = 0xFF14141A;
+            HAIRLINE = 0x0AFFFFFF;
+            WARN = 0xFFFFA000;
+            OFFLINE = 0xFF6B6B75;
+            TOGGLE_OFF = 0xFF2B2B33;
+            SEEK_TRACK = 0xFF23232A;
+            PREVIEW_BEZEL = 0xFF1A1A1E;
+            DIALOG_BG = 0xFF0D1119;
+            SELECT_A = 0x33FF3D8B;
+            SELECT_B = 0x33A05CFF;
+
+            CARD_HI_LINE = 0x22FFFFFF;
+            LAMP_HALO_ON = 0x33FFFFFF;
+            LAMP_HALO_OFF = 0x0AFFFFFF;
+            LAMP_RING_ON = 0xFFFFFFFF;
+            LAMP_RING_OFF_ALPHA = 0x55;
+        } else {
+            BG = 0xFFF6F5F9;
+            CARD = 0xFFFFFFFF;
+            CARD_HI = 0xFFF0EEF5;
+            LINE = 0x14000000;          // 8% 黑，卡片描边
+            DIVIDER = 0x0F000000;       // 6% 黑，分隔线
+
+            TEXT = 0xFF17171C;
+            SUB = 0xFF5F5F6A;
+            FAINT = 0xFF83838E;
+
+            // 浅底上把品牌色压深，保证文字/白字按钮可读。
+            PINK = 0xFFD62B76;
+            PURPLE = 0xFF8748E0;
+            CYAN = 0xFF0B7D93;
+            GREEN = 0xFF157F43;
+
+            INSET = 0xFFECEBF1;
+            CHIP_BG = 0xFFEAE8F1;
+            HAIRLINE = 0x0D000000;
+            WARN = 0xFFB25A00;
+            OFFLINE = 0xFF8A8A95;
+            TOGGLE_OFF = 0xFFD3D2DA;
+            SEEK_TRACK = 0xFFE2E1E9;
+            PREVIEW_BEZEL = 0xFFE7E6EC;
+            DIALOG_BG = 0xFFFFFFFF;
+            // 浅色下选中格改用不透明深粉/深紫，白字仍有 4.5:1 左右对比度。
+            SELECT_A = 0xFFD62B76;
+            SELECT_B = 0xFF8748E0;
+
+            CARD_HI_LINE = 0x22000000;
+            LAMP_HALO_ON = 0x1FD62B76;
+            LAMP_HALO_OFF = 0x08000000;
+            LAMP_RING_ON = 0xFFD62B76;
+            LAMP_RING_OFF_ALPHA = 0xB0;
+        }
+    }
+
+    public static boolean isDark() {
+        return dark;
+    }
+
+    /** 按当前主题设置状态栏/导航栏图标深浅（浅色底 → 深色图标）。 */
+    public static void applySystemBars(Activity a) {
+        if (a == null) return;
+        Window w = a.getWindow();
+        if (w == null) return;
+        View decor = w.getDecorView();
+        boolean lightBg = !dark;
+        int flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController ctl = w.getInsetsController();
+            if (ctl != null) {
+                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                ctl.setSystemBarsAppearance(lightBg ? mask : 0, mask);
+                return;
+            }
+        }
+        int vis = decor.getSystemUiVisibility();
+        decor.setSystemUiVisibility(lightBg ? (vis | flags) : (vis & ~flags));
+    }
+
+    /** 替换颜色 alpha（0–255），保留 RGB。 */
+    public static int alpha(int color, int alpha) {
+        int a = Math.max(0, Math.min(255, alpha));
+        return (color & 0x00FFFFFF) | (a << 24);
     }
 
     public int dp(float v) {
@@ -128,7 +267,7 @@ public final class Ui {
         GradientDrawable g = new GradientDrawable();
         g.setColor(CARD_HI);
         g.setCornerRadius(dp(26));
-        g.setStroke(dp(1), 0x22FFFFFF);
+        g.setStroke(dp(1), CARD_HI_LINE);
         return g;
     }
 
@@ -190,7 +329,7 @@ public final class Ui {
         int h = dp(6);
         GradientDrawable track = new GradientDrawable();
         track.setCornerRadius(h);
-        track.setColor(0xFF23232A);
+        track.setColor(SEEK_TRACK);
 
         GradientDrawable fill = new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT, new int[]{PINK, PURPLE});
@@ -236,8 +375,9 @@ public final class Ui {
         int solid = 0xFF000000 | (color & 0xFFFFFF);
         GradientDrawable outer = new GradientDrawable();
         outer.setShape(GradientDrawable.OVAL);
-        outer.setColor(active ? 0x33FFFFFF : 0x0AFFFFFF);
-        outer.setStroke(dp(active ? 2.5f : 1.5f), active ? 0xFFFFFFFF : ((color & 0xFFFFFF) | 0x55000000));
+        outer.setColor(active ? LAMP_HALO_ON : LAMP_HALO_OFF);
+        outer.setStroke(dp(active ? 2.5f : 1.5f),
+                active ? LAMP_RING_ON : alpha(color, LAMP_RING_OFF_ALPHA));
 
         GradientDrawable inner = new GradientDrawable();
         inner.setShape(GradientDrawable.OVAL);

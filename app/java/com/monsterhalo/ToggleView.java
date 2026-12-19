@@ -96,7 +96,7 @@ public class ToggleView extends View {
         if (k < 0.99f) {
             p.setShader(null);
             p.setStyle(Paint.Style.FILL);
-            p.setColor(0xFF2B2B33);
+            p.setColor(Ui.TOGGLE_OFF);
             p.setAlpha((int) (255 * (1f - k)));
             c.drawRoundRect(bg, r, r, p);
         }
