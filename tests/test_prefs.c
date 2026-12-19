@@ -91,6 +91,35 @@ int main(void) {
     assert(load_prefs_once() < 0);
     unlink(PREFS);
 
-    puts("prefs parser tests: OK");
+    // 机型档位：V2505A 只能走 312；V2408A 继续按 SDK 走 304/312 回退。
+    assert(halo_model_kind_from("V2408A") == HALO_MODEL_IQOO13);
+    assert(halo_model_kind_from("V2505A") == HALO_MODEL_IQOO15);
+    assert(halo_model_kind_from("V2408A_extra") == HALO_MODEL_IQOO13);
+    assert(halo_model_kind_from("V2505A_extra") == HALO_MODEL_IQOO15);
+    assert(halo_model_kind_from("V2505") == HALO_MODEL_UNSUPPORTED);
+    assert(halo_model_kind_from("OTHER") == HALO_MODEL_UNSUPPORTED);
+    assert(halo_model_kind_from(NULL) == HALO_MODEL_UNSUPPORTED);
+    assert(halo_model_prefers_304(HALO_MODEL_IQOO13, 35));
+    assert(halo_model_prefers_304(HALO_MODEL_IQOO13, 36));
+    assert(!halo_model_prefers_304(HALO_MODEL_IQOO13, 37));
+    assert(!halo_model_prefers_304(HALO_MODEL_IQOO15, 35));
+    assert(!halo_model_prefers_304(HALO_MODEL_IQOO15, 36));
+    assert(!halo_model_prefers_304(HALO_MODEL_IQOO15, 37));
+    assert(halo_model_strict_312(HALO_MODEL_IQOO15));
+    assert(!halo_model_strict_312(HALO_MODEL_IQOO13));
+
+    // 官方命令拦截按低 16 位识别；0x7610 查询必须放行，STOP 走独立逻辑。
+    assert(is_official_effect_cmd(0xC1387612u));
+    assert(is_official_effect_cmd(0xC1307612u));
+    assert(is_official_effect_cmd(0xC028760Bu));
+    assert(is_official_effect_cmd(0x4014760Du));
+    assert(is_official_effect_cmd(0x4004760Eu));
+    assert(is_official_effect_cmd(0xC020760Cu));
+    assert(is_official_effect_cmd(0xC0487616u));
+    assert(!is_official_effect_cmd(0xC0087610u));
+    assert(!is_official_effect_cmd(0x4020760Fu));
+    assert(!is_official_effect_cmd(0x760Fu));
+
+    puts("prefs + iQOO 15 interface tests: OK");
     return 0;
 }

@@ -2,9 +2,11 @@
 
 # Monster Halo
 
-iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。Android 应用负责界面、参数和状态显示；root 执行器负责灯光下发和 HAL 停止拦截。
+iQOO 13（V2408A）后盖 Monster Halo 光环控制工具，并含 iQOO 15（V2505A）理论适配。Android 应用负责界面、参数和状态显示；root 执行器负责灯光下发和 HAL 停止拦截。
 
-当前版本：v22.7（versionCode 232）。v21.17 起应用包名改为 `com.monsterhalo.pub`，旧版不能直接覆盖升级，需要安装新包；旧版里的模块和配置不会自动带过去。
+> **iQOO 15 重要声明：本版对 iQOO 15 的支持未在任何一台 iQOO 15 真机上进行过测试，仅通过海外版 OOS6 全量包（`PD2505F_A_16.0.22.3.W20`）静态反推。机型识别、312 字节命令、四灯映射、单线程服务、亮度和官方命令拦截都可能在真机上与推断不同，不能把 iQOO 15 当成已验证支持。**
+
+当前版本：v22.8（versionCode 236）。v21.17 起应用包名改为 `com.monsterhalo.pub`，旧版不能直接覆盖升级，需要安装新包；旧版里的模块和配置不会自动带过去。
 
 ## 验证环境
 
@@ -15,7 +17,8 @@ iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。Android 应用负责
 | 版本号 | `PD2408D_A_17.2.13.3.W10` |
 | 另已验证 | Android 16 / OriginOS 6（`PD2408D_A_16.1.15.3.W10`，抖音 @抉择） |
 | root | KernelSU 临时内核 root |
-| 执行器 | `halo_hook_pub` 22.5（package `com.monsterhalo.pub`） |
+| 执行器 | `halo_hook_pub` 22.8（package `com.monsterhalo.pub`） |
+| iQOO 15（V2505A） | **仅海外 OOS6 全量包静态反推，未在任何 iQOO 15 真机上测试** |
 
 ## 组成
 
@@ -23,7 +26,7 @@ iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。Android 应用负责
 - `app/assets/halo_hook_pub`：AArch64 静态执行器，由 `src/halo_hook_pub.c` 编译。
 - `src/halo_hook_pub.c`：对外版执行器源码。
 - `src/halo_hook17.c`：自用版执行器源码，与对外版有三处路径常量不同。
-- `docs/`：技术原理解析，包含 312/304 字节结构、ioctl、ptrace 和 prefs 说明；驱动/HAL 反汇编记录见 `docs/OriginOS6-OOS7-vlight驱动逆向.md`（含 OOS5 补充）。
+- `docs/`：技术原理解析，包含 312/304 字节结构、ioctl、ptrace 和 prefs 说明；驱动/HAL 反汇编记录见 `docs/OriginOS6-OOS7-vlight驱动逆向.md`（含 OOS5 补充）；iQOO 15 全量包取证见 `docs/iQOO15-vlight-全量包取证与接口笔记.md`。
 
 运行方式：
 
@@ -34,12 +37,14 @@ Android App（普通 UID）
 
 halo_hook_pub（root）
   ├─ 轮询 SharedPreferences
-  ├─ ioctl(/dev/vlight, 按 Android SDK 优先 312/304，失败回退)
+  ├─ ioctl(/dev/vlight, V2505A 固定 312；V2408A 按 SDK 的 312/304 并回退)
   ├─ ptrace vlight-service，修改其 ioctl 参数
   └─ 写状态文件
 ```
 
 执行器只支持单线程的 `vlight-service`。OOS7 实机该服务只有 1 个线程；OOS6 `16.1.19.14.W10` 的静态核对显示服务启动时调用 `ABinderProcess_setThreadPoolMaxThreadCount(0)` 后进入线程池，按该配置不额外开 Binder 工作线程，但仍没有 OOS6 实机的线程数记录。执行器在接管前会核对 exe、argv0、UID 1000 和线程数，线程数不是 1 时不接管。接管后状态文件的 `intercept_ok` 表示拦截链路健康，`threads` 是看到的线程数；App 只有在 `attached=1` 且 `intercept_ok=1` 时才显示「已连接」。
+
+iQOO 15 海外 OOS6 的 `vlight-service` 同样是主函数里先调用 `ABinderProcess_setThreadPoolMaxThreadCount(0)`，静态反推为单线程；这条结论没有 iQOO 15 真机线程数记录。
 
 `HaloPreview` 为界面示意，不读取硬件状态。模式 1–4 对应 type 3 渐变（周期不同），模式 5/6 对应 type 5 流光。前两颗颜色在显示上互换：当前的红色画在左上、紫色画在右上；颜色区前两颗颜色球也互换，编号仍按从左到右 1、2、3、4，底色数据、时序和下发通道不变。
 
@@ -94,6 +99,7 @@ App 在“效果”卡片的模块下面放了一个“+”方框。点开后进
 
 ## 兼容性
 
+- **iQOO 15（V2505A）**：仅按海外 OOS6 `PD2505F_A_16.0.22.3.W20` 全量包静态反推。驱动 `leds-aw22xxx.ko` 的自定义命令只接受 312 字节 `ioctl(0xC1387612)`；官方 `setMutiLightEffect` 也只发这一条 312 字节命令。**未在任何 iQOO 15 真机上测试；国行 OOS7 只有增量包，未完整还原 vendor。**
 - Android 17 / OriginOS 7（OOS7）/ 内核 6.6.127（`PD2408D_A_17.2.13.3.W10`）：驱动的命令表只接受 312 字节 `ioctl(0xC1387612)`，主测试机实测可用。
 - Android 15 / OriginOS 5（OOS5）/ 内核 6.6.57（`PD2408_A_15.0.26.6.W10.V000L1`）：全量包静态核对显示驱动与 vlight-service 都只接受 304 字节 `ioctl(0xC1307612)`，STOP 为 `0x760F`；AIDL V2 库、init、VINTF manifest 与 OOS6 逐字节一致。v22.7 起按 Android SDK 35 优先发 304。**尚未在 Android 15 真机上实测。**
 - Android 16 / OriginOS 6（OOS6）/ 内核 6.6.89（`PD2408D_A_16.1.15.3.W10`）：驱动的命令表只接受 304 字节 `ioctl(0xC1307612)`，前 296 字节布局相同。**抖音 @抉择** 已在该版本上实测通过；v22.0 起按 Android SDK 36 优先发 304，不再先故意发一次 312。
@@ -104,8 +110,9 @@ App 在“效果”卡片的模块下面放了一个“+”方框。点开后进
 
 ## 机型与系统检查
 
-- App 读取 `Build.MODEL`。不包含 `V2408A` 时拒绝启动。
-- 执行器读取 `ro.product.model`。读取失败或不包含 `V2408A` 时退出。
+- App 读取 `Build.MODEL`。`V2408A` 和 `V2505A` 放行；其它机型拒绝启动。
+- `V2505A` 每次启动前会弹出强制确认：本版仅通过全量包反推、未在任何 iQOO 15 真机上测试。取消则不启动。
+- 执行器读取 `ro.product.model`，按机型选择协议：`V2505A` 固定 312 字节且不回退 304；`V2408A` 继续按 SDK 优先 312/304 并回退。
 - Android 15、16 与 17 放行；其它 Android 版本显示“未验证”提示，确认后仍可继续尝试。
 
 ## 使用
@@ -130,7 +137,7 @@ App 在“效果”卡片的模块下面放了一个“+”方框。点开后进
 - App 在执行器启动前会把当前界面配置写入 `halo.xml`，首次使用即使没改过任何设置也能正常启动。
 - 执行器连续 5 秒读不到 `halo.xml`（App 被卸载或数据被清）会灭灯并放行官方控制；文件存在但类型、大小、XML 结构或 `mode` 非法时会立即关闭并放行，配置恢复合法后自动恢复。启动时没有 `halo.xml` 也不会用默认颜色点灯。
 - 一键启动不覆盖已有的 `/data/adb/monster_halo_pub/filter`。文件不存在时写入 `pass-system`。
-- `filter=block` 只在光环开启时拦截官方 SET/EFF。关闭光环（包括多段中的关闭阶段）时，官方 SET/EFF/STOP 全部放行，官方氛围光效能正常关闭。
+- `filter=block` 只在光环开启时拦截官方状态改变命令（SET、参数、预烘焙、常亮、亮度、拾音）；查询周期继续放行。关闭光环（包括多段中的关闭阶段）时，官方状态命令和 STOP 全部放行，官方氛围光效能正常关闭。
 - `halo_hook17` 与 `halo_hook_pub` 不能同时运行。对外版一键启动前会检查 `halo_hook17`；停止时若 `halo_hook17` 仍在运行，会如实报告系统控制未完全归还，不会谎报已归还。
 - 状态文件为 `/storage/emulated/0/Android/data/com.monsterhalo.pub/files/halo_status.json`。旧执行器缺少 `attached` 或 `intercept_ok` 字段时，App 显示「旧执行器 · 未验证」；新状态带 `intercept_ok` 和 `threads`，只有 `attached=1` 且 `intercept_ok=1` 才显示「已连接」。
 - 执行器日志在 `/data/adb/monster_halo_pub/halo_hook_pub.log`。正常切段不写日志，只记录启动、attach、配置变化和限速后的错误；每次一键启动会截断重建。
@@ -180,7 +187,7 @@ export KEY_ALIAS=halo
 ./tests/run-tests.sh
 ```
 
-测试覆盖 prefs 严格解析：模块名文本不能冒充 `mode`，截断 XML / 越界 mode 不会覆盖上一次有效状态，FIFO 在 `O_NONBLOCK` 下不会阻塞读取。测试只依赖本机 C 编译器，不需要 Android SDK、keystore 或真机。
+测试覆盖 prefs 严格解析（模块名文本不能冒充 `mode`、截断 XML / 越界 mode 不会覆盖上一次有效状态、FIFO 在 `O_NONBLOCK` 下不会阻塞读取），以及机型档位（V2505A 只走 312、V2408A 保持 SDK 35/36 优先 304）和官方动作命令拦截名单（0x7610 查询必须放行、STOP 不误判）。测试只依赖本机 C 编译器，不需要 Android SDK、keystore 或真机。
 
 APK 使用新的签名证书，SHA-256：`DE:B3:09:4B:79:77:8A:51:24:31:89:C7:9C:D2:13:18:7B:9E:3E:7E:AE:15:74:11:46:87:78:02:03:3E:B0:5F`（keystore alias `halo`）。`build-pub.sh` 默认固定校验该指纹，不匹配时不会产出新 APK。v21.17 更换了包名和签名证书，旧版 APK 无法覆盖升级。
 
@@ -197,7 +204,7 @@ APK 使用新的签名证书，SHA-256：`DE:B3:09:4B:79:77:8A:51:24:31:89:C7:9C
 | `src/halo_hook_pub.sha256` | 构建门禁使用的执行器哈希清单 |
 | `build-pub.sh` | 构建 APK |
 | `build-hook.sh` | 构建执行器（需要 aarch64 工具链） |
-| `tests/` | prefs 解析与 FIFO 不阻塞回归测试 |
+| `tests/` | prefs、机型协议和官方命令判断回归测试 |
 | `docs/` | 技术文档 |
 
 ## 执行器访问范围
@@ -206,8 +213,8 @@ APK 使用新的签名证书，SHA-256：`DE:B3:09:4B:79:77:8A:51:24:31:89:C7:9C
 
 - `SharedPreferences`（`/data/user/0/com.monsterhalo.pub/shared_prefs/halo.xml`）
 - `ro.product.model`、`ro.build.display.id`（通过 `getprop`）
-- `/dev/vlight`：`ioctl(0xC1387612, 312 字节)` 或 `ioctl(0xC1307612, 304 字节)` 下发效果（按 Android SDK 优先选择，失败回退）；`ioctl(0x760F)` 停止
-- `vlight-service`：ptrace attach，匹配并修改需要拦截的 ioctl 参数。光环开启时修改 STOP；`filter=block` 且光环开启时也修改 SET/EFF；关闭光环后完全放行
+- `/dev/vlight`：`V2505A` 固定 `ioctl(0xC1387612, 312 字节)`；`V2408A` 按 Android SDK 优先 312/304，失败回退；`ioctl(0x760F)` 停止
+- `vlight-service`：ptrace attach，匹配并修改需要拦截的 ioctl 参数。光环开启时修改 STOP；`filter=block` 且光环开启时也修改官方状态命令（SET/参数/预烘焙/常亮/亮度/拾音），查询周期保持放行；关闭光环后完全放行
 - `/sys/class/leds/aw22xxx_led/effect`：读取状态，值为 `0x00` 时写入 `1`
 - `/data/adb/monster_halo_pub/filter`：只读
 - 状态文件 `/storage/emulated/0/Android/data/com.monsterhalo.pub/files/halo_status.json`
@@ -236,7 +243,9 @@ rmdir /data/adb/monster_halo_pub 2>/dev/null
 
 ## 适用范围
 
-本工具仅在 iQOO 13（V2408A）上验证。Android 17 / OriginOS 7 / 内核 6.6.127（`PD2408D_A_17.2.13.3.W10`）为主测试环境；Android 16 / OriginOS 6 / 内核 6.6.89（`PD2408D_A_16.1.15.3.W10`）的 304 字节协议由 **抖音 @抉择** 实测后授权合入。Android 15 / OriginOS 5 / 内核 6.6.57（`PD2408_A_15.0.26.6.W10.V000L1`）已做全量包静态核对，尚未真机实测。v22.0 起另对 OOS6 16.1.19.14 与 OOS7 17.2.13.3 的 vlight HAL / `leds-aw22xxx.ko` 做了静态核对；v22.1 基于代码审计收紧了锁范围、目标进程校验和发布门禁。其它机型、系统版本和修改后的系统未验证。
+本工具只在 iQOO 13（V2408A）上做过真机验证。**iQOO 15（V2505A）是理论适配，未在任何一台 iQOO 15 真机上测试，仅通过海外版 OOS6 全量包静态反推，不能视为已验证支持。**
+
+Android 17 / OriginOS 7 / 内核 6.6.127（`PD2408D_A_17.2.13.3.W10`）为 iQOO 13 主测试环境；Android 16 / OriginOS 6 / 内核 6.6.89（`PD2408D_A_16.1.15.3.W10`）的 304 字节协议由 **抖音 @抉择** 实测后授权合入。Android 15 / OriginOS 5 / 内核 6.6.57（`PD2408_A_15.0.26.6.W10.V000L1`）已做全量包静态核对，尚未真机实测。v22.0 起另对 OOS6 16.1.19.14 与 OOS7 17.2.13.3 的 vlight HAL / `leds-aw22xxx.ko` 做了静态核对；v22.1 基于代码审计收紧了锁范围、目标进程校验和发布门禁。其它机型、系统版本和修改后的系统未验证。
 
 使用前请确认设备型号和系统版本与上表一致。运行需要 root 权限；临时 root 在重启后失效。
 
@@ -251,6 +260,16 @@ MIT License，见 [LICENSE](LICENSE)。允许使用、修改和再分发；需�
 ## 版本记录
 
 > v22.2 及更早版本把界面里的 Type 0–10 称作官方 WorkMode，并把 7–10 当作可用灯效；v22.3 已按实际效果重命名，并把 7–10 置灰。旧版本记录保留当时的写法。
+
+### v22.8（versionCode 236）- 2026-12-19
+
+- **iQOO 15（V2505A）理论适配：未在任何一台 iQOO 15 真机上进行过测试，仅通过海外版 OOS6 全量包 `PD2505F_A_16.0.22.3.W20` 静态反推；不能视为已验证支持。**
+- 执行器 22.8：按 `ro.product.model` 区分档位。V2408A 继续按 SDK 35/36 优先 304、SDK 37 优先 312 并保留回退；V2505A 固定 312（`0xC1387612`），失败直接报错，不再尝试 304。`--check-device` 会输出 profile/sdk/preferred/experimental_iqoo15。
+- 执行器：`filter=block` 的拦截名单升级为官方 vlight-service 的全部状态命令（参数、预烘焙、常亮、亮度、自定义、拾音），查询周期 `0x7610` 继续放行；STOP 仍单独拦。
+- App：V2505A 每次启动前强制弹出“仅通过全量包反推，未真机测试”的确认；取消则不启动。机型检查、页脚与注释同步。后盖预览仍沿用 iQOO 13 示意。
+- 文档：新增 `docs/iQOO15-vlight-全量包取证与接口笔记.md`，记录 4 颗 RGB、312 字节官方自定义路径、AIDL/驱动/HAL 命令清单和 4 灯字段。
+- 回归测试：新增机型协议档位和官方命令拦截判断的 host 测试。
+- 版本号：v22.8（versionCode 236）。
 
 ### v22.7（versionCode 232）- 2026-12-19
 

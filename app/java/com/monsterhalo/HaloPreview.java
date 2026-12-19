@@ -16,7 +16,7 @@ import android.view.View;
 import android.view.animation.LinearInterpolator;
 
 /**
- * iQOO 13 后盖示意预览（不是硬件回读）。
+ * iQOO 13 后盖示意预览（不是硬件回读）；iQOO 15 理论适配版暂时沿用同一示意。
  *
  * 底图和光环遮罩全部从官方「气氛光效」页面截图里 1:1 抠出来：
  *   halo_phone.png  机身 + 相机模组 + 四摄（官方原图，透明底）

@@ -1,5 +1,7 @@
 /* 玩机小白，有漏洞勿喷。
- * 仅限 iQOO 13（V2408A）。Android 17 / OriginOS 7 的 312 字节协议已实测；
+ * 支持 iQOO 13（V2408A）；iQOO 15（V2505A）为理论适配：
+ * 仅根据海外版 OOS6 全量包静态反推，未在任何 iQOO 15 真机上测试。
+ * iQOO 13：Android 17 / OriginOS 7 的 312 字节协议已实测；
  * Android 15 / OriginOS 5 / 6.6.57 的 304 字节路径按 15.0.26.6.W10 全量包静态核对，尚未真机实测；
  * Android 16 / OriginOS 6 / 6.6.89 的 304 字节协议由抖音 @抉择 实测并授权合入。
  *
@@ -7,12 +9,16 @@
  *   两版 vendor_boot 都是 lib/modules/leds-aw22xxx.ko；命令分发逻辑基本一致，
  *   只是编译进驱动的 ioctl 结构大小分别是 304 / 312：
  *     OOS6：ioctl(0xC1307612)   OOS7：ioctl(0xC1387612)
+ *   iQOO 15 海外 OOS6 16.0.22.3 虽然也是 Android 16，但驱动已改成 312 字节
+ *   （另一个模块增加音频光效函数）。所以 V2505A 固定使用 312 字节命令，
+ *   不再误试 304；iQOO 13 仍按 SDK 优先并保留回退。
  *   错误大小的命令会在命令校验处返回 -EPERM；校验前只会 cancel_work_sync，
- *   不会读取用户缓冲区，也不会发起 I2C 读写。详见 docs/OriginOS6-OOS7-vlight驱动逆向.md。
+ *   不会读取用户缓冲区，也不会发起 I2C 读写。详见
+ *   docs/iQOO15-vlight-全量包取证与接口笔记.md 和 docs/OriginOS6-OOS7-vlight驱动逆向.md。
  */
 // halo_hook_pub / halo_hook17（同一份逻辑，路径不同）
-// 轮询 prefs → 312/304 ioctl；ptrace attach vlight-service，默认只拦 STOP
-// filter=block 只在“光环开启”时连官方 SET/EFF 一起拦；关闭光环后官方 SET/EFF/STOP 一律放行
+// 轮询 prefs → V2505A 固定 312 / V2408A 按 SDK 的 312/304 ioctl；ptrace attach vlight-service，默认只拦 STOP
+// filter=block 只在“光环开启”时拦官方状态改变命令；关闭光环后官方状态命令和 STOP 一律放行
 // 多段：prefs.stages（字符串变化时复位计时）；stage_on 是总开关；mode=11 关灯优先
 // 状态：halo_status.json（含 attached，表示真的接管了灯光服务）
 //
@@ -55,16 +61,16 @@ static void on_sig(int s) { (void)s; g_stop = 1; }
 
 #define CMD_SET    0xc1387612UL   /* Android 17 / OriginOS 7：312 字节包 */
 #define CMD_SET_V6 0xc1307612UL   /* Android 15/16 / OriginOS 5/6：304 字节包 */
-#define CMD_EFF    0xc020760cUL
 #define CMD_STOP   0x0000760fUL
 #define SZ 312
-#define HALO_VERSION "22.5"
+#define HALO_VERSION "22.8"
 
 /* 协议选择：-1=未探测，0=312 字节(Android 17)，1=304 字节(Android 15/16)。
- * 反汇编确认这些驱动只认各自编译出的结构大小；首次下发先按 SDK 的偏好试，
- * 判断错时仍会回退试另一个并缓存。 */
+ * 反汇编确认这些驱动只认各自编译出的结构大小；首次下发先按机型和 SDK 的偏好试，
+ * iQOO 13 判断错时仍会回退试另一个并缓存；V2505A 固定 312，不回退 304。 */
 static int g_proto_v6 = -1;
 static int g_proto_prefer_v6 = 0;   // 0=先试 312，1=先试 304
+static int g_proto_strict_312 = 0;  // 1=V2505A：只接受 312，不回退 304
 
 #ifndef PREFS
 #define PREFS   "/data/user/0/com.monsterhalo.pub/shared_prefs/halo.xml"
@@ -120,6 +126,25 @@ static void note_cmd(unsigned int cmd) {
     if (g_seen_n < 12) {
         g_seen_cmds[g_seen_n++] = cmd;
         fprintf(stderr, "[hook] seen cmd=0x%x\n", cmd);
+    }
+}
+
+/* iQOO 15 海外 OOS6 16.0.22.3 的官方 vlight-service 实际会下发的状态改变命令：
+ *   0x760B 参数(40B) / 0x760C 预烘焙(32B) / 0x760D 常亮(20B) /
+ *   0x760E 亮度(4B) / 0x7612 自定义多灯(304 或 312B) / 0x7616 拾音(72B)。
+ * 0x7610 是查询周期，必须放行；STOP 0x760F 另有单独逻辑。
+ * 用低 16 位匹配命令号，这样 304/312 两种 SET 和以后同号不同尺寸都能拦到。 */
+static int is_official_effect_cmd(unsigned int cmd) {
+    switch (cmd & 0xffffu) {
+    case 0x760bu:
+    case 0x760cu:
+    case 0x760du:
+    case 0x760eu:
+    case 0x7612u:
+    case 0x7616u:
+        return 1;
+    default:
+        return 0;
     }
 }  // vlight-service 最近一次 SET 的时间
 
@@ -236,9 +261,15 @@ static int send_packet(int type, uint32_t c[4], int q8,
     put_u32(P + 292, (uint32_t)repeat);
     int r;
     if (g_proto_v6 < 0) {
-        // 第一次下发：Android 15/16 的驱动只认 304，Android 17 只认 312。
-        // 先按 SDK 的偏好试；判断错时仍回退另一个，并缓存成功结果。
-        if (g_proto_prefer_v6) {
+        // 第一次下发。V2505A 按官方 312 路径只试一次，失败就报错，
+        // 不再拿已知不兼容的 304 去碰。iQOO 13 继续按 SDK 偏好试并回退。
+        if (g_proto_strict_312) {
+            r = ioctl(g_fd, CMD_SET, P);
+            if (r == 0) {
+                g_proto_v6 = 0;
+                fprintf(stderr, "[hook] proto=312B (iQOO 15 static profile, no 304 fallback)\n");
+            }
+        } else if (g_proto_prefer_v6) {
             r = ioctl(g_fd, CMD_SET_V6, P);
             if (r == 0) {
                 g_proto_v6 = 1;
@@ -1269,18 +1300,64 @@ static int getprop_value(const char *name, char *out, int n) {
     return 0;
 }
 
+typedef enum {
+    HALO_MODEL_UNSUPPORTED = 0,
+    HALO_MODEL_IQOO13,
+    HALO_MODEL_IQOO15
+} halo_model_kind;
+
+static halo_model_kind halo_model_kind_from(const char *model) {
+    if (model == NULL) return HALO_MODEL_UNSUPPORTED;
+    // 机型字符串里只放 V2408A / V2505A 这样的前缀；优先识别更新的 V2505A。
+    if (strcasestr(model, "V2505A") != NULL) return HALO_MODEL_IQOO15;
+    if (strcasestr(model, "V2408A") != NULL) return HALO_MODEL_IQOO13;
+    return HALO_MODEL_UNSUPPORTED;
+}
+
+static const char *halo_model_kind_name(halo_model_kind kind) {
+    switch (kind) {
+    case HALO_MODEL_IQOO13:
+        return "iQOO13";
+    case HALO_MODEL_IQOO15:
+        return "iQOO15";
+    default:
+        return "unsupported";
+    }
+}
+
+/* V2505A 的海外 OOS6 驱动和 vlight-service 都是 312 字节；不能按 SDK 35/36
+ * 的 iQOO 13 规则误发 304。iQOO 13 继续保持按 SDK 优先、失败回退。 */
+static int halo_model_prefers_304(halo_model_kind kind, int sdk) {
+    return kind == HALO_MODEL_IQOO13 && (sdk == 35 || sdk == 36);
+}
+
+static int halo_model_strict_312(halo_model_kind kind) {
+    return kind == HALO_MODEL_IQOO15;
+}
+
 int main(int argc, char **argv) {
     if (argc >= 2 && strcmp(argv[1], "--check-device") == 0) {
         char m[64] = "";
+        char sdk[16] = "";
         int r = getprop_value("ro.product.model", m, sizeof(m));
-        printf("model=%s rc=%d\n", m, r);
-        return (r == 0 && strcasestr(m, "V2408A") != NULL) ? 0 : 1;
+        int sdkv = -1;
+        if (getprop_value("ro.build.version.sdk", sdk, sizeof(sdk)) == 0)
+            sdkv = atoi(sdk);
+        halo_model_kind kind = (r == 0) ? halo_model_kind_from(m) : HALO_MODEL_UNSUPPORTED;
+        const char *pref = (kind == HALO_MODEL_UNSUPPORTED)
+                ? "n/a" : (halo_model_prefers_304(kind, sdkv) ? "304B" : "312B");
+        printf("model=%s rc=%d kind=%s sdk=%d preferred=%s experimental_iqoo15=%d\n",
+               m, r, halo_model_kind_name(kind), sdkv, pref,
+               kind == HALO_MODEL_IQOO15 ? 1 : 0);
+        return kind != HALO_MODEL_UNSUPPORTED ? 0 : 1;
     }
 
     char model[64] = "";
+    halo_model_kind kind = HALO_MODEL_UNSUPPORTED;
     if (getprop_value("ro.product.model", model, sizeof(model)) == 0) {
-        if (strcasestr(model, "V2408A") == NULL) {
-            fprintf(stderr, "[hook] 不支持的机型 %s（只支持 iQOO 13 / V2408A），退出\n", model);
+        kind = halo_model_kind_from(model);
+        if (kind == HALO_MODEL_UNSUPPORTED) {
+            fprintf(stderr, "[hook] 不支持的机型 %s（只支持 iQOO 13 / V2408A，iQOO 15 / V2505A 理论适配），退出\n", model);
             return 2;
         }
     } else {
@@ -1291,12 +1368,15 @@ int main(int argc, char **argv) {
         g_fw[0] = 0;
     {
         char sdk[16] = "";
-        if (getprop_value("ro.build.version.sdk", sdk, sizeof(sdk)) == 0) {
-            int sdkv = atoi(sdk);
-            if (sdkv == 35 || sdkv == 36) g_proto_prefer_v6 = 1;
-            fprintf(stderr, "[hook] sdk=%d prefer=%s\n", sdkv,
-                    g_proto_prefer_v6 ? "304B" : "312B");
-        }
+        int sdkv = -1;
+        if (getprop_value("ro.build.version.sdk", sdk, sizeof(sdk)) == 0)
+            sdkv = atoi(sdk);
+        g_proto_prefer_v6 = halo_model_prefers_304(kind, sdkv);
+        g_proto_strict_312 = halo_model_strict_312(kind);
+        fprintf(stderr, "[hook] model=%s profile=%s sdk=%d prefer=%s%s\n",
+                model, halo_model_kind_name(kind), sdkv,
+                g_proto_prefer_v6 ? "304B" : "312B",
+                g_proto_strict_312 ? " (V2505A strict 312B, no 304 fallback)" : "");
     }
 
     // 单实例锁：pub 与自用版共用同一个 lock，同一时间只能有一个执行器。
@@ -1509,7 +1589,7 @@ int main(int argc, char **argv) {
                     if (nr == 29) {
                         note_cmd(cmd);
                         int em = effective_mode_snapshot();
-                        if (cmd == 0xC1387612u || cmd == 0xC1307612u || cmd == 0xC020760Cu) {
+                        if (is_official_effect_cmd(cmd)) {
                             // 官方下发：只有“光环开着 + block 调试”才拦；
                             // 光环关闭（含 stage 关闭）一律放行，官方灯效必须可用。
                             if (g_block_set && em != 11) {

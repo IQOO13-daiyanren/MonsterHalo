@@ -1,9 +1,11 @@
 /*
  * 玩机小白，有漏洞勿喷。
- * Monster Halo 光环控制台 —— 仅限 iQOO 13（V2408A）
+ * Monster Halo 光环控制台 —— iQOO 13（V2408A）/ iQOO 15（V2505A，理论适配）
  * 已验证于 Android 17 / PD2408D_A_17.2.13.3.W10；
  * Android 15 / OOS5 的 304 字节路径按 PD2408_A_15.0.26.6.W10.V000L1 全量包静态核对，尚未真机实测；
  * Android 16 / OOS6 的 304 字节适配由抖音 @抉择 在 PD2408D_A_16.1.15.3.W10 上实测，其它版本未测试。
+ * iQOO 15 仅按海外版 OOS6 全量包做接口静态核对，未在任何 iQOO 15 真机上测试；
+ * 后盖预览仍沿用 iQOO 13 示意。
  */
 package com.monsterhalo;
 
@@ -115,6 +117,7 @@ public class MainActivity extends Activity {
     private TextView connectBtn;
     private AlertDialog typeDevDialog;
     private boolean starting = false;
+    private boolean iqoo15WarningConfirmed = false;
     private Runnable tourNext;
 
     private final Handler uiThread = new Handler(Looper.getMainLooper());
@@ -240,14 +243,39 @@ public class MainActivity extends Activity {
     private void startHook() {
         if (starting) return;
         String model = Build.MODEL == null ? "" : Build.MODEL;
-        if (!model.toUpperCase().contains("V2408A")) {
+        String upperModel = model.toUpperCase();
+        boolean isIqoo15 = upperModel.contains("V2505A");
+        if (!upperModel.contains("V2408A") && !isIqoo15) {
             new AlertDialog.Builder(this)
                     .setTitle("不支持的机型")
-                    .setMessage("只支持 iQOO 13（V2408A）。\n当前机型：" + model + "\n已取消启动。")
+                    .setMessage("只支持 iQOO 13（V2408A）/ iQOO 15（V2505A，理论适配）。\n当前机型：" + model + "\n已取消启动。")
                     .setPositiveButton("知道了", null)
                     .show();
             return;
         }
+        if (isIqoo15 && !iqoo15WarningConfirmed) {
+            new AlertDialog.Builder(this)
+                    .setTitle("iQOO 15 理论适配，未真机测试")
+                    .setMessage("这版对 iQOO 15（V2505A）的支持仅通过海外版 OOS6 全量包反推，"
+                            + "没有在任何一台 iQOO 15 真机上测试过。\n\n"
+                            + "4 灯顺序、312 字节命令、亮度、vlight 线程数和官方命令拦截都可能在真机上有差异。\n\n"
+                            + "仍要启动吗？")
+                    .setPositiveButton("仍要启动", new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface d, int w) {
+                            iqoo15WarningConfirmed = true;
+                            checkSystemAndStart();
+                        }
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
+            return;
+        }
+        checkSystemAndStart();
+    }
+
+    /** 机型确认后，再检查 Android 版本，避免 iQOO 15 的理论适配提示被系统版本提示盖住。 */
+    private void checkSystemAndStart() {
         String release = Build.VERSION.RELEASE == null ? "?" : Build.VERSION.RELEASE;
         int sdk = Build.VERSION.SDK_INT;
         if (sdk != 35 && sdk != 36 && sdk != 37) {
@@ -404,13 +432,20 @@ public class MainActivity extends Activity {
         LinearLayout foot = new LinearLayout(this);
         foot.setOrientation(LinearLayout.VERTICAL);
         foot.setGravity(Gravity.CENTER);
-        TextView ft0 = ui.text("仅适用于 iQOO 13（V2408A）", 11f, Ui.FAINT);
+        boolean isIqoo15 = Build.MODEL != null && Build.MODEL.toUpperCase().contains("V2505A");
+        TextView ft0 = ui.text("适用于 iQOO 13（V2408A）/ iQOO 15（V2505A 理论适配）", 10.5f, Ui.FAINT);
         ft0.setGravity(Gravity.CENTER);
         foot.addView(ft0);
 
         TextView ft1 = ui.text("Android 15（OOS5）/ 16（OOS6 · @抉择 实测）/ 17（OOS7）已适配", 10f, Ui.FAINT);
         ft1.setGravity(Gravity.CENTER);
         foot.addView(ft1, ui.lp(-1, -2, 3, 0));
+
+        if (isIqoo15) {
+            TextView ftTest = ui.text("iQOO 15 仅通过全量包反推，未在任何真机测试；预览沿用 iQOO 13 示意", 10f, Ui.FAINT);
+            ftTest.setGravity(Gravity.CENTER);
+            foot.addView(ftTest, ui.lp(-1, -2, 3, 0));
+        }
 
         TextView ft = ui.text("灯效由后盖硬件直驱，App 只下参数", 10.5f, Ui.FAINT);
         ft.setGravity(Gravity.CENTER);
@@ -435,7 +470,7 @@ public class MainActivity extends Activity {
         Ui.gradient(t, new int[]{Ui.PINK, Ui.PURPLE, Ui.CYAN});
         left.addView(t);
 
-        TextView sub = ui.text("iQOO 13 · 把光环的控制权还给用户", 11.5f, Ui.SUB);
+        TextView sub = ui.text("iQOO 13 / 15 · 把光环的控制权还给用户", 11.5f, Ui.SUB);
         sub.setLetterSpacing(0.04f);
         left.addView(sub, ui.lp(-2, -2, 3, 0));
 
