@@ -56,7 +56,9 @@ struct user_pt_regs {
 };
 #endif
 #include <dirent.h>
+#include "halo_anim.h"
 
+/* 实时动画公共引擎：src/halo_anim.h（两个执行器源文件共用） */
 static volatile sig_atomic_t g_stop = 0;
 static volatile int g_attached = 0;   // 是否真的接管了 vlight-service（写进状态文件）
 static int g_intercept_ok = 0;        // 已 attach 且拦截链路健康；状态和 App 用这个判断
@@ -70,7 +72,7 @@ static void on_sig(int s) { (void)s; g_stop = 1; }
 #define CMD_SET_V6 0xc1307612UL   /* Android 15/16 / OriginOS 5/6：304 字节包 */
 #define CMD_STOP   0x0000760fUL
 #define SZ 312
-#define HALO_VERSION "22.9"
+#define HALO_VERSION "23.0"
 
 /* 协议选择：-1=未探测，0=312 字节(Android 17)，1=304 字节(Android 15/16)。
  * 反汇编确认这些驱动只认各自编译出的结构大小；首次下发先按机型和 SDK 的偏好试，
@@ -84,6 +86,15 @@ static int g_proto_strict_312 = 0;  // 1=V2505A：只接受 312，不回退 304
 #endif
 #define ST_DIR  "/storage/emulated/0/Android/data/com.monsterhalo/files"
 #define ST_PATH ST_DIR "/halo_status.json"
+/* 实时动画控制文件（与 halo_status.json 同目录；脚本可用 /data/local/tmp 候选）。
+ * 使用 #ifndef 允许主机单测把路径重定向到临时目录。 */
+#ifndef ANIM_PATH
+#define ANIM_PATH        ST_DIR "/halo_anim"
+#endif
+#ifndef ANIM_SCRIPT_PATH
+#define ANIM_SCRIPT_PATH "/data/local/tmp/halo_anim"
+#endif
+#define ANIM_FPS 30
 /* 锁放在 root-only 的 /data/adb，避免 shell 预建文件或符号链接干扰启动。
  * 自用版也用同一路径，保证两版执行器不能同时 attach vlight-service。 */
 #define LOCK_PATH "/data/adb/monster_halo.lock"
@@ -127,6 +138,30 @@ static int g_target_pid = 0;           // 已接管的 vlight-service（只在 g
 static int g_trace_bad = 0;            // watcher 发现主线程之外还有线程时置位，主循环尽快放行
 static int g_vlight_ref_ok = 0;       // 是否拿到了 /dev/vlight 的设备号用于校验 fd
 static dev_t g_vlight_rdev = 0;
+
+// ---------- 实时动画状态（halo_anim.h：控制文件 + 5 类内置图案） ----------
+// 控制文件由 App（外部 files 根 halo_anim）或脚本（/data/local/tmp/halo_anim）原子写；
+// watcher 每轮（约 150ms）热加载，anim_thread 以 30fps 逐帧发 type=0 常亮包，
+// 四灯颜色每帧变化。动画优先级：mode=11 关灯 > 动画 > stages / work_mode / 基础效果。
+typedef struct {
+    int req;            // 控制文件 on
+    int enable;         // 实际允许发帧：req && mode != 11 && 线程可用
+    int pattern;
+    int speed_ms;
+    int bright;
+    uint32_t colors[4];
+    long long rev;
+    int have_cfg;       // 是否成功加载过控制文件（也用于“文件消失”错误判定）
+    int file_err;       // 0/1/2/3/4/6：1=曾加载过但当前文件缺失；解析失败保留上次有效配置
+    int suppressed;     // 1=已请求但被 mode=11 关灯压制（状态报 7）
+    int send_fail;      // 最近一帧 ioctl 失败
+    int fps;            // 最近 1s 实测帧率
+    long long gen;      // 配置代数：pattern/speed/启停变化时 +1，帧线程据此重置相位
+} anim_state;
+static anim_state g_anim;
+static pthread_mutex_t g_anim_lock = PTHREAD_MUTEX_INITIALIZER;
+static volatile int g_anim_playing = 0;     // 已请求且正在播（供 ptrace 快速读取，不等锁）
+static volatile int g_anim_thread_ok = 0;   // 帧线程是否创建成功
 static long long g_last_apply_log = 0;
 static void note_cmd(unsigned int cmd) {
     for (int i = 0; i < g_seen_n; i++) if (g_seen_cmds[i] == cmd) return;
@@ -222,7 +257,23 @@ static int effective_mode_snapshot(void) {
         }
     }
     pthread_mutex_unlock(&g_lock);
+    // 动画在播时按“开灯”处理：ptrace 继续拦官方 STOP；mode=11 关灯仍最高优先。
+    if (m != 11 && g_anim_playing) m = 0;
     return m;
+}
+
+static void anim_freeze_for_off(void) {
+    pthread_mutex_lock(&g_anim_lock);
+    g_anim.enable = 0;
+    g_anim_playing = 0;
+    pthread_mutex_unlock(&g_anim_lock);
+}
+static int anim_req_active(void) {
+    int r;
+    pthread_mutex_lock(&g_anim_lock);
+    r = g_anim.req && g_anim.have_cfg;
+    pthread_mutex_unlock(&g_anim_lock);
+    return r;
 }
 static uint32_t scale_a(uint32_t argb, int pct) {
     if (pct <= 0) return 0;
@@ -461,6 +512,25 @@ static void write_status(void) {
     pthread_mutex_lock(&g_apply_lock);
     proto_v6 = g_proto_v6;
     pthread_mutex_unlock(&g_apply_lock);
+    // 动画状态快照（状态文件字段见 docs/REPORT.md）。
+    int a_req, a_on, a_pat, a_speed, a_bright, a_fps, a_file_err, a_supp, a_send;
+    long long a_rev;
+    pthread_mutex_lock(&g_anim_lock);
+    a_req = g_anim.req;
+    a_on = g_anim.enable;
+    a_pat = g_anim.have_cfg ? g_anim.pattern : -1;
+    a_speed = g_anim.have_cfg ? g_anim.speed_ms : 0;
+    a_bright = g_anim.have_cfg ? g_anim.bright : 0;
+    a_rev = g_anim.rev;
+    a_file_err = g_anim.file_err;
+    a_supp = g_anim.suppressed;
+    a_send = g_anim.send_fail;
+    a_fps = g_anim.fps;
+    pthread_mutex_unlock(&g_anim_lock);
+    int a_err = a_file_err ? a_file_err
+                           : (a_supp ? HA_ERR_SUPPRESSED : (a_send ? HA_ERR_SEND : 0));
+    if (!g_anim_thread_ok && a_req) a_err = HA_ERR_SEND;
+    const char *a_pat_s = (a_pat >= 0) ? halo_anim_pattern_name(a_pat) : "";
     const char *proto = proto_v6 < 0 ? "unknown" : (proto_v6 == 0 ? "312" : "304");
     const char *sc = mode == 11 ? "off" : ((nstages > 0 && stages_on_local) ? "stages" : "idle");
     char fw_esc[256];
@@ -470,12 +540,14 @@ static void write_status(void) {
     snprintf(tmp, sizeof(tmp), "%s", path);
     int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0644);
     if (fd < 0) return;
-    char buf[1024];
+    char buf[4096];
     int n = snprintf(buf, sizeof(buf),
-                     "{\"scene\":\"%s\",\"mode\":%d,\"type\":%d,\"stages\":%d,\"attached\":%d,\"intercept_ok\":%d,\"threads\":%d,\"apply_ok\":%d,\"errno\":%d,\"pid\":%d,\"fw\":\"%s\",\"last_ok\":%lld,\"ts\":%lld,\"hook_version\":\"%s\",\"proto\":\"%s\"}\n",
+                     "{\"scene\":\"%s\",\"mode\":%d,\"type\":%d,\"stages\":%d,\"attached\":%d,\"intercept_ok\":%d,\"threads\":%d,\"apply_ok\":%d,\"errno\":%d,\"pid\":%d,\"fw\":\"%s\",\"last_ok\":%lld,\"ts\":%lld,\"hook_version\":\"%s\",\"proto\":\"%s\","
+                     "\"anim_ver\":1,\"anim_req\":%d,\"anim_on\":%d,\"anim_pattern\":\"%s\",\"anim_speed_ms\":%d,\"anim_bright\":%d,\"anim_fps\":%d,\"anim_rev\":%lld,\"anim_err\":%d}\n",
                      sc, mode, last_type, nstages, attached, intercept_ok, threads,
                      apply_ok, err, (int)getpid(), fw_esc, last_ok_ts, now_ms(),
-                     HALO_VERSION, proto);
+                     HALO_VERSION, proto,
+                     a_req, a_on, a_pat_s, a_speed, a_bright, a_fps, a_rev, a_err);
     if (n <= 0 || n >= (int)sizeof(buf) || write_all(fd, buf, (size_t)n) != 0) {
         close(fd);
         unlink(tmp);
@@ -612,6 +684,14 @@ static void apply_effective(const char *why) {
     snprintf(prev_fp, sizeof(prev_fp), "%s", g_eff_fp);
     pthread_mutex_unlock(&g_lock);
 
+    // 关灯（mode=11）最高优先：先冻结动画，再发关灯包，避免动画线程在关灯后补帧。
+    if (cfg.mode == 11) anim_freeze_for_off();
+    // 动画请求生效时不发静态包；停止动画后由 anim_watch 清指纹并重发静态效果。
+    if (cfg.mode != 11 && g_anim_thread_ok && anim_req_active()) {
+        pthread_mutex_unlock(&g_apply_lock);
+        return;
+    }
+
     char fp[512];
     int off = snprintf(fp, sizeof(fp),
                        "%s|%d|%08X%08X%08X%08X|%d|%d,%d,%d,%d|%d,%d|wm=%d:%d|wt=%d",
@@ -699,6 +779,254 @@ static void apply_effective(const char *why) {
         }
     }
     pthread_mutex_unlock(&g_apply_lock);
+}
+
+// ---------- 实时动画引擎：控制文件热加载 + 30fps 逐帧 type=0 ----------
+// 候选路径：App 外部 files 根（与 halo_status.json 同目录）和 /data/local/tmp。
+// 两处都存在时取 mtime 最新者；App 写外部文件，脚本可写 /data/local/tmp。
+static int anim_choose_control(char *src, size_t srccap) {
+    const char *cand[2] = { ANIM_PATH, ANIM_SCRIPT_PATH };
+    int best = -1;
+    struct stat bestst;
+    memset(&bestst, 0, sizeof(bestst));
+    for (int i = 0; i < 2; i++) {
+        struct stat st;
+        if (lstat(cand[i], &st) != 0 || !S_ISREG(st.st_mode)) continue;
+        if (best < 0 ||
+            st.st_mtim.tv_sec > bestst.st_mtim.tv_sec ||
+            (st.st_mtim.tv_sec == bestst.st_mtim.tv_sec &&
+             st.st_mtim.tv_nsec > bestst.st_mtim.tv_nsec)) {
+            best = i;
+            bestst = st;
+        }
+    }
+    if (best < 0) return -1;
+    if (src && srccap) snprintf(src, srccap, "%s", cand[best]);
+    return best;
+}
+
+static void anim_watch(void) {
+    char buf[HALO_ANIM_MAX_BYTES + 1];
+    char src[256] = "";
+    halo_anim_cfg cfg;
+    int have = 0, rerr = 0;
+    int which = anim_choose_control(src, sizeof(src));
+    if (which >= 0) {
+        const char *path = (which == 0) ? ANIM_PATH : ANIM_SCRIPT_PATH;
+        int rr = halo_anim_read(path, buf, sizeof(buf));
+        if (rr == 0) {
+            int pr = halo_anim_parse(buf, &cfg);
+            if (pr == 0) have = 1;
+            else rerr = -pr;
+        } else {
+            rerr = -rr;
+        }
+    } else {
+        rerr = HA_ERR_MISSING;
+    }
+
+    int mode;
+    pthread_mutex_lock(&g_lock);
+    mode = mode_code;
+    pthread_mutex_unlock(&g_lock);
+
+    int prev_enable, need_restore = 0;
+    int log_start = 0, log_stop = 0;
+    pthread_mutex_lock(&g_anim_lock);
+    prev_enable = g_anim.enable;
+    if (have) {
+        if (!g_anim.have_cfg || g_anim.pattern != cfg.pattern ||
+            g_anim.speed_ms != cfg.speed_ms)
+            g_anim.gen++;               // pattern/speed 变了：帧线程重置相位
+        g_anim.pattern = cfg.pattern;
+        g_anim.speed_ms = cfg.speed_ms;
+        g_anim.bright = cfg.bright;
+        memcpy(g_anim.colors, cfg.colors, sizeof(g_anim.colors));
+        g_anim.rev = cfg.rev;
+        g_anim.req = cfg.on;
+        g_anim.have_cfg = 1;
+        g_anim.file_err = 0;
+    } else if (rerr == HA_ERR_MISSING) {
+        if (g_anim.have_cfg) {
+            // 曾加载过，文件被删/不可读：停止动画并恢复旧灯效。
+            g_anim.file_err = HA_ERR_MISSING;
+            g_anim.req = 0;
+        } else {
+            g_anim.file_err = 0;        // 从未使用动画：不算错误
+            g_anim.req = 0;
+        }
+    } else {
+        // 解析/读取/版本/图案错误：保留上一份有效配置继续播，只报 err。
+        g_anim.file_err = rerr;
+    }
+
+    int req = g_anim.req;
+    int enable = 0, suppress = 0;
+    if (g_anim_thread_ok && req && mode != 11) enable = 1;
+    else if (req && mode == 11) suppress = 1;
+    if (enable && !prev_enable) {
+        g_anim.gen++;
+        g_anim.fps = 0;
+        g_anim.send_fail = 0;
+        log_start = 1;
+    }
+    if (!enable && prev_enable) {
+        need_restore = 1;
+        log_stop = 1;
+    }
+    g_anim.suppressed = suppress;
+    g_anim.enable = enable;
+    g_anim_playing = enable;
+    int st_pat = g_anim.pattern;
+    int st_speed = g_anim.speed_ms;
+    int st_bright = g_anim.bright;
+    long long st_rev = g_anim.rev;
+    int st_err = g_anim.file_err;
+    pthread_mutex_unlock(&g_anim_lock);
+
+    static int last_logged_err = -1;
+    if (st_err != last_logged_err) {
+        if (st_err)
+            fprintf(stderr, "[anim] control error=%d src=%s (last valid config kept if any)\n",
+                    st_err, src[0] ? src : "-");
+        last_logged_err = st_err;
+    }
+    if (log_start)
+        fprintf(stderr, "[anim] start pattern=%s speed=%d bright=%d rev=%d src=%s\n",
+                halo_anim_pattern_name(st_pat), st_speed, st_bright, (int)st_rev,
+                src[0] ? src : "-");
+    if (log_stop)
+        fprintf(stderr, "[anim] stop mode=%d req=%d err=%d\n", mode, req, st_err);
+
+    if (need_restore) {
+        // 动画结束（on=0 / 文件被删 / 被关灯）：清指纹，强制按当前 prefs 重发旧灯效。
+        pthread_mutex_lock(&g_lock);
+        g_eff_fp[0] = 0;
+        pthread_mutex_unlock(&g_lock);
+        apply_effective(mode == 11 ? "anim-off" : "anim-stop");
+    }
+}
+
+// 状态变化指纹：watcher 用它决定是否立即写一次 halo_status.json（每 150ms 最多一次）。
+static long long anim_state_sig(void) {
+    unsigned long long h = 1469598103934665603ULL;
+    int mode_sig;
+    pthread_mutex_lock(&g_lock);
+    mode_sig = mode_code;
+    pthread_mutex_unlock(&g_lock);
+    pthread_mutex_lock(&g_anim_lock);
+    unsigned long long v[12] = {
+        (unsigned long long)(unsigned)g_anim.req,
+        (unsigned long long)(unsigned)g_anim.enable,
+        (unsigned long long)(unsigned)g_anim.pattern,
+        (unsigned long long)(unsigned)g_anim.speed_ms,
+        (unsigned long long)(unsigned)g_anim.bright,
+        (unsigned long long)(unsigned)g_anim.file_err,
+        (unsigned long long)(unsigned)g_anim.suppressed,
+        (unsigned long long)(unsigned)g_anim.send_fail,
+        (unsigned long long)(unsigned)g_anim.have_cfg,
+        (unsigned long long)g_anim.rev,
+        (unsigned long long)g_anim_thread_ok,
+        (unsigned long long)(unsigned)mode_sig,
+    };
+    pthread_mutex_unlock(&g_anim_lock);
+    for (int i = 0; i < 12; i++) {
+        h ^= v[i];
+        h *= 1099511628211ULL;
+    }
+    return (long long)h;
+}
+
+// 30fps 逐帧线程：在 g_apply_lock 内重新核对 enable/gen，保证停止后不会补帧。
+// 每帧一个 type=0 常亮包（四灯颜色由 halo_anim_frame 生成）；每 30 帧检查一次
+// 灯电源（effect==0x00 时 ensure_power），与 apply_effective 共用同一把发送锁。
+static void *anim_thread(void *arg) {
+    (void)arg;
+    int tl[4][4] = { { 1000, 0, 1000, 0 }, { 1000, 0, 1000, 0 },
+                     { 1000, 0, 1000, 0 }, { 1000, 0, 1000, 0 } };
+    int ul[4] = { 0, 0, 0, 0 };
+    uint32_t out[4];
+    long long start_ms = 0, gen_seen = -1, next_ns = 0, fps_win = 0;
+    unsigned long long seq = 0;
+    int fps_n = 0;
+    while (!g_stop) {
+        int enable;
+        long long gen;
+        pthread_mutex_lock(&g_anim_lock);
+        enable = g_anim.enable;
+        gen = g_anim.gen;
+        pthread_mutex_unlock(&g_anim_lock);
+        if (!enable) {
+            gen_seen = -1;
+            next_ns = 0;
+            usleep(10000);
+            continue;
+        }
+        long long now = now_ms();
+        if (gen_seen != gen) {
+            gen_seen = gen;
+            start_ms = now;
+            fps_win = now;
+            fps_n = 0;
+            next_ns = 0;
+        }
+        if (next_ns == 0) next_ns = now * 1000000LL;
+        long long now_ns = now * 1000000LL;
+        if (next_ns > now_ns) {
+            struct timespec ts;
+            ts.tv_sec = (time_t)(next_ns / 1000000000LL);
+            ts.tv_nsec = (long)(next_ns % 1000000000LL);
+            clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
+            if (g_stop) break;
+        }
+
+        pthread_mutex_lock(&g_apply_lock);
+        pthread_mutex_lock(&g_anim_lock);
+        enable = g_anim.enable;
+        long long gen_now = g_anim.gen;
+        halo_anim_cfg cfg;
+        cfg.on = g_anim.req;
+        cfg.pattern = g_anim.pattern;
+        cfg.speed_ms = g_anim.speed_ms;
+        cfg.bright = g_anim.bright;
+        memcpy(cfg.colors, g_anim.colors, sizeof(cfg.colors));
+        cfg.rev = g_anim.rev;
+        pthread_mutex_unlock(&g_anim_lock);
+        if (enable && gen_now == gen_seen) {
+            long long t = now_ms() - start_ms;
+            halo_anim_frame(&cfg, t, out);
+            if ((seq % 30) == 0) {
+                char eff[32];
+                if (read_small("/sys/class/leds/aw22xxx_led/effect", eff, sizeof(eff)) == 0 &&
+                    strstr(eff, "0x00") != NULL) {
+                    ensure_power();
+                }
+            }
+            int r = send_packet(0, out, 0, tl, ul, 0x7FFFFFFF, -1);
+            seq++;
+            long long tnow = now_ms();
+            pthread_mutex_lock(&g_anim_lock);
+            if (r == 0) {
+                g_anim.send_fail = 0;
+                fps_n++;
+                if (tnow - fps_win >= 1000) {
+                    g_anim.fps = (int)((long long)fps_n * 1000 / (tnow - fps_win));
+                    fps_win = tnow;
+                    fps_n = 0;
+                }
+            } else {
+                g_anim.send_fail = 1;
+            }
+            pthread_mutex_unlock(&g_anim_lock);
+        }
+        pthread_mutex_unlock(&g_apply_lock);
+
+        next_ns += 1000000000LL / ANIM_FPS;
+        long long cur = now_ms();
+        if (next_ns < (cur - 2) * 1000000LL) next_ns = (cur + 1) * 1000000LL;
+    }
+    g_anim_playing = 0;
+    return NULL;
 }
 
 // ---------- prefs ----------
@@ -1033,9 +1361,11 @@ static void *watcher(void *arg) {
     int stat_was_ok = 0;
     long long prefs_lost_at = 0;
     int prefs_forced_off = 0;
+    long long last_anim_sig = -1;
     struct stat st;
     while (!g_stop) {
         usleep(150000);
+        anim_watch();   // 热加载 halo_anim 控制文件 / 处理启停（内部不阻塞）
         int stat_ok = (stat(PREFS, &st) == 0);
         if (stat_ok) {
             int changed = !stat_was_ok;
@@ -1131,8 +1461,11 @@ static void *watcher(void *arg) {
             last_retry = now_ms();
             apply_effective("retry");
         }
-        // 状态回写：App 靠这个文件的 mtime 判断执行器还在不在
-        if (now_ms() - last_status >= 2000) {
+        // 状态回写：App 靠这个文件的 mtime 判断执行器还在不在。
+        // 动画关键状态变化立即写（watcher 150ms 一轮，最多 1 次/150ms）；其余仍按 2s 心跳。
+        long long anim_sig = anim_state_sig();
+        if (anim_sig != last_anim_sig || now_ms() - last_status >= 2000) {
+            last_anim_sig = anim_sig;
             last_status = now_ms();
             pid_t tpid = 0;
             pthread_mutex_lock(&g_lock);
@@ -1456,6 +1789,8 @@ int main(int argc, char **argv) {
     sigaddset(&sigs, SIGTERM);
     pthread_sigmask(SIG_BLOCK, &sigs, NULL);
     pthread_t tw;
+    pthread_t ta;
+    int have_anim = 0;
     int have_watcher = (pthread_create(&tw, NULL, watcher, NULL) == 0);
     if (!have_watcher) {
         fprintf(stderr, "[hook] watcher thread create failed, refusing to attach\n");
@@ -1463,6 +1798,14 @@ int main(int argc, char **argv) {
         if (g_fd >= 0) close(g_fd);
         if (g_lock_fd >= 0) close(g_lock_fd);
         return 4;
+    }
+    // 帧线程与 watcher 都在信号屏蔽区内创建（信号只由主线程处理）。
+    // 创建失败只降级动画功能，不影响执行器原有的 prefs/ptrace 主流程。
+    if (pthread_create(&ta, NULL, anim_thread, NULL) == 0) {
+        have_anim = 1;
+        g_anim_thread_ok = 1;
+    } else {
+        fprintf(stderr, "[anim] thread create failed; animation disabled\n");
     }
     pthread_sigmask(SIG_UNBLOCK, &sigs, NULL);
 
@@ -1606,7 +1949,9 @@ int main(int argc, char **argv) {
                         if (is_official_effect_cmd(cmd)) {
                             // 官方下发：只有“光环开着 + block 调试”才拦；
                             // 光环关闭（含 stage 关闭）一律放行，官方灯效必须可用。
-                            if (g_block_set && em != 11) {
+                            // 动画在播时也拦官方效果命令（不依赖 filter=block 文件），
+                            // 避免通知灯/侧边灯把动画顶掉；关灯（em==11）仍放行。
+                            if ((g_block_set || g_anim_playing) && em != 11) {
                                 hit = 1;
                             }
                         } else if ((cmd & 0xFFFFu) == 0x760Fu) {
@@ -1686,6 +2031,7 @@ int main(int argc, char **argv) {
 
     g_stop = 1;
     if (have_watcher) pthread_join(tw, NULL);
+    if (have_anim) pthread_join(ta, NULL);
     if (g_fd >= 0) close(g_fd);
     if (g_lock_fd >= 0) close(g_lock_fd);
     return 0;

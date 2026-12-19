@@ -1,6 +1,6 @@
 # 已知问题与未验证项
 
-当前版本 v22.9（versionCode 237）。标「待验证」的条目原因未确认，不构成修复承诺，也不排除其它可能。
+当前版本 v23.0（versionCode 238），执行器 23.0。标「待验证」的条目原因未确认，不构成修复承诺，也不排除其它可能。
 
 ## 1. iQOO 15（V2505A）未真机测试
 
@@ -21,16 +21,15 @@
 - v22.7 起执行器按 Android SDK 35 优先发 304；App 对 Android 15 放行。
 - 未验证：Android 15 真机完整交互。使用中遇到问题，按 [FAQ.md](FAQ.md) 提供版本、协议与体检包信息。
 
-## 3. Type 7–10 不可用
+## 3. Type 7–10 与官方 FLASH / LASER 不可用
 
 当前控制方式未接入 Type 7–10，界面置灰。
 
 - App 的 Type 为 `/dev/vlight` 直接接收的底层灯效类型，编号与官方 WorkMode 不同。Type 0–6 对应常亮、呼吸、呼吸循环、跑马、跑马循环、流光、流光循环。
-- 官方 WorkMode 的 FLASH、FLASH_CYCLE、LASER、LASER_CYCLE 未接入当前四灯路径；当前 312/304 处理只覆盖 Type 0–6；官方多灯自定义路径不对 FLASH / FLASH_CYCLE 做映射。
+- 本机 OOS7 的 HAL 与 `leds-aw22xxx.ko` 上没有可用的官方 FLASH / FLASH_CYCLE / LASER / LASER_CYCLE 路径：HAL 拒绝 WorkMode 0/3；WorkMode 9/10 被 HAL 映射成 312 字节包的底层 type 7/8，而驱动的 312 分发只处理 type 0–6，type 7/8 不产生灯效。官方 `startLightJson` 只表达 breathing / strobe / marquee（WorkMode 1/4/5/6/7/8），不能表达 0/3/9/10。
 - OriginOS 6 的 WorkMode 为 0–8，无激光模式；OriginOS 7 为 0–10，含 LASER / LASER_CYCLE；当前控制方式未接入 9/10。
 - 表现：选择列表置灰；旧版本保存的 Type 7–10 自定义模块不显示；旧分段中使用 7–10 的官方段在打开 App 时清理。Type 0–6 模块、分段与原有 8 个预设继续可用。
-- 激光等官方灯效当前使用系统自带灯光控制。
-- 该限制仅描述当前控制方式的接入范围，不代表硬件上一定不可用。
+- 激光等官方灯效当前使用系统自带灯光控制。以上结论只覆盖当前 OOS7 的 iQOO 13 HAL/驱动，其它固件或机型未验证。
 
 ## 4. App 预览不读取硬件状态
 
@@ -95,6 +94,15 @@
 - Android 15 / OOS5 只有全量包静态核对与本地构建验证，无真机实测。
 - App 启动固件矩阵本版不做：启动时不扫描、不提示固件版本；系统构建号按 [COMPATIBILITY.md](COMPATIBILITY.md) 核对。
 - 仓库不包含签名密钥；密钥、签名与用户日志不入库。
+
+## 9. v23.0 改动的验证范围
+
+验证方式：本地 C/Java 自动测试（681 项检查）、静态检查、签名 APK 构建。没有做手机安装与真机交互验证。
+
+- 新增实时动画（执行器 5 类图案、App 页面、控制文件与 `tools/haloctl`）；具体范围见 [CHANGELOG.md](../CHANGELOG.md) 的 v23.0 条目。
+- 逐帧传输原型在 `mode=11` 下测过 30fps、60fps 和不限速（约 71fps），每项 errors/dropped 均为 0。这是独立探针直接写 `/dev/vlight` 的结果，不是 App 页面与 23.0 执行器完整链路。
+- 未验证：执行器 23.0 在亮灯模式下的 30fps 播放、与 ptrace 并发、启动/停止/返回/Home/锁屏、旧执行器提示、主界面横幅与接管、预览帧率、外部存储 rename 行为。
+- 官方 FLASH / LASER 没有上线；原因见第 3 条。
 
 ## 反馈
 

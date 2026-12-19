@@ -1,5 +1,15 @@
 # 版本记录
 
+### v23.0（versionCode 238）- 2026-12-20
+
+- 版本 23.0 / versionCode 238，执行器 `halo_hook_pub` 23.0。
+- 新增实时动画：执行器内置 5 类图案（渐变流转、四灯追光、拖尾、逐格点亮、双色呼吸），以约 30fps 逐帧向 `/dev/vlight` 下发；App 主界面新增「实时动画」页，可调四灯颜色、速度和亮度。
+- App 写外部私有目录的 `halo_anim` 控制文件；`tools/haloctl` 可写同一文件。执行器读取 App 与 `/data/local/tmp/halo_anim` 两处，取修改时间较新的一个。
+- 动画优先级为 `mode=11` > 动画 > 多段/效果；停止或返回后恢复原来的灯效。主界面增加动画横幅，改灯效、试听、开启多段、添加段、停止执行器前会先关闭动画。
+- 状态 JSON 增加 `anim_ver`、`anim_req`、`anim_on`、`anim_pattern`、`anim_speed_ms`、`anim_bright`、`anim_fps`、`anim_rev`、`anim_err`；App 状态读取上限改为 4096 字节。
+- Java 测试增至 681 项，新增 HaloAnim 的格式、钳制、灯序与预览帧测试。
+- 未接入官方 FLASH / FLASH_CYCLE / LASER / LASER_CYCLE：OOS7 的 HAL 与 `leds-aw22xxx.ko` 上无可用路径，未添加对应界面。
+
 ### v22.9（versionCode 237）- 2026-12-19
 
 - 版本 22.9 / versionCode 237，执行器 `halo_hook_pub` 22.9。

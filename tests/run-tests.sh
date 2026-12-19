@@ -31,5 +31,6 @@ mkdir -p "$JAVA_OUT"
   "$ROOT/app/java/com/monsterhalo/StageCodec.java" \
   "$ROOT/app/java/com/monsterhalo/HaloStatus.java" \
   "$ROOT/app/java/com/monsterhalo/HealthReport.java" \
+  "$ROOT/app/java/com/monsterhalo/HaloAnim.java" \
   "$ROOT/tests/HaloLogicTest.java"
 timeout 15 "$JAVA" -cp "$JAVA_OUT" com.monsterhalo.HaloLogicTest

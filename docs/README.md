@@ -1,17 +1,17 @@
 # 文档索引
 
-当前版本 v22.9（versionCode 237），执行器 `halo_hook_pub` 22.9。
+当前版本 v23.0（versionCode 238），执行器 `halo_hook_pub` 23.0。
 
 ## 使用文档
 
 | 文档 | 内容 |
 |---|---|
-| [README](../README.md) | 项目简介、当前版本、支持情况、安装、说明、权限、文档链接 |
-| [USAGE.md](USAGE.md) | 安装、启动、模块与多段、状态、高级参数、filter、体检包、停止与卸载、访问范围 |
+| [README](../README.md) | 项目简介、当前版本、支持情况、安装、实时动画、说明、权限、文档链接 |
+| [USAGE.md](USAGE.md) | 安装、启动、模块与多段、状态、高级参数、filter、体检包、停止与卸载、访问范围、实时动画与脚本 |
 | [FAQ.md](FAQ.md) | 安装位置、升级与执行器重装、系统控制、灯效与预览、混色、体检包、权限、机型检查 |
 | [KNOWN-ISSUES.md](KNOWN-ISSUES.md) | 未验证项、已知限制、混色取证状态 |
 | [COMPATIBILITY.md](COMPATIBILITY.md) | 支持矩阵、验证环境、312/304 协议、服务线程要求、适用范围 |
-| [CHANGELOG.md](../CHANGELOG.md) | 版本记录，v22.9 至 v21.2 |
+| [CHANGELOG.md](../CHANGELOG.md) | 版本记录，v23.0 至 v21.2 |
 
 ## 开发与工程
 

@@ -111,6 +111,8 @@ public class MainActivity extends Activity {
     private HaloPreview preview;
     private ToggleView power;
     private TextView previewCap;
+    private LinearLayout animBanner;
+    private TextView animBannerText;
     private LinearLayout effRow;
     private LinearLayout lampRow;
     private LinearLayout stageRow;
@@ -158,6 +160,7 @@ public class MainActivity extends Activity {
         super.onResume();
         uiThread.removeCallbacks(statusTick);
         uiThread.postDelayed(statusTick, 200);
+        refreshAnimationBanner();
     }
 
     @Override
@@ -169,6 +172,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onStop() {
+        if (isFinishing()) HaloAnimFile.setOn(this, false);
         flushSave();
         super.onStop();
     }
@@ -333,6 +337,7 @@ public class MainActivity extends Activity {
 
     private void stopHook() {
         if (starting) return;
+        if (HaloAnimFile.isOn(this)) HaloAnimFile.setOn(this, false);
         starting = true;
         Toast.makeText(this, "正在停止执行器…", Toast.LENGTH_SHORT).show();
         final Context app = getApplicationContext();
@@ -398,7 +403,51 @@ public class MainActivity extends Activity {
         previewCap = ui.text("", 12f, Ui.SUB);
         previewCap.setGravity(Gravity.CENTER);
         root.addView(previewCap, ui.lp(-1, -2, 0, 12));
+
+        animBanner = new LinearLayout(this);
+        animBanner.setOrientation(LinearLayout.HORIZONTAL);
+        animBanner.setGravity(Gravity.CENTER_VERTICAL);
+        animBanner.setBackground(ui.round(0xFF1C1828, 18));
+        animBanner.setPadding(ui.dp(14), ui.dp(7), ui.dp(8), ui.dp(7));
+        animBanner.setVisibility(View.GONE);
+        animBanner.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, AnimationActivity.class));
+            }
+        });
+        animBannerText = ui.text("", 12.5f, Ui.TEXT);
+        animBanner.addView(animBannerText, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView animStop = ui.chip("停止", true);
+        animStop.setTextSize(12f);
+        animStop.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (HaloAnimFile.setOn(MainActivity.this, false)) {
+                    Toast.makeText(MainActivity.this, "已停止实时动画", Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(MainActivity.this, "无法写入停止请求，请重试", Toast.LENGTH_SHORT).show();
+                }
+                refreshAnimationBanner();
+            }
+        });
+        attachTap(animStop, Haptics.LIGHT);
+        LinearLayout.LayoutParams animStopLp = new LinearLayout.LayoutParams(-2, ui.dp(36));
+        animStopLp.leftMargin = ui.dp(8);
+        animBanner.addView(animStop, animStopLp);
+        root.addView(animBanner, ui.lp(-1, -2, 0, 10));
         root.addView(powerCard(), ui.lp(-1, -2, 0, 12));
+
+        TextView animBtn = ui.chip("实时动画  ›", true);
+        animBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, AnimationActivity.class));
+            }
+        });
+        attachTap(animBtn, Haptics.MEDIUM);
+        root.addView(animBtn, ui.lp(-1, ui.dp(50), 0, 12));
+
         root.addView(effectCard(), ui.lp(-1, -2, 0, 12));
         root.addView(stageCard(), ui.lp(-1, -2, 0, 12));
 
@@ -555,6 +604,7 @@ public class MainActivity extends Activity {
                         mode = target;
                     }
                 } else {
+                    stopAnimationForManual();
                     stopTour();
                     if (mode != 11) lastMode = mode;
                     mode = 11;
@@ -776,6 +826,7 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Type " + type + " 目前调不了", Toast.LENGTH_SHORT).show();
             return;
         }
+        stopAnimationForManual();
         stopTour();
         pauseStagesForManual();
         if (mode == 11) {
@@ -1042,6 +1093,7 @@ public class MainActivity extends Activity {
                     workModeOn = false;
                     Toast.makeText(MainActivity.this, "已退出官方类型覆盖", Toast.LENGTH_SHORT).show();
                 }
+                if (turningOn) stopAnimationForManual();
                 stagesOn = turningOn;
                 if (stagesOn) stopTour();
                 save();
@@ -1086,6 +1138,7 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 if (stages.size() >= 8) return;
+                stopAnimationForManual();
                 stopTour();
                 stages.add(newPresetStage(1, 2000));
                 stagesOn = true;
@@ -1632,6 +1685,7 @@ public class MainActivity extends Activity {
                         if (cellMode >= 100) {
                             applyWorkMode(cellMode - 100);
                         } else {
+                            stopAnimationForManual();
                             stopTour();
                             pauseStagesForManual();
                             workModeOn = false;
@@ -2123,6 +2177,7 @@ public class MainActivity extends Activity {
             stopTour();
             return;
         }
+        stopAnimationForManual();
         tourRunning = true;
         pauseStagesForManual();
         workModeOn = false;
@@ -2204,7 +2259,7 @@ public class MainActivity extends Activity {
 
     private String readStatusText(File f) {
         try (FileInputStream in = new FileInputStream(f)) {
-            byte[] b = new byte[2048];
+            byte[] b = new byte[4096];
             int total = 0;
             while (total < b.length) {
                 int n = in.read(b, total, b.length - total);
@@ -2244,6 +2299,30 @@ public class MainActivity extends Activity {
         if (connectRow != null) {
             connectRow.setVisibility(live ? View.GONE : View.VISIBLE);
         }
+        refreshAnimationBanner();
+    }
+
+    private void refreshAnimationBanner() {
+        if (animBanner == null || animBannerText == null) return;
+        HaloAnim a = HaloAnimFile.read(this);
+        if (a == null || !a.on) {
+            animBanner.setVisibility(View.GONE);
+            return;
+        }
+        String state = mode == 11 ? "光环关闭，点亮后续播" : HaloAnim.patternName(a.pattern);
+        animBannerText.setText("实时动画已启动 · " + state);
+        animBanner.setVisibility(View.VISIBLE);
+    }
+
+    /** 主界面手动改灯前调用：有动画请求则先写 on=0。 */
+    private boolean stopAnimationForManual() {
+        if (!HaloAnimFile.isOn(this)) return true;
+        boolean ok = HaloAnimFile.setOn(this, false);
+        if (ok) {
+            Toast.makeText(this, "已停止实时动画", Toast.LENGTH_SHORT).show();
+            refreshAnimationBanner();
+        }
+        return ok;
     }
 
     /**

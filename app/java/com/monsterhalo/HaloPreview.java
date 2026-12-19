@@ -54,6 +54,17 @@ public class HaloPreview extends View {
             new PorterDuffXfermode(PorterDuff.Mode.ADD);
     private final PorterDuffColorFilter[] filters = new PorterDuffColorFilter[4];
 
+    // ---- 实时动画预览（AnimationActivity 使用；旧 setState 路径不受影响） ----
+    private final Paint animPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final HaloAnim animSpec = new HaloAnim();
+    private final int[] animOut = new int[4];
+    private final int[] animFilterRgb = {0, 0, 0, 0};
+    private final PorterDuffColorFilter[] animFilters = new PorterDuffColorFilter[4];
+    private int animPattern = -1;      // -1 = 旧的 setState 路径
+    private boolean animRunning;
+    private boolean animPaused;
+    private long animT0;
+
     private Bitmap phone;
     private final Bitmap[] rings = new Bitmap[4];
 
@@ -69,6 +80,8 @@ public class HaloPreview extends View {
         setClickable(true);
         p.setFilterBitmap(true);
         p.setDither(true);
+        animPaint.setFilterBitmap(true);
+        animPaint.setDither(true);
         load(c);
     }
 
@@ -91,6 +104,10 @@ public class HaloPreview extends View {
     }
 
     public void setState(int[] colors, int[] bright, int newMode, int period) {
+        // 回到旧的静态/预设预览路径；MainActivity 的行为保持不变。
+        animPattern = -1;
+        animRunning = false;
+        animPaused = false;
         if (colors != null && colors.length >= 4) {
             for (int i = 0; i < 4; i++) {
                 if (cols[i] != colors[i]) {
@@ -105,13 +122,54 @@ public class HaloPreview extends View {
         mode = newMode;
         periodMs = period;
         if (modeChanged) t0 = System.nanoTime();
-        if (isDynamic()) startAnim();
-        else stopAnim();
+        syncAnimator();
         invalidate();
     }
 
+    /**
+     * 实时动画预览：colors 按数据通道 0..3（0=右上、1=左上、2=左下、3=右下），
+     * pattern 为 HaloAnim.PATTERN_*；running=false 时显示四色静态示意。
+     * 帧公式与执行器逐帧下发一致（RGB<=200、A=原A×bright×包络）；只是本地示意。
+     */
+    public void setAnimationState(int[] colors, int pattern, int speedMs, int bright, boolean running) {
+        boolean wasRunning = animRunning;
+        int oldPattern = animSpec.pattern;
+        int oldSpeed = animSpec.speedMs;
+        if (colors != null && colors.length >= 4) {
+            System.arraycopy(colors, 0, animSpec.colors, 0, 4);
+        }
+        int p = pattern;
+        if (p < 0 || p >= HaloAnim.PATTERN_COUNT) p = HaloAnim.PATTERN_GRADIENT;
+        animSpec.pattern = p;
+        animSpec.speedMs = Math.max(HaloAnim.SPEED_MIN, Math.min(HaloAnim.SPEED_MAX, speedMs));
+        animSpec.bright = Math.max(HaloAnim.BRIGHT_MIN, Math.min(HaloAnim.BRIGHT_MAX, bright));
+        animSpec.on = running;
+        animPattern = p;
+        animRunning = running;
+        // 图案/速度变化与执行器一样重置相位；颜色/亮度变化不重置，避免画面跳动。
+        if (running && (!wasRunning || oldPattern != p || oldSpeed != animSpec.speedMs)) {
+            animT0 = System.nanoTime();
+        }
+        if (!running) animT0 = 0L;
+        syncAnimator();
+        invalidate();
+    }
+
+    /** 页面不可见时由 Activity 调用，暂停本地预览动画；不改变 on/运行状态。 */
+    public void setAnimationPaused(boolean paused) {
+        if (animPaused == paused) return;
+        animPaused = paused;
+        syncAnimator();
+    }
+
     private boolean isDynamic() {
+        if (animPattern >= 0) return animRunning;
         return mode != 0 && mode != 11;
+    }
+
+    private void syncAnimator() {
+        if (isDynamic() && !animPaused) startAnim();
+        else stopAnim();
     }
 
     private void startAnim() {
@@ -135,6 +193,12 @@ public class HaloPreview extends View {
             anim.cancel();
             anim = null;
         }
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        syncAnimator();
     }
 
     @Override
@@ -231,6 +295,11 @@ public class HaloPreview extends View {
         }
         c.drawBitmap(phone, null, dst, p);
 
+        if (animPattern >= 0) {
+            drawAnimation(c);
+            return;
+        }
+
         float[] amp = amps();
         boolean any = false;
         for (int i = 0; i < 4; i++) {
@@ -257,6 +326,41 @@ public class HaloPreview extends View {
             p.setAlpha(255);
             c.restoreToCount(layer);
         }
+    }
+
+    /** 实时动画帧：直接复用 HaloAnim 的公式，画法与旧路径相同（独立 Paint，不改旧字段）。 */
+    private void drawAnimation(Canvas c) {
+        if (animRunning) {
+            long elapsed = (System.nanoTime() - animT0) / 1000000L;
+            if (elapsed < 0) elapsed = 0L;
+            HaloAnim.frame(animSpec, elapsed, animOut);
+        } else {
+            HaloAnim.staticFrame(animSpec.colors, animSpec.bright, animOut);
+        }
+        boolean any = false;
+        for (int i = 0; i < 4; i++) {
+            if (((animOut[i] >>> 24) & 0xFF) > 1 && rings[i] != null) any = true;
+        }
+        if (!any) return;
+        int layer = c.saveLayer(ringBox, null);
+        animPaint.setXfermode(addMode);
+        for (int i = 0; i < 4; i++) {
+            int argb = animOut[i];
+            int a = (argb >>> 24) & 0xFF;
+            if (a <= 1 || rings[i] == null) continue;
+            int rgb = argb & 0xFFFFFF;
+            if (animFilters[i] == null || animFilterRgb[i] != rgb) {
+                animFilters[i] = new PorterDuffColorFilter(0xFF000000 | rgb, PorterDuff.Mode.SRC_IN);
+                animFilterRgb[i] = rgb;
+            }
+            animPaint.setColorFilter(animFilters[i]);
+            animPaint.setAlpha(a);
+            c.drawBitmap(rings[i], null, dst, animPaint);
+        }
+        animPaint.setXfermode(null);
+        animPaint.setColorFilter(null);
+        animPaint.setAlpha(255);
+        c.restoreToCount(layer);
     }
 
     // ---------------- 交互 ----------------

@@ -1,6 +1,6 @@
 # 使用说明
 
-当前版本 v22.9（versionCode 237）。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，常见问题见 [FAQ.md](FAQ.md)。
+当前版本 v23.0（versionCode 238），执行器 23.0。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，常见问题见 [FAQ.md](FAQ.md)。
 
 iQOO 15（V2505A）未在任何真机测试；相关结论仅来自海外版 OOS6 全量包（`PD2505F_A_16.0.22.3.W20`）的静态反推。机型识别、312 字节命令、四灯映射、单线程服务、亮度处理与官方命令拦截均可能不同。iQOO 15 不在已验证支持范围内。
 
@@ -24,7 +24,7 @@ iQOO 15 海外 OOS6 的 `vlight-service` 同样在启动时调用 `ABinderProces
 
 ## 2. 安装
 
-- 仓库根目录提供 `HaloControlPub.apk`（v22.9，versionCode 237）。哈希见根目录 `SHA256SUMS`。
+- 仓库根目录提供 `HaloControlPub.apk`（v23.0，versionCode 238）。哈希见根目录 `SHA256SUMS`。
 - APK 先复制到 `/data/local/tmp` 再安装。从 `/sdcard` 直接 `pm install` 可能因 system_server 对 FUSE 无权限而失败：
 
   ```bash
@@ -93,7 +93,7 @@ App 的 Type 为 `/dev/vlight` 直接接收的底层灯效类型，编号与官�
 
 编号对应不同：官方 WorkMode 2 为常亮，在此为 Type 0；官方 WorkMode 5 为跑马，在此为 Type 3。界面按实际效果显示名称。
 
-官方 WorkMode 还有 FLASH、FLASH_CYCLE、LASER、LASER_CYCLE；当前底层控制方式未接入这四类灯效，Type 7–10 在界面置灰、不能选择。OriginOS 6 的 WorkMode 只有 0–8，无激光模式；OriginOS 7 为 0–10。旧 Type 7–10 自定义模块不再显示；旧分段中使用 7–10 的官方段在打开 App 时清理；Type 0–6 模块与分段继续可用。
+官方 WorkMode 还有 FLASH、FLASH_CYCLE、LASER、LASER_CYCLE；当前底层控制方式未接入这四类灯效，Type 7–10 在界面置灰、不能选择。本机 OOS7 的 HAL 拒绝 WorkMode 0/3；WorkMode 9/10 会变成 312 字节包的底层 type 7/8，而驱动只处理 type 0–6，不产生灯效；官方 `startLightJson` 也不能表达 0/3/9/10。详见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md) 第 3 条。OriginOS 6 的 WorkMode 只有 0–8，无激光模式；OriginOS 7 为 0–10。旧 Type 7–10 自定义模块不再显示；旧分段中使用 7–10 的官方段在打开 App 时清理；Type 0–6 模块与分段继续可用。
 
 ### 四颗灯的设置范围
 
@@ -128,7 +128,7 @@ App 的 Type 为 `/dev/vlight` 直接接收的底层灯效类型，编号与官�
 ## 7. 状态文件、日志与版本提示
 
 - 状态文件：`/storage/emulated/0/Android/data/com.monsterhalo.pub/files/halo_status.json`。
-- 字段：`scene`、`mode`、`type`、`stages`、`attached`、`intercept_ok`、`threads`、`apply_ok`、`errno`、`pid`、`fw`、`last_ok`、`ts`；v22.9 新增 `hook_version`（运行中执行器版本）与 `proto`（`312` / `304` / `unknown`）。
+- 字段：`scene`、`mode`、`type`、`stages`、`attached`、`intercept_ok`、`threads`、`apply_ok`、`errno`、`pid`、`fw`、`last_ok`、`ts`；v22.9 新增 `hook_version`（运行中执行器版本）与 `proto`（`312` / `304` / `unknown`）；v23.0 新增 `anim_ver`、`anim_req`、`anim_on`、`anim_pattern`、`anim_speed_ms`、`anim_bright`、`anim_fps`、`anim_rev`、`anim_err`。
 - 旧执行器缺少 `attached` 或 `intercept_ok` 时显示「旧执行器 · 未验证」；新状态包含 `intercept_ok` 与 `threads`。
 - 状态文案：
   - 状态文件不存在、过期，或 `attached=0`：「未连接」。
@@ -145,7 +145,7 @@ App 的 Type 为 `/dev/vlight` 直接接收的底层灯效类型，编号与官�
 
 「高级参数」为折叠面板，包含：
 
-- 版本与协议（v22.9，小字）：第一行显示 App 版本与内置执行器版本（如 `App 22.9（237） · 内置执行器 22.9`），第二行显示运行中执行器版本与协议（如 `运行执行器 22.9 · 协议 312B`）；运行版本与内置版本不一致时，运行版本后追加「（可更新）」；未连接时显示 `运行执行器 未连接 · 协议 —`。运行版本与协议来自执行器状态（`hook_version` / `proto`），内置版本来自 APK 内的 `assets/halo_hook_pub.version`。
+- 版本与协议（v22.9 起，小字）：第一行显示 App 版本与内置执行器版本（如 `App 23.0（238） · 内置执行器 23.0`），第二行显示运行中执行器版本与协议（如 `运行执行器 23.0 · 协议 312B`）；运行版本与内置版本不一致时，运行版本后追加「（可更新）」；未连接时显示 `运行执行器 未连接 · 协议 —`。运行版本与协议来自执行器状态（`hook_version` / `proto`），内置版本来自 APK 内的 `assets/halo_hook_pub.version`。
 - 体检包（v22.9）：「高级参数」底部按钮「生成本地体检包」。按钮下方两行提示：「仅本机生成，不上传；含设备/系统、状态 JSON、filter 与日志尾部。」「root 项会只读读取，取不到会注明。」点击后后台采集（su 只读 filter 与日志，可能等待 root 授权），弹出标题为「本地体检包」的预览对话框，文本可选中，按钮为「复制」「保存」「分享」和系统「关闭」。
   - 内容：设备与系统信息（厂商、型号、设备代号、主板、硬件、产品、Android 版本与 SDK、安全补丁、系统构建号、显示构建、构建指纹、内核等）、App 版本、内置与运行执行器版本、协议、版本检查、状态 JSON 原文、root 读取状态、filter、日志尾部；root 字段取不到时标注「未获取」或「取不到」及原因；状态 JSON、filter、日志尾部有长度上限。
   - 保存：优先写「下载/MonsterHalo/halo_report_<日期-时间-毫秒>.txt」（Android 10+ 使用 MediaStore，不需要存储权限）；失败时写 App 外部私有目录。
@@ -185,6 +185,7 @@ App 的 Type 为 `/dev/vlight` 直接接收的底层灯效类型，编号与官�
 - `vlight-service`：ptrace attach，匹配并修改需要拦截的 ioctl 参数。光环开启时修改 STOP；`filter=block` 且光环开启时也修改官方状态命令（SET/参数/预烘焙/常亮/亮度/拾音），查询周期放行；关闭光环后完全放行
 - `/sys/class/leds/aw22xxx_led/effect`：读取状态，值为 `0x00` 时写入 `1`
 - `/data/adb/monster_halo_pub/filter`：只读
+- `halo_anim` 控制文件：`/storage/emulated/0/Android/data/com.monsterhalo.pub/files/halo_anim`、`/data/local/tmp/halo_anim`（只读，取修改时间较新的一个）
 - 状态文件 `/storage/emulated/0/Android/data/com.monsterhalo.pub/files/halo_status.json`
 - 单实例锁 `/data/adb/monster_halo.lock`
 
@@ -199,7 +200,50 @@ App 的 Type 为 `/dev/vlight` 直接接收的底层灯效类型，编号与官�
 
 运行需要 root 权限。除上述路径外，执行器不联网、不读取账号或设备标识。
 
-## 11. 问题反馈
+## 11. 实时动画与脚本
+
+主界面「实时动画」入口。需要先「一键启动」且光环开启，执行器为 23.0 或以上。页面提供 5 种图案：
+
+- `gradient` 渐变流转：四种颜色沿灯环首尾相接循环流动。
+- `chase` 四灯追光：亮点沿左上→右上→右下→左下绕圈。
+- `trail` 拖尾：亮点后带三格渐暗尾迹。
+- `step` 逐格点亮：四灯依次点亮，全亮后从头开始。
+- `breathe2` 双色呼吸：用颜色 1、2 在双色间整体呼吸。
+
+页面可调四灯颜色、亮度和速度。速度滑块 300–10000ms，控制文件允许 100–30000ms；亮度 0–100。开始后执行器按约 30fps 逐帧发 type 0 常亮包。点「停止」或返回动画页写 `on=0`，执行器恢复原来的灯效；切到后台不主动写停止。熄屏持续没有真机验证。执行器 23.0 与 App 页面未做完整真机验收，见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)。
+
+控制文件位于 `/storage/emulated/0/Android/data/com.monsterhalo.pub/files/halo_anim`；也支持 `/data/local/tmp/halo_anim`，两处取修改时间较新的一个。执行器约 150ms 重读一次。格式：
+
+```
+HALOANIM 1
+rev=1
+on=1
+pattern=gradient
+speed_ms=1500
+bright=100
+c0=FFFF2979
+c1=FFFF0000
+c2=FFFFD400
+c3=FF9C27FF
+```
+
+- `pattern`：`gradient` / `chase` / `trail` / `step` / `breathe2`，或 `0`–`4`。
+- `speed_ms`：100–30000；`bright`：0–100；`c0`–`c3`：6 或 8 位十六进制 ARGB。
+- `on=0` 停止并恢复旧灯效；`rev` 变化后执行器确认新参数。
+- 控制文件缺失、非法或超大时，执行器保留上一份有效配置；`anim_err` 记录原因。
+- 脚本写入时先写临时文件再改名，避免执行器读到半个文件。
+
+仓库里的 `tools/haloctl` 可直接写控制文件：
+
+```bash
+tools/haloctl on --pattern chase --speed 1200 --bright 80 --colors FFFF2979,FFFF0000,FFD40000,FF9C27FF
+tools/haloctl off
+tools/haloctl show
+```
+
+`haloctl` 默认写 `/data/local/tmp/halo_anim`。若同时保留了 App 的 `halo_anim`，执行器取修改时间较新的一个；不用脚本时执行 `haloctl off`，避免旧脚本文件在下次启动时重新生效。写 `/data/local/tmp` 或 App 外部目录并运行执行器需要 root。
+
+## 12. 问题反馈
 
 - 先查 [FAQ.md](FAQ.md) 与 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)。
 - 反馈附：App 版本、执行器版本、协议、机型、系统构建号、内核版本，以及「高级参数」导出的体检包文本。分享前删除隐私内容；不要贴账号、序列号、IMEI 或密钥。

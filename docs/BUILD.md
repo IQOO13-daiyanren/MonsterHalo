@@ -1,6 +1,6 @@
 # 构建与测试
 
-当前版本 v22.9（versionCode 237）。
+当前版本 v23.0（versionCode 238），执行器 23.0。
 
 ## 1. 环境要求
 
@@ -38,7 +38,7 @@ export KEY_ALIAS=halo
 
 产物：`HaloControlPub.apk`。两个二进制的 SHA-256 见根目录 `SHA256SUMS`；执行器哈希见 `src/halo_hook_pub.sha256`；APK 内置执行器版本见 `app/assets/halo_hook_pub.version`（由 `build-hook.sh` 从 C 源码 `HALO_VERSION` 生成）。
 
-`build-pub.sh` 校验执行器架构/路径/哈希、证书指纹、v2/v3 签名、zipalign、包名版本与 APK 内执行器哈希，全部通过后才替换正式 APK。默认版本由脚本常量给出：v22.9 对应 `VERSION_CODE=237`、`VERSION_NAME=22.9`，可用环境变量覆盖。
+`build-pub.sh` 校验执行器架构/路径/哈希、证书指纹、v2/v3 签名、zipalign、包名版本与 APK 内执行器哈希，全部通过后才替换正式 APK。默认版本由脚本常量给出：v23.0 对应 `VERSION_CODE=238`、`VERSION_NAME=23.0`，可用环境变量覆盖。
 
 可选环境变量：`BT_DIR`、`ANDROID_JAR`、`D8_JAR`、`APKSIGNER_JAR`、`HOOK_HASH_FILE`、`KEY_PASS`、`VERSION_CODE`、`VERSION_NAME`、`SOURCE_DATE_EPOCH`。
 
@@ -86,10 +86,11 @@ C 测试覆盖：
 - 机型档位：V2505A 只走 312；V2408A 保持 SDK 35/36 优先 304；
 - 官方动作命令拦截名单：`0x7610` 查询必须放行；STOP 不误判。
 
-纯 Java 测试（v22.9 起，`tests/HaloLogicTest.java`，461 项检查）覆盖：
+纯 Java 测试（`tests/HaloLogicTest.java`，当前 681 项检查；v22.9 起加入）覆盖：
 
 - `Stage` / `StageCodec`：单灯与四灯时序解析、时序滑块映射、旧 `stages` 与新 `stages2` 解析、阶段字符串、坏数据回退；
 - `HaloStatus`：状态 JSON 宽松读取、状态文案、版本比较与「执行器可更新」判断、版本/协议显示文案；
+- `HaloAnim`：控制文件格式、范围钳制、灯序、5 类图案的预览帧公式；
 - `HealthReport`：体检包文本渲染，含完整与缺失字段边界。
 
 Java 部分需要 `javac` / `java`（JDK 17+；脚本优先使用 `JAVA_HOME`，否则用 PATH 中的 JDK），无第三方依赖。测试只依赖本机 C 编译器与 JDK，不需要 Android SDK、keystore 或真机。
@@ -99,7 +100,7 @@ Java 部分需要 `javac` / `java`（JDK 17+；脚本优先使用 `JAVA_HOME`，
 GitHub Actions 工作流（`.github/workflows/ci.yml`）在 push / pull_request 时运行：
 
 - 最小权限 `permissions: contents: read`；`ubuntu-latest`；安装 Java 17；
-- 运行 `./tests/run-tests.sh`（C 测试与纯 Java 解析测试，461 项检查）；
+- 运行 `./tests/run-tests.sh`（C 测试与纯 Java 解析测试，681 项检查）；
 - 校验 `src/halo_hook_pub.sha256` 与 `app/assets/halo_hook_pub` 一致；
 - 校验 `app/assets/halo_hook_pub.version` 与 `src/halo_hook_pub.c` 的 `HALO_VERSION` 一致；
 - 校验 `SHA256SUMS` 与 `app/assets/halo_hook_pub`、`HaloControlPub.apk` 一致；
@@ -113,10 +114,12 @@ GitHub Actions 工作流（`.github/workflows/ci.yml`）在 push / pull_request 
 | `app/assets/` | 后盖图、四角光环遮罩、预编译执行器、内置执行器版本文件 |
 | `src/halo_hook_pub.c` | 对外版执行器源码 |
 | `src/halo_hook17.c` | 自用版执行器源码 |
+| `src/halo_anim.h` | 两版执行器共用的实时动画引擎（图案、解析与状态机辅助） |
 | `src/halo_hook_pub.sha256` | 构建校验使用的执行器哈希清单 |
 | `build-pub.sh` | 构建 APK |
 | `build-hook.sh` | 构建执行器（需要 aarch64 工具链） |
-| `tests/` | prefs、机型协议、官方命令判断与解析逻辑回归测试 |
+| `tests/` | prefs、机型协议、官方命令判断、动画与解析逻辑回归测试 |
+| `tools/` | `haloctl` 脚本与 `halo_anim` 示例控制文件 |
 | `docs/` | 使用、构建、兼容、已知问题、FAQ 与技术文档 |
 | `HaloControlPub.apk` | 构建产物（随仓库提供；以 `SHA256SUMS` 为准） |
 | `SHA256SUMS` | 执行器与 APK 的 SHA-256 清单 |

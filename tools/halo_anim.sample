@@ -1,0 +1,10 @@
+HALOANIM 1
+rev=1
+on=1
+pattern=gradient
+speed_ms=1500
+bright=100
+c0=FFFF2979
+c1=FFFF0000
+c2=FFFFD400
+c3=FF9C27FF

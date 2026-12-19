@@ -1,4 +1,7 @@
 #define PREFS "/tmp/halo-prefs-test.xml"
+/* 测试时把动画控制文件候选路径重定向到 /tmp，避免碰真机的 App 外部目录。 */
+#define ANIM_PATH        "/tmp/halo-anim-test.ctrl"
+#define ANIM_SCRIPT_PATH "/tmp/halo-anim-test.script"
 #define main halo_executor_main
 #include "../src/halo_hook_pub.c"
 #undef main
@@ -33,6 +36,246 @@ static void put_doc(const char *stages, const char *stages2) {
             "</map>\n", stages, stages2);
     assert(n > 0 && n < (int)sizeof(xml));
     put_file(xml);
+}
+
+/* ---------- 实时动画（halo_anim.h）测试辅助 ---------- */
+static const char *ANIM_APP = "/tmp/halo-anim-test.ctrl";
+static const char *ANIM_SCRIPT = "/tmp/halo-anim-test.script";
+
+static void anim_put(const char *path, const char *text, time_t sec) {
+    char tmp[256];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    FILE *f = fopen(tmp, "wb");
+    assert(f != NULL);
+    assert(fputs(text, f) >= 0);
+    assert(fclose(f) == 0);
+    assert(rename(tmp, path) == 0);
+    struct timespec ts[2];
+    ts[0].tv_sec = sec; ts[0].tv_nsec = 0;
+    ts[1].tv_sec = sec; ts[1].tv_nsec = 0;
+    assert(utimensat(AT_FDCWD, path, ts, 0) == 0);
+}
+
+static void anim_reset(void) {
+    unlink(ANIM_APP);
+    unlink(ANIM_SCRIPT);
+    pthread_mutex_lock(&g_anim_lock);
+    memset(&g_anim, 0, sizeof(g_anim));
+    pthread_mutex_unlock(&g_anim_lock);
+    g_anim_playing = 0;
+    g_anim_thread_ok = 1;
+    pthread_mutex_lock(&g_lock);
+    g_eff_fp[0] = 0;
+    pthread_mutex_unlock(&g_lock);
+}
+
+static void anim_set_mode(int m) {
+    pthread_mutex_lock(&g_lock);
+    mode_code = m;
+    pthread_mutex_unlock(&g_lock);
+}
+
+typedef struct {
+    int req, on, pat, speed, bright, err, supp, playing;
+    long long rev;
+} anim_snap;
+
+static anim_snap anim_snap_get(void) {
+    anim_snap s;
+    memset(&s, 0, sizeof(s));
+    pthread_mutex_lock(&g_anim_lock);
+    s.req = g_anim.req;
+    s.on = g_anim.enable;
+    s.pat = g_anim.pattern;
+    s.speed = g_anim.speed_ms;
+    s.bright = g_anim.bright;
+    s.err = g_anim.file_err;
+    s.supp = g_anim.suppressed;
+    s.rev = g_anim.rev;
+    s.playing = g_anim_playing;
+    pthread_mutex_unlock(&g_anim_lock);
+    return s;
+}
+
+/* 纯逻辑：控制文件解析、5 类图案帧、读取层（不碰硬件）。 */
+static void test_anim_engine(void) {
+    halo_anim_cfg c;
+    uint32_t out[4];
+
+    assert(halo_anim_parse("HALOANIM 1\non=1\npattern=trail\nspeed_ms=1600\nbright=85\n"
+                           "c0=FF112233\nc1=445566\nc2=FF778899\nc3=FFAABBCC\nrev=42\n", &c) == 0);
+    assert(c.on == 1 && c.pattern == HA_PAT_TRAIL && c.speed_ms == 1600 && c.bright == 85);
+    assert(c.colors[0] == 0xFF112233u && c.colors[1] == 0xFF445566u && c.rev == 42);
+    assert(halo_anim_parse("HALOANIM 1\non=1\nspeed_ms=1\nbright=999\n", &c) == 0);
+    assert(c.speed_ms == 100 && c.bright == 100);
+    assert(halo_anim_parse("HALOANIM 1\non=0\npattern=2\nfuture_key=x\n", &c) == 0);
+    assert(c.pattern == HA_PAT_TRAIL && c.on == 0);
+    assert(halo_anim_parse("HALOANIM 2\non=1\n", &c) == -HA_ERR_VERSION);
+    assert(halo_anim_parse("HALOANIM 1\npattern=rainbow\n", &c) == -HA_ERR_PATTERN);
+    assert(halo_anim_parse("HALOANIM 1\nc0=zzzzzz\n", &c) == -HA_ERR_FORMAT);
+    assert(halo_anim_parse("HALOANIM 1\non=2\n", &c) == -HA_ERR_FORMAT);
+    assert(halo_anim_parse("HALOANIM 1\njust_a_line\n", &c) == -HA_ERR_FORMAT);
+    assert(halo_anim_parse("", &c) == -HA_ERR_FORMAT);
+    assert(strcmp(halo_anim_pattern_name(HA_PAT_BREATHE2), "breathe2") == 0);
+    assert(strcmp(halo_anim_pattern_name(99), "") == 0);
+    int pat = -1;
+    assert(halo_anim_pattern_from("chase", &pat) == 0 && pat == HA_PAT_CHASE);
+    assert(halo_anim_pattern_from("3", &pat) == 0 && pat == HA_PAT_STEP);
+    assert(halo_anim_pattern_from("nope", &pat) != 0);
+
+    assert(halo_anim_parse("HALOANIM 1\non=1\npattern=gradient\nspeed_ms=2000\nbright=100\n"
+                           "c0=FFFF2979\nc1=FFFF0000\nc2=FFFFD400\nc3=FF9C27FF\n", &c) == 0);
+    halo_anim_frame(&c, 0, out);
+    for (int i = 0; i < 4; i++) {
+        assert(out[i] == halo_anim_apply(c.colors[i], 100, 100));
+        assert(((out[i] >> 16) & 0xff) <= 200);
+        assert(((out[i] >> 8) & 0xff) <= 200);
+        assert((out[i] & 0xff) <= 200);
+    }
+    for (int pc = 0; pc < HA_PAT_COUNT; pc++) {
+        c.pattern = pc;
+        for (long long t = 0; t < 4000; t += 53) {
+            halo_anim_frame(&c, t, out);
+            for (int i = 0; i < 4; i++) {
+                assert(((out[i] >> 16) & 0xff) <= 200);
+                assert(((out[i] >> 8) & 0xff) <= 200);
+                assert((out[i] & 0xff) <= 200);
+                assert(((out[i] >> 24) & 0xff) <= 255);
+            }
+        }
+    }
+    c.pattern = HA_PAT_CHASE;
+    halo_anim_frame(&c, 0, out);
+    assert(((out[1] >> 24) & 0xff) == 255);   /* 环位 0 = 通道 1（左上） */
+    assert(((out[0] >> 24) & 0xff) == 0);
+    c.pattern = HA_PAT_BREATHE2;
+    halo_anim_frame(&c, 1000, out);
+    for (int i = 1; i < 4; i++) assert(out[i] == out[0]);
+    assert((out[0] & 0xFFFFFF) == 0xC80000);  /* c1 全亮：FF 压到 200 */
+    c.bright = 0;
+    halo_anim_frame(&c, 0, out);
+    for (int i = 0; i < 4; i++) assert(((out[i] >> 24) & 0xff) == 0);
+
+    const char *rp = "/tmp/halo-anim-read-test";
+    char buf[HALO_ANIM_MAX_BYTES + 1];
+    unlink(rp);
+    assert(halo_anim_read(rp, buf, sizeof(buf)) == -HA_ERR_MISSING);
+    FILE *f = fopen(rp, "wb");
+    assert(f != NULL);
+    assert(fputs("HALOANIM 1\non=1\n", f) >= 0);
+    assert(fclose(f) == 0);
+    assert(halo_anim_read(rp, buf, sizeof(buf)) == 0);
+    assert(halo_anim_parse(buf, &c) == 0 && c.on == 1 && c.pattern == HA_PAT_GRADIENT);
+    unlink(rp);
+    assert(mkfifo(rp, 0600) == 0);
+    assert(halo_anim_read(rp, buf, sizeof(buf)) == -HA_ERR_MISSING);
+    unlink(rp);
+    puts("animation engine tests: OK");
+}
+
+/* 状态机：on/off、mode=11 压制、坏文件保留、删除恢复、脚本候选路径。
+ * 只在 /dev/vlight 不可写时跑（CI/普通主机）；避免在真机 root 环境误改灯效。 */
+static void test_anim_state_machine(void) {
+    if (access("/dev/vlight", R_OK | W_OK) == 0) {
+        puts("animation state-machine tests skipped: /dev/vlight writable");
+        return;
+    }
+    anim_snap s;
+
+    /* 没有控制文件：不算错误、不启动 */
+    anim_reset();
+    unlink(ANIM_APP);
+    unlink(ANIM_SCRIPT);
+    anim_set_mode(5);
+    anim_watch();
+    s = anim_snap_get();
+    assert(s.req == 0 && s.on == 0 && s.err == 0 && s.supp == 0 && s.playing == 0);
+
+    /* on=1 且 mode=5：接管；ptrace 快照按开灯处理 */
+    anim_put(ANIM_APP, "HALOANIM 1\nrev=7\non=1\npattern=trail\nspeed_ms=1200\nbright=80\n", 100);
+    anim_watch();
+    s = anim_snap_get();
+    assert(s.req == 1 && s.on == 1 && s.pat == HA_PAT_TRAIL && s.speed == 1200 && s.bright == 80);
+    assert(s.err == 0 && s.supp == 0 && s.rev == 7 && s.playing == 1);
+    assert(effective_mode_snapshot() == 0);
+
+    /* mode=11 关灯最高优先：压制但不丢请求 */
+    anim_set_mode(11);
+    anim_watch();
+    s = anim_snap_get();
+    assert(s.req == 1 && s.on == 0 && s.supp == 1 && s.err == 0 && s.playing == 0);
+    assert(effective_mode_snapshot() == 11);
+
+    /* 重新开灯：动画自动恢复 */
+    anim_set_mode(5);
+    anim_watch();
+    s = anim_snap_get();
+    assert(s.req == 1 && s.on == 1 && s.supp == 0 && s.playing == 1);
+
+    /* on=0：停止并恢复旧灯效 */
+    anim_put(ANIM_APP, "HALOANIM 1\nrev=8\non=0\npattern=trail\nspeed_ms=1200\n", 200);
+    anim_watch();
+    s = anim_snap_get();
+    assert(s.req == 0 && s.on == 0 && s.err == 0 && s.rev == 8 && s.playing == 0);
+
+    /* 坏文件（图案未知）：保留上一份有效配置继续播，rev 不前进 */
+    anim_put(ANIM_APP, "HALOANIM 1\nrev=9\non=1\npattern=trail\nspeed_ms=1200\n", 300);
+    anim_watch();
+    anim_put(ANIM_APP, "HALOANIM 1\nrev=10\non=1\npattern=nope\n", 400);
+    anim_watch();
+    s = anim_snap_get();
+    assert(s.req == 1 && s.on == 1 && s.pat == HA_PAT_TRAIL && s.speed == 1200);
+    assert(s.err == HA_ERR_PATTERN && s.rev == 9 && s.playing == 1);
+
+    /* 修复：err 清零、rev 前进、切图案 */
+    anim_put(ANIM_APP, "HALOANIM 1\nrev=11\non=1\npattern=chase\nspeed_ms=900\n", 500);
+    anim_watch();
+    s = anim_snap_get();
+    assert(s.req == 1 && s.on == 1 && s.pat == HA_PAT_CHASE && s.speed == 900);
+    assert(s.err == 0 && s.rev == 11);
+
+    /* 曾加载过、文件被删：停播恢复旧灯效，err=1 */
+    unlink(ANIM_APP);
+    anim_watch();
+    s = anim_snap_get();
+    assert(s.req == 0 && s.on == 0 && s.err == HA_ERR_MISSING && s.rev == 11 && s.playing == 0);
+
+    /* 脚本路径 /data/local/tmp 候选：mtime 更新者生效 */
+    anim_reset();
+    anim_set_mode(5);
+    anim_put(ANIM_APP, "HALOANIM 1\nrev=1\non=1\npattern=gradient\n", 1000);
+    anim_put(ANIM_SCRIPT, "HALOANIM 1\nrev=2\non=1\npattern=step\n", 2000);
+    anim_watch();
+    s = anim_snap_get();
+    assert(s.req == 1 && s.on == 1 && s.pat == HA_PAT_STEP && s.rev == 2);
+
+    /* 帧线程不可用：不启动动画（状态层仍会报 err=5） */
+    anim_reset();
+    g_anim_thread_ok = 0;
+    anim_set_mode(5);
+    anim_put(ANIM_APP, "HALOANIM 1\nrev=1\non=1\npattern=gradient\n", 100);
+    anim_watch();
+    s = anim_snap_get();
+    assert(s.req == 1 && s.on == 0 && s.err == 0 && s.playing == 0);
+
+    /* 从未加载过：版本/格式错误各自上报、不播 */
+    anim_reset();
+    anim_set_mode(5);
+    anim_put(ANIM_APP, "HALOANIM 2\non=1\n", 100);
+    anim_watch();
+    s = anim_snap_get();
+    assert(s.req == 0 && s.on == 0 && s.err == HA_ERR_VERSION);
+    anim_put(ANIM_APP, "HALOANIM 1\non=1\nc0=zzzzzz\n", 200);
+    anim_watch();
+    s = anim_snap_get();
+    assert(s.req == 0 && s.on == 0 && s.err == HA_ERR_FORMAT);
+
+    unlink(ANIM_APP);
+    unlink(ANIM_SCRIPT);
+    unlink("/tmp/halo-anim-test.ctrl.tmp");
+    unlink("/tmp/halo-anim-test.script.tmp");
+    unlink("/tmp/halo-anim-read-test");
+    puts("animation state-machine tests: OK");
 }
 
 int main(void) {
@@ -120,6 +363,8 @@ int main(void) {
     assert(!is_official_effect_cmd(0x4020760Fu));
     assert(!is_official_effect_cmd(0x760Fu));
 
+    test_anim_engine();
+    test_anim_state_machine();
     puts("prefs + iQOO 15 interface tests: OK");
     return 0;
 }

@@ -37,6 +37,9 @@ public final class HaloLogicTest {
         testStatusJson();
         testStatusLabelsAndVersionHints();
         testVersionDisplay();
+        testHaloAnimPatternMeta();
+        testHaloAnimParseAndFormat();
+        testHaloAnimFrameVectors();
         testHealthReportFull();
         testHealthReportMissingAndEdgeCases();
         System.out.println("halo logic tests: OK (" + checks + " checks)");
@@ -474,6 +477,391 @@ public final class HaloLogicTest {
         in.logText = "line one\nline two";
         in.logLines = "80";
         return in;
+    }
+
+    // ---------------- 实时动画规格 / 预览公式 ----------------
+
+    private static void testHaloAnimPatternMeta() {
+        eq(HaloAnim.PATTERN_GRADIENT, 0, "gradient id");
+        eq(HaloAnim.PATTERN_CHASE, 1, "chase id");
+        eq(HaloAnim.PATTERN_TRAIL, 2, "trail id");
+        eq(HaloAnim.PATTERN_STEP, 3, "step id");
+        eq(HaloAnim.PATTERN_BREATHE2, 4, "breathe2 id");
+        eq(HaloAnim.PATTERN_KEYS.length, 5, "图案 key 数量");
+        eq(HaloAnim.PATTERN_NAMES.length, 5, "图案中文名数量");
+        eq(HaloAnim.PATTERN_KEYS[0], "gradient", "gradient key");
+        eq(HaloAnim.PATTERN_KEYS[4], "breathe2", "breathe2 key");
+        eq(HaloAnim.PATTERN_NAMES[0], "渐变流转", "gradient 中文名");
+        eq(HaloAnim.PATTERN_NAMES[4], "双色呼吸", "breathe2 中文名");
+        eq(HaloAnim.patternFrom("trail"), 2, "名字 → id");
+        eq(HaloAnim.patternFrom("3"), 3, "数字 → id");
+        eq(HaloAnim.patternFrom("5"), -1, "越界数字拒绝");
+        eq(HaloAnim.patternFrom("rainbow"), -1, "未知名字拒绝");
+        eq(HaloAnim.patternFrom(null), -1, "null 名字拒绝");
+        eq(HaloAnim.patternKey(2), "trail", "id → key");
+        eq(HaloAnim.patternKey(9), "", "越界 id → 空");
+        eq(HaloAnim.patternName(2), "拖尾", "id → 中文名");
+        eq(HaloAnim.patternName(-1), "实时动画", "越界 id 中文名");
+        eq(HaloAnim.patternNameOf("chase"), "四灯追光", "状态字符串 → 中文名");
+        eq(HaloAnim.patternNameOf(""), "实时动画", "空状态字符串");
+        eq(HaloAnim.patternNameOf(null), "实时动画", "null 状态字符串");
+
+        // 灯位映射与执行器/现有 App 一致：圆点从左到右 左上(1) 右上(0) 左下(2) 右下(3)；
+        // 物理顺时针 左上(1) → 右上(0) → 右下(3) → 左下(2)。
+        eq(HaloAnim.DISPLAY_ORDER.length, 4, "显示顺序长度");
+        eq(HaloAnim.DISPLAY_ORDER[0], 1, "显示 1=左上=data1");
+        eq(HaloAnim.DISPLAY_ORDER[1], 0, "显示 2=右上=data0");
+        eq(HaloAnim.DISPLAY_ORDER[2], 2, "显示 3=左下=data2");
+        eq(HaloAnim.DISPLAY_ORDER[3], 3, "显示 4=右下=data3");
+        eq(HaloAnim.RING_ORDER.length, 4, "环序长度");
+        eq(HaloAnim.RING_ORDER[0], 1, "环序 0=data1");
+        eq(HaloAnim.RING_ORDER[1], 0, "环序 1=data0");
+        eq(HaloAnim.RING_ORDER[2], 3, "环序 2=data3");
+        eq(HaloAnim.RING_ORDER[3], 2, "环序 3=data2");
+
+        check(HaloAnim.errText(HaloAnim.ERR_MISSING).length() > 0, "err 1 文案");
+        check(HaloAnim.errText(HaloAnim.ERR_FORMAT).length() > 0, "err 2 文案");
+        check(HaloAnim.errText(HaloAnim.ERR_PATTERN).length() > 0, "err 3 文案");
+        check(HaloAnim.errText(HaloAnim.ERR_VERSION).length() > 0, "err 4 文案");
+        check(HaloAnim.errText(HaloAnim.ERR_SEND).length() > 0, "err 5 文案");
+        check(HaloAnim.errText(HaloAnim.ERR_TOO_BIG).length() > 0, "err 6 文案");
+        check(HaloAnim.errText(HaloAnim.ERR_SUPPRESSED).length() > 0, "err 7 文案");
+        eq(HaloAnim.errText(HaloAnim.ERR_OK), "", "err 0 无文案");
+    }
+
+    private static void testHaloAnimParseAndFormat() {
+        HaloAnim d = HaloAnim.defaults();
+        check(!d.on, "默认不播");
+        eq(d.pattern, HaloAnim.PATTERN_GRADIENT, "默认图案");
+        eq(d.speedMs, 2000, "默认速度");
+        eq(d.bright, 100, "默认亮度");
+        eq(d.colors[0], 0xFFFF2979, "默认 c0");
+        eq(d.colors[3], 0xFF9C27FF, "默认 c3");
+        eq(d.rev, 0L, "默认 rev");
+
+        HaloAnim s = new HaloAnim();
+        s.on = true;
+        s.pattern = HaloAnim.PATTERN_TRAIL;
+        s.speedMs = 1600;
+        s.bright = 85;
+        s.colors = new int[]{0xFFFF2979, 0xFFFF0000, 0xFFFFD400, 0xFF9C27FF};
+        s.rev = 7;
+        String text = s.format();
+        String expected =
+                "HALOANIM 1\n"
+                        + "rev=7\n"
+                        + "on=1\n"
+                        + "pattern=trail\n"
+                        + "speed_ms=1600\n"
+                        + "bright=85\n"
+                        + "c0=FFFF2979\n"
+                        + "c1=FFFF0000\n"
+                        + "c2=FFFFD400\n"
+                        + "c3=FF9C27FF\n";
+        eq(text, expected, "HALOANIM 1 格式化");
+
+        HaloAnim back = HaloAnim.parse(text);
+        check(back != null, "格式化结果应可回读");
+        check(back.on, "回读 on");
+        eq(back.pattern, HaloAnim.PATTERN_TRAIL, "回读 pattern");
+        eq(back.speedMs, 1600, "回读 speed_ms");
+        eq(back.bright, 85, "回读 bright");
+        eq(back.rev, 7L, "回读 rev");
+        eq(back.colors[0], 0xFFFF2979, "回读 c0");
+        eq(back.colors[1], 0xFFFF0000, "回读 c1");
+        eq(back.colors[2], 0xFFFFD400, "回读 c2");
+        eq(back.colors[3], 0xFF9C27FF, "回读 c3");
+
+        // 只有头：用默认值（与执行器一致）。
+        HaloAnim empty = HaloAnim.parse("HALOANIM 1\n");
+        check(empty != null, "只有头应合法");
+        eq(empty.pattern, HaloAnim.PATTERN_GRADIENT, "只有头默认图案");
+        eq(empty.speedMs, 2000, "只有头默认速度");
+        eq(empty.rev, 0L, "只有头默认 rev");
+
+        // 注释/空行/CRLF/未知键忽略/重复键后者生效/6 位补 FF。
+        String messy =
+                "\r\n# comment\r\nHALOANIM 1\r\n"
+                        + "rev=42\r\non=1\npattern=2\nbright=0\non=0\n"
+                        + "c0=FF112233\nc1=445566\nc2=FF778899\nc3=FFAABBCC\n"
+                        + "future_key=whatever\n";
+        HaloAnim m = HaloAnim.parse(messy);
+        check(m != null, "带注释/未知键应可解析");
+        eq(m.rev, 42L, "rev=42");
+        check(!m.on, "on 后者覆盖");
+        eq(m.pattern, HaloAnim.PATTERN_TRAIL, "pattern 数字 id");
+        eq(m.bright, 0, "bright=0");
+        eq(m.colors[1], 0xFF445566, "6 位颜色补 FF");
+        eq(m.colors[0], 0xFF112233, "8 位颜色保留");
+
+        // 颜色 0x80000000 是合法 ARGB，不能被当成错误哨兵。
+        HaloAnim alpha = HaloAnim.parse("HALOANIM 1\nc0=80000000\n");
+        check(alpha != null, "c0=80000000 应合法");
+        eq(alpha.colors[0], 0x80000000, "c0 保留最高位 ARGB");
+
+        // 钳制与上限。
+        HaloAnim clamp = HaloAnim.parse(
+                "HALOANIM 1\nspeed_ms=1\nbright=999\nrev=2147483647\npattern=4\n");
+        check(clamp != null, "钳制用例应合法");
+        eq(clamp.speedMs, HaloAnim.SPEED_MIN, "speed 下界");
+        eq(clamp.bright, HaloAnim.BRIGHT_MAX, "bright 上界");
+        eq(clamp.rev, (long) HaloAnim.REV_MAX, "rev 上限");
+        eq(clamp.pattern, HaloAnim.PATTERN_BREATHE2, "pattern=4");
+        HaloAnim clamp2 = HaloAnim.parse("HALOANIM 1\nspeed_ms=99999\nbright=0\n");
+        check(clamp2 != null, "第二组钳制用例");
+        eq(clamp2.speedMs, HaloAnim.SPEED_MAX, "speed 上界");
+        eq(clamp2.bright, 0, "bright 下界 0");
+
+        // 错误用例：与执行器解析语义一致（整份拒绝；空/无头/版本/格式/图案/颜色/rev/过长）。
+        check(HaloAnim.parse(null) == null, "null 拒绝");
+        check(HaloAnim.parse("") == null, "空文本拒绝");
+        check(HaloAnim.parse("HELLO\n") == null, "无 HALOANIM 头拒绝");
+        check(HaloAnim.parse("HALOANIM\n") == null, "缺版本拒绝");
+        check(HaloAnim.parse("HALOANIM 2\n") == null, "版本 2 拒绝");
+        check(HaloAnim.parse("HALOANIM 0\n") == null, "版本 0 拒绝");
+        check(HaloAnim.parse("HALOANIM 1\npattern=rainbow\n") == null, "未知图案拒绝");
+        check(HaloAnim.parse("HALOANIM 1\npattern=5\n") == null, "图案 5 拒绝");
+        check(HaloAnim.parse("HALOANIM 1\non=2\n") == null, "on=2 拒绝");
+        check(HaloAnim.parse("HALOANIM 1\non=-1\n") == null, "on=-1 拒绝");
+        check(HaloAnim.parse("HALOANIM 1\nbright=abc\n") == null, "非数字 bright 拒绝");
+        check(HaloAnim.parse("HALOANIM 1\nrev=-1\n") == null, "负 rev 拒绝");
+        check(HaloAnim.parse("HALOANIM 1\nrev=2147483648\n") == null, "rev 超 int32 拒绝");
+        check(HaloAnim.parse("HALOANIM 1\nc0=GGGGGG\n") == null, "非法颜色拒绝");
+        check(HaloAnim.parse("HALOANIM 1\nc0=FFF\n") == null, "3 位颜色拒绝");
+        check(HaloAnim.parse("HALOANIM 1\nc0=0x112233\n") == null, "0x 前缀颜色拒绝");
+        check(HaloAnim.parse("HALOANIM 1\njust_a_line\n") == null, "无等号行拒绝");
+        check(HaloAnim.parse("HALOANIM 1\n=1\n") == null, "空 key 拒绝");
+
+        StringBuilder big = new StringBuilder("HALOANIM 1\non=1\n");
+        for (int i = 0; i < HaloAnim.MAX_BYTES + 10; i++) big.append('#');
+        check(HaloAnim.parse(big.toString()) == null, "超过 4096 字节拒绝");
+
+        // 归一化：非法数组/范围。
+        HaloAnim norm = new HaloAnim();
+        norm.colors = new int[]{1, 2};
+        norm.pattern = 99;
+        norm.speedMs = -1;
+        norm.bright = 200;
+        norm.rev = -5;
+        norm.normalize();
+        eq(norm.colors.length, 4, "颜色数组补齐到 4");
+        eq(norm.colors[0], 1, "补齐保留原值");
+        eq(norm.colors[2], HaloAnim.DEFAULT_COLORS[2], "缺位用默认色");
+        eq(norm.pattern, HaloAnim.PATTERN_GRADIENT, "非法图案归一");
+        eq(norm.speedMs, HaloAnim.SPEED_MIN, "非法速度归一");
+        eq(norm.bright, HaloAnim.BRIGHT_MAX, "非法亮度归一");
+        eq(norm.rev, 0L, "非法 rev 归一");
+
+        // copy 是独立副本。
+        HaloAnim src = HaloAnim.defaults();
+        src.on = true;
+        src.rev = 5;
+        src.colors[0] = 0xFF010203;
+        HaloAnim cp = src.copy();
+        cp.on = false;
+        cp.rev = 6;
+        cp.colors[0] = 0xFF040506;
+        check(src.on, "copy 不改源 on");
+        eq(src.rev, 5L, "copy 不改源 rev");
+        eq(src.colors[0], 0xFF010203, "copy 不改源 colors");
+    }
+
+    private static void testHaloAnimFrameVectors() {
+        int[] out = new int[4];
+        HaloAnim s = new HaloAnim();
+        s.pattern = HaloAnim.PATTERN_GRADIENT;
+        s.speedMs = 2000;
+        s.bright = 100;
+        s.colors = HaloAnim.DEFAULT_COLORS.clone();
+
+        // 向量来自 engine 原型 halo_anim_frame（C 侧同参数打印）；预览必须逐帧一致。
+        HaloAnim.frame(s, 0, out);
+        eq(out[0], 0xFFC82979, "gradient t=0 c0");
+        eq(out[1], 0xFFC80000, "gradient t=0 c1");
+        eq(out[2], 0xFFC8C800, "gradient t=0 c2");
+        eq(out[3], 0xFF9C27C8, "gradient t=0 c3");
+        HaloAnim.frame(s, 500, out);
+        eq(out[0], 0xFF9C27C8, "gradient t=500 c0");
+        eq(out[1], 0xFFC82979, "gradient t=500 c1");
+        eq(out[2], 0xFFC80000, "gradient t=500 c2");
+        eq(out[3], 0xFFC8C800, "gradient t=500 c3");
+        HaloAnim.frame(s, 1000, out);
+        eq(out[0], 0xFFC8C800, "gradient t=1000 c0");
+        eq(out[1], 0xFF9C27C8, "gradient t=1000 c1");
+        eq(out[2], 0xFFC82979, "gradient t=1000 c2");
+        eq(out[3], 0xFFC80000, "gradient t=1000 c3");
+        HaloAnim.frame(s, 1500, out);
+        eq(out[0], 0xFFC80000, "gradient t=1500 c0");
+        eq(out[1], 0xFFC8C800, "gradient t=1500 c1");
+        eq(out[2], 0xFF9C27C8, "gradient t=1500 c2");
+        eq(out[3], 0xFFC82979, "gradient t=1500 c3");
+        HaloAnim.frame(s, 1999, out);
+        eq(out[0], 0xFFC82979, "gradient t=1999 c0");
+        eq(out[1], 0xFFC80000, "gradient t=1999 c1");
+        eq(out[2], 0xFFC8C801, "gradient t=1999 c2");
+        eq(out[3], 0xFF9C27C8, "gradient t=1999 c3");
+        HaloAnim.frame(s, 2666, out);
+        eq(out[0], 0xFFBD60AA, "gradient t=2666 c0");
+        eq(out[1], 0xFFC828A5, "gradient t=2666 c1");
+        eq(out[2], 0xFFC80E28, "gradient t=2666 c2");
+        eq(out[3], 0xFFC88E00, "gradient t=2666 c3");
+
+        int[] alt = {0xFF112233, 0xFF445566, 0xFF778899, 0xFFAABBCC};
+
+        s.pattern = HaloAnim.PATTERN_TRAIL;
+        s.speedMs = 1600;
+        s.bright = 85;
+        s.colors = alt.clone();
+        HaloAnim.frame(s, 0, out);
+        eq(out[0], 0x00112233, "trail t=0 c0");
+        eq(out[1], 0xD8445566, "trail t=0 c1");
+        eq(out[2], 0x8F778899, "trail t=0 c2");
+        eq(out[3], 0x47AABBC8, "trail t=0 c3");
+        HaloAnim.frame(s, 400, out);
+        eq(out[0], 0xD8112233, "trail t=400 c0");
+        eq(out[1], 0x8F445566, "trail t=400 c1");
+        eq(out[2], 0x47778899, "trail t=400 c2");
+        eq(out[3], 0x00AABBC8, "trail t=400 c3");
+        HaloAnim.frame(s, 800, out);
+        eq(out[0], 0x8F112233, "trail t=800 c0");
+        eq(out[1], 0x47445566, "trail t=800 c1");
+        eq(out[2], 0x00778899, "trail t=800 c2");
+        eq(out[3], 0xD8AABBC8, "trail t=800 c3");
+        HaloAnim.frame(s, 1200, out);
+        eq(out[0], 0x47112233, "trail t=1200 c0");
+        eq(out[1], 0x00445566, "trail t=1200 c1");
+        eq(out[2], 0xD8778899, "trail t=1200 c2");
+        eq(out[3], 0x8FAABBC8, "trail t=1200 c3");
+        HaloAnim.frame(s, 1599, out);
+        eq(out[0], 0x00112233, "trail t=1599 c0");
+        eq(out[1], 0x00445566, "trail t=1599 c1");
+        eq(out[2], 0x8F778899, "trail t=1599 c2");
+        eq(out[3], 0x47AABBC8, "trail t=1599 c3");
+        HaloAnim.frame(s, 2133, out);
+        eq(out[0], 0xBE112233, "trail t=2133 c0");
+        eq(out[1], 0x77445566, "trail t=2133 c1");
+        eq(out[2], 0x2F778899, "trail t=2133 c2");
+        eq(out[3], 0x00AABBC8, "trail t=2133 c3");
+
+        s.pattern = HaloAnim.PATTERN_CHASE;
+        s.speedMs = 1000;
+        s.bright = 70;
+        s.colors = alt.clone();
+        HaloAnim.frame(s, 0, out);
+        eq(out[0], 0x00112233, "chase t=0 c0");
+        eq(out[1], 0xB2445566, "chase t=0 c1");
+        eq(out[2], 0x00778899, "chase t=0 c2");
+        eq(out[3], 0x00AABBC8, "chase t=0 c3");
+        HaloAnim.frame(s, 250, out);
+        eq(out[0], 0xB2112233, "chase t=250 c0");
+        eq(out[1], 0x00445566, "chase t=250 c1");
+        eq(out[2], 0x00778899, "chase t=250 c2");
+        eq(out[3], 0x00AABBC8, "chase t=250 c3");
+        HaloAnim.frame(s, 500, out);
+        eq(out[0], 0x00112233, "chase t=500 c0");
+        eq(out[1], 0x00445566, "chase t=500 c1");
+        eq(out[2], 0x00778899, "chase t=500 c2");
+        eq(out[3], 0xB2AABBC8, "chase t=500 c3");
+        HaloAnim.frame(s, 750, out);
+        eq(out[0], 0x00112233, "chase t=750 c0");
+        eq(out[1], 0x00445566, "chase t=750 c1");
+        eq(out[2], 0xB2778899, "chase t=750 c2");
+        eq(out[3], 0x00AABBC8, "chase t=750 c3");
+        HaloAnim.frame(s, 999, out);
+        eq(out[0], 0x00112233, "chase t=999 c0");
+        eq(out[1], 0xB0445566, "chase t=999 c1");
+        eq(out[2], 0x00778899, "chase t=999 c2");
+        eq(out[3], 0x00AABBC8, "chase t=999 c3");
+
+        s.pattern = HaloAnim.PATTERN_STEP;
+        s.bright = 50;
+        s.colors = alt.clone();
+        HaloAnim.frame(s, 0, out);
+        eq(out[0], 0x00112233, "step t=0 c0");
+        eq(out[1], 0x00445566, "step t=0 c1");
+        eq(out[2], 0x00778899, "step t=0 c2");
+        eq(out[3], 0x00AABBC8, "step t=0 c3");
+        HaloAnim.frame(s, 250, out);
+        eq(out[0], 0x19112233, "step t=250 c0");
+        eq(out[1], 0x7F445566, "step t=250 c1");
+        eq(out[2], 0x00778899, "step t=250 c2");
+        eq(out[3], 0x00AABBC8, "step t=250 c3");
+        HaloAnim.frame(s, 500, out);
+        eq(out[0], 0x7F112233, "step t=500 c0");
+        eq(out[1], 0x7F445566, "step t=500 c1");
+        eq(out[2], 0x00778899, "step t=500 c2");
+        eq(out[3], 0x34AABBC8, "step t=500 c3");
+        HaloAnim.frame(s, 750, out);
+        eq(out[0], 0x7F112233, "step t=750 c0");
+        eq(out[1], 0x7F445566, "step t=750 c1");
+        eq(out[2], 0x4F778899, "step t=750 c2");
+        eq(out[3], 0x7FAABBC8, "step t=750 c3");
+        HaloAnim.frame(s, 999, out);
+        eq(out[0], 0x7F112233, "step t=999 c0");
+        eq(out[1], 0x7F445566, "step t=999 c1");
+        eq(out[2], 0x7F778899, "step t=999 c2");
+        eq(out[3], 0x7FAABBC8, "step t=999 c3");
+
+        s.pattern = HaloAnim.PATTERN_BREATHE2;
+        s.speedMs = 1200;
+        s.bright = 60;
+        s.colors = alt.clone();
+        HaloAnim.frame(s, 0, out);
+        eq(out[0], 0x1E112233, "breathe2 t=0 c0");
+        eq(out[1], 0x1E112233, "breathe2 t=0 c1");
+        eq(out[2], 0x1E112233, "breathe2 t=0 c2");
+        eq(out[3], 0x1E112233, "breathe2 t=0 c3");
+        HaloAnim.frame(s, 300, out);
+        eq(out[0], 0x5B2B3C4D, "breathe2 t=300 c0");
+        eq(out[3], 0x5B2B3C4D, "breathe2 t=300 c3");
+        HaloAnim.frame(s, 600, out);
+        eq(out[0], 0x99445566, "breathe2 t=600 c0");
+        eq(out[1], 0x99445566, "breathe2 t=600 c1");
+        eq(out[2], 0x99445566, "breathe2 t=600 c2");
+        eq(out[3], 0x99445566, "breathe2 t=600 c3");
+        HaloAnim.frame(s, 1199, out);
+        eq(out[0], 0x1E112233, "breathe2 t=1199 c0");
+        HaloAnim.frame(s, 1600, out);
+        eq(out[0], 0x78374859, "breathe2 t=1600 c0");
+
+        // 静态帧：四色各按亮度缩放；RGB 强制 ≤200；亮度 0 全灭。
+        int[] sc = HaloAnim.DEFAULT_COLORS.clone();
+        HaloAnim.staticFrame(sc, 100, out);
+        eq(out[0], 0xFFC82979, "static 默认 c0");
+        eq(out[1], 0xFFC80000, "static 默认 c1");
+        eq(out[2], 0xFFC8C800, "static 默认 c2");
+        eq(out[3], 0xFF9C27C8, "static 默认 c3");
+        HaloAnim.staticFrame(sc, 0, out);
+        eq(out[0], 0x00C82979, "static bright=0 全灭 alpha");
+        HaloAnim.staticFrame(sc, 50, out);
+        eq(out[0], 0x7FC82979, "static bright=50 alpha（255*50*100/10000=127）");
+        eq(HaloAnim.applyColor(0xFFFFFFFF, 100, 100), 0xFFC8C8C8, "RGB 压到 200");
+        eq(HaloAnim.applyColor(0xFF102030, 50, 50), 0x3F102030, "A = a*bright*env/10000");
+
+        // 越界/负时间：与执行器 t<0 按 0 处理；数组不够时不越界。
+        s.pattern = HaloAnim.PATTERN_GRADIENT;
+        s.speedMs = 2000;
+        s.bright = 100;
+        s.colors = HaloAnim.DEFAULT_COLORS.clone();
+        HaloAnim.frame(s, -100, out);
+        eq(out[0], 0xFFC82979, "负时间按 0");
+        HaloAnim.frame(s, 0, new int[2]);
+        eq(out[0], 0xFFC82979, "out 过短不写入");
+        // 与 C 侧一致：图案非法走 default（breathe2）。
+        HaloAnim weird = HaloAnim.defaults();
+        weird.pattern = 99;
+        weird.colors = new int[]{0xFFFF0000, 0xFF0000FF, 0xFF00FF00, 0xFFFFFFFF};
+        weird.speedMs = 1000;
+        weird.bright = 100;
+        HaloAnim.frame(weird, 0, out);
+        int[] exp = new int[4];
+        HaloAnim bb = HaloAnim.defaults();
+        bb.pattern = HaloAnim.PATTERN_BREATHE2;
+        bb.colors = weird.colors;
+        bb.speedMs = 1000;
+        bb.bright = 100;
+        HaloAnim.frame(bb, 0, exp);
+        eq(out[0], exp[0], "非法图案按默认 breathe2");
     }
 
     private static void testHealthReportFull() {

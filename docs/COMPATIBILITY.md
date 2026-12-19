@@ -1,6 +1,6 @@
 # 兼容性
 
-当前版本 v22.9（versionCode 237）。真机验证仅在 iQOO 13（V2408A）上完成。iQOO 15（V2505A）为理论适配：未在任何 iQOO 15 真机测试，仅通过海外版 OOS6 全量包静态反推，不能视为已验证支持。
+当前版本 v23.0（versionCode 238），执行器 23.0。真机验证仅在 iQOO 13（V2408A）上完成。iQOO 15（V2505A）为理论适配：未在任何 iQOO 15 真机测试，仅通过海外版 OOS6 全量包静态反推，不能视为已验证支持。
 
 ## 支持矩阵
 
@@ -20,10 +20,10 @@
 - 另已验证：Android 16 / OriginOS 6（`PD2408D_A_16.1.15.3.W10`，抖音 @抉择）
 - root：KernelSU 临时内核 root
 - 内核版本：OriginOS 7 / Android 17 为 6.6.127；OriginOS 6 / Android 16 为 6.6.89；OriginOS 5 / Android 15 为 6.6.57
-- 执行器：`halo_hook_pub` 22.8（包名 `com.monsterhalo.pub`）。当前已完成的真机验证基于该版本
+- 执行器：`halo_hook_pub` 23.0（包名 `com.monsterhalo.pub`）。真机验证记录主要基于 22.8 / 22.9；23.0 的实时动画尚未做真机验收
 - iQOO 15（V2505A）：仅海外 OOS6 全量包静态反推，未在任何 iQOO 15 真机测试
 
-v22.9 的版本/协议显示、体检包、状态字段与解析测试以本地构建、静态检查和自动测试为主，无真机交互验证记录；见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)。
+v22.9 的版本/协议显示、体检包、状态字段与解析测试以本地构建、静态检查和自动测试为主，无真机交互验证记录。v23.0 的实时动画同样只有自动测试和传输层探针数据，没有页面与执行器的完整真机验收；见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)。
 
 ## 协议差异（312 / 304）
 
@@ -46,7 +46,7 @@ v22.9 的版本/协议显示、体检包、状态字段与解析测试以本地�
 
 ## WorkMode 集合差异
 
-App 的 Type 为 `/dev/vlight` 直接接收的底层灯效类型，编号与官方 WorkMode 不同。当前控制方式只使用 Type 0–6；官方 WorkMode 的 FLASH、FLASH_CYCLE、LASER、LASER_CYCLE 未接入，Type 7–10 在界面置灰。OriginOS 6 的 WorkMode 为 0–8，无激光模式；OriginOS 7 为 0–10。映射见 [USAGE.md](USAGE.md)。
+App 的 Type 为 `/dev/vlight` 直接接收的底层灯效类型，编号与官方 WorkMode 不同。当前控制方式只使用 Type 0–6；官方 WorkMode 的 FLASH、FLASH_CYCLE、LASER、LASER_CYCLE 没有可用路径：本机 OOS7 的 HAL 拒绝 0/3，9/10 被映射成驱动不处理的 312 type 7/8。OriginOS 6 的 WorkMode 为 0–8，无激光模式；OriginOS 7 为 0–10，但当前固件仍无法产生 9/10 的灯效。映射见 [USAGE.md](USAGE.md)，取证见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md) 第 3 条。
 
 ## 适用范围
 
@@ -59,7 +59,8 @@ v22.0 起对 OOS6 `16.1.19.14.W10` 与 OOS7 `17.2.13.3.W10` 的 vlight HAL / `le
 ## 已知限制
 
 - 未在任何 iQOO 15 真机测试；未在 Android 15 真机实测。
-- Type 7–10 当前不可用。
+- Type 7–10 当前不可用；官方 FLASH / LASER 在本机 OOS7 固件上也没有可用路径。
+- v23.0 的实时动画页面与新执行器未做完整体真机验收。
 - App 预览（`HaloPreview`）为界面示意，不读取硬件状态。
 - 升级 App 后执行器不自动替换，需在 App 中重装 / 重启执行器。
 - 相邻灯区存在视觉混色现象，原因未最终证明，状态为待验证（见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)）。
