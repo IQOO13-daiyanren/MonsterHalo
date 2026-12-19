@@ -4,7 +4,7 @@
 
 iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。App 写参数；root 执行器读 SharedPreferences，通过 `/dev/vlight` 控制四颗 RGB，并 ptrace `vlight-service` 拦截官方 STOP。
 
-当前版本：v23.0（versionCode 238），执行器 23.0。包名 `com.monsterhalo.pub`；v21.17 起更换包名和签名，旧版不能覆盖安装，旧配置也不会迁移。
+当前版本：v23.1（versionCode 239），执行器 23.1。包名 `com.monsterhalo.pub`；v21.17 起更换包名和签名，旧版不能覆盖安装，旧配置也不会迁移。
 
 ## 支持情况
 
@@ -39,12 +39,13 @@ iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。App 写参数；root
 主界面「实时动画」入口。先「一键启动」并点亮光环，再进入页面选择图案：渐变流转、四灯追光、拖尾、逐格点亮、双色呼吸。四灯颜色、速度和亮度可调。
 
 - 执行器以 30fps 左右逐帧下发。App 把参数写到外部私有目录的 `halo_anim`；开始写 `on=1`，停止或返回写 `on=0`，执行器随即恢复原来的灯效。切到后台不主动写停止，熄屏持续没有真机验证。
-- 需要执行器 23.0 或以上；旧执行器、未启动或光环关闭时，页面会给出提示。
+- 需要执行器 23.1；旧执行器、未启动或光环关闭时，页面会给出提示。
 - 脚本可以写同一个控制文件。仓库里的 `tools/haloctl` 和 `tools/halo_anim.sample` 可直接用，格式见 [docs/USAGE.md](docs/USAGE.md)。
 
 ## 说明
 
 - 需要 root。当前验证环境是 KernelSU 临时内核 root。
+- 执行器只保留一个版本。
 - Type 7–10 未接入。iQOO 13 的 OOS7 上，官方 HAL 和 `leds-aw22xxx.ko` 没有可用的 FLASH、FLASH_CYCLE、LASER、LASER_CYCLE 路径；没有添加对应入口。见 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)。
 - App 里的光环预览是示意，不读取硬件状态。
 - 四灯相邻区域存在视觉混色，原因未确认，见 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)。

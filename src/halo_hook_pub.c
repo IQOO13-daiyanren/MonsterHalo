@@ -16,7 +16,7 @@
  *   不会读取用户缓冲区，也不会发起 I2C 读写。详见
  *   docs/iQOO15-vlight-全量包取证与接口笔记.md 和 docs/OriginOS6-OOS7-vlight驱动逆向.md。
  */
-// halo_hook_pub / halo_hook17（同一份逻辑，路径不同）
+// 执行器：单一版本。
 // 轮询 prefs → V2505A 固定 312 / V2408A 按 SDK 的 312/304 ioctl；ptrace attach vlight-service，默认只拦 STOP
 // filter=block 只在“光环开启”时拦官方状态改变命令；关闭光环后官方状态命令和 STOP 一律放行
 // 多段：prefs.stages（字符串变化时复位计时）；stage_on 是总开关；mode=11 关灯优先
@@ -72,7 +72,7 @@ static void on_sig(int s) { (void)s; g_stop = 1; }
 #define CMD_SET_V6 0xc1307612UL   /* Android 15/16 / OriginOS 5/6：304 字节包 */
 #define CMD_STOP   0x0000760fUL
 #define SZ 312
-#define HALO_VERSION "23.0"
+#define HALO_VERSION "23.1"
 
 /* 协议选择：-1=未探测，0=312 字节(Android 17)，1=304 字节(Android 15/16)。
  * 反汇编确认这些驱动只认各自编译出的结构大小；首次下发先按机型和 SDK 的偏好试，
@@ -95,8 +95,7 @@ static int g_proto_strict_312 = 0;  // 1=V2505A：只接受 312，不回退 304
 #define ANIM_SCRIPT_PATH "/data/local/tmp/halo_anim"
 #endif
 #define ANIM_FPS 30
-/* 锁放在 root-only 的 /data/adb，避免 shell 预建文件或符号链接干扰启动。
- * 自用版也用同一路径，保证两版执行器不能同时 attach vlight-service。 */
+/* 锁放在 root-only 的 /data/adb，避免 shell 预建文件或符号链接干扰启动。 */
 #define LOCK_PATH "/data/adb/monster_halo.lock"
 #define PREFS_LOST_GRACE_MS 5000
 #define PREFS_MAX 65536
@@ -1726,7 +1725,7 @@ int main(int argc, char **argv) {
                 g_proto_strict_312 ? " (V2505A strict 312B, no 304 fallback)" : "");
     }
 
-    // 单实例锁：pub 与自用版共用同一个 lock，同一时间只能有一个执行器。
+    // 单实例锁：同一时间只能运行一个执行器。
     // 正常退出/被杀时内核会释放 flock；锁文件本身保留。
     g_lock_fd = open(LOCK_PATH, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
     if (g_lock_fd < 0) {

@@ -30,7 +30,7 @@ Issue 和 PR 里不要写：账号、用户名、手机号、邮箱、设备序�
 改动范围：
 
 - App：`app/java/`、`app/res/`。时序、状态解析等纯逻辑放到不依赖 Android 的类中。
-- 执行器：`src/halo_hook_pub.c`、`src/halo_hook17.c`。两份源码只应有三处路径常量不同，改动要同步。
+- 执行器：`src/halo_hook_pub.c`（只保留一个版本）。
 - 测试：`tests/`。C 测试和纯 Java 测试都要能通过 `./tests/run-tests.sh`；不引入第三方依赖，不依赖 Android SDK、keystore 或真机。保留脚本的可执行位。
 - 文档：`README.md`、`CHANGELOG.md`、`docs/`、`CONTRIBUTING.md`。
 - CI 和 Issue 模板：`.github/`。
@@ -41,7 +41,7 @@ Issue 和 PR 里不要写：账号、用户名、手机号、邮箱、设备序�
 CC=aarch64-linux-gnu-gcc ./build-hook.sh
 ```
 
-不要手改 `app/assets/halo_hook_pub`、`src/halo_hook_pub.sha256` 或 `app/assets/halo_hook_pub.version`。脚本会校验 AArch64 架构和对外版包名路径。没有交叉编译环境时，在 PR 里说明，由维护者合并前重建。
+不要手改 `app/assets/halo_hook_pub`、`src/halo_hook_pub.sha256` 或 `app/assets/halo_hook_pub.version`。脚本会校验 AArch64 架构和当前包名路径。没有交叉编译环境时，在 PR 里说明，由维护者合并前重建。
 
 改了 App 或版本号时，保持 README、CHANGELOG 和执行器 `HALO_VERSION` 一致。APK 版本由 `build-pub.sh` 的 `VERSION_CODE` / `VERSION_NAME` 或同名环境变量决定。发布用 APK 由维护者构建和签名；PR 不要提交、替换根目录的 `HaloControlPub.apk`，也不要提交自签名 APK。
 
@@ -79,6 +79,6 @@ sha256sum --strict -c SHA256SUMS
 - Android SDK：platform 37、build-tools 35（`aapt2`、`d8.jar`、`apksigner.jar`、`zipalign`）。默认从 `ANDROID_HOME` 查找，可用 `BT_DIR`、`ANDROID_JAR`、`D8_JAR`、`APKSIGNER_JAR` 覆盖。
 - 其他工具：`zip`、`unzip`、`readelf`、`sha256sum`。
 - 本地 keystore 用 `KS` 指定，默认 `keystore.jks`；生成命令见 docs/BUILD。密码用 `KS_PASS` / `KEY_PASS` 提供。keystore 和密码不要入库。
-- 执行器交叉编译需要 `aarch64-linux-gnu-gcc` 或 NDK clang。`build-hook.sh` 会拒绝非 AArch64 产物和带自用版包名的资产。
+- 执行器交叉编译需要 `aarch64-linux-gnu-gcc` 或 NDK clang。`build-hook.sh` 会拒绝非 AArch64 产物和带旧包名的资产。
 - 官方 APK 用维护者证书签名。自建 keystore 只用于本地实验，需要把 `EXPECTED_CERT_SHA256` 改成自己的证书指纹；不要分发带非官方签名的 APK。
 - CI 不构建 APK、不签名、不发布、不接触设备。

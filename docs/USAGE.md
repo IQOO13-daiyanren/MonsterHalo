@@ -1,6 +1,6 @@
 # 使用说明
 
-当前版本 v23.0（versionCode 238），执行器 23.0。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，常见问题见 [FAQ.md](FAQ.md)。
+当前版本 v23.1（versionCode 239），执行器 23.1。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，常见问题见 [FAQ.md](FAQ.md)。
 
 iQOO 15（V2505A）未在任何真机测试；相关结论仅来自海外版 OOS6 全量包（`PD2505F_A_16.0.22.3.W20`）的静态反推。机型识别、312 字节命令、四灯映射、单线程服务、亮度处理与官方命令拦截均可能不同。iQOO 15 不在已验证支持范围内。
 
@@ -24,7 +24,7 @@ iQOO 15 海外 OOS6 的 `vlight-service` 同样在启动时调用 `ABinderProces
 
 ## 2. 安装
 
-- 仓库根目录提供 `HaloControlPub.apk`（v23.0，versionCode 238）。哈希见根目录 `SHA256SUMS`。
+- 仓库根目录提供 `HaloControlPub.apk`（v23.1，versionCode 239）。哈希见根目录 `SHA256SUMS`。
 - APK 先复制到 `/data/local/tmp` 再安装。从 `/sdcard` 直接 `pm install` 可能因 system_server 对 FUSE 无权限而失败：
 
   ```bash
@@ -39,7 +39,7 @@ iQOO 15 海外 OOS6 的 `vlight-service` 同样在启动时调用 `ABinderProces
 ## 3. 首次启动
 
 1. 打开 App，点「一键启动」，在 root 管理器中授权。
-2. 一键启动部署执行器到 `/data/adb/monster_halo_pub/`，并在 `/data/adb/monster_halo.lock` 申请单实例锁。公私两版共用该锁；锁文件所在目录仅 root 可写。
+2. 一键启动部署执行器到 `/data/adb/monster_halo_pub/`，并在 `/data/adb/monster_halo.lock` 申请单实例锁。执行器使用该锁；锁文件所在目录仅 root 可写。
 3. 执行器启动前，App 将当前界面配置写入 `halo.xml`。首次使用未改设置也可启动。
 4. 一键启动不覆盖已有 `/data/adb/monster_halo_pub/filter`；文件不存在时写入 `pass-system`。
 5. 更换执行器版本或一键启动失败时，使用顶部「重装 / 重启执行器」。
@@ -145,7 +145,7 @@ App 的 Type 为 `/dev/vlight` 直接接收的底层灯效类型，编号与官�
 
 「高级参数」为折叠面板，包含：
 
-- 版本与协议（v22.9 起，小字）：第一行显示 App 版本与内置执行器版本（如 `App 23.0（238） · 内置执行器 23.0`），第二行显示运行中执行器版本与协议（如 `运行执行器 23.0 · 协议 312B`）；运行版本与内置版本不一致时，运行版本后追加「（可更新）」；未连接时显示 `运行执行器 未连接 · 协议 —`。运行版本与协议来自执行器状态（`hook_version` / `proto`），内置版本来自 APK 内的 `assets/halo_hook_pub.version`。
+- 版本与协议（v22.9 起，小字）：第一行显示 App 版本与内置执行器版本（如 `App 23.1（239） · 内置执行器 23.1`），第二行显示运行中执行器版本与协议（如 `运行执行器 23.1 · 协议 312B`）；运行版本与内置版本不一致时，运行版本后追加「（可更新）」；未连接时显示 `运行执行器 未连接 · 协议 —`。运行版本与协议来自执行器状态（`hook_version` / `proto`），内置版本来自 APK 内的 `assets/halo_hook_pub.version`。
 - 体检包（v22.9）：「高级参数」底部按钮「生成本地体检包」。按钮下方两行提示：「仅本机生成，不上传；含设备/系统、状态 JSON、filter 与日志尾部。」「root 项会只读读取，取不到会注明。」点击后后台采集（su 只读 filter 与日志，可能等待 root 授权），弹出标题为「本地体检包」的预览对话框，文本可选中，按钮为「复制」「保存」「分享」和系统「关闭」。
   - 内容：设备与系统信息（厂商、型号、设备代号、主板、硬件、产品、Android 版本与 SDK、安全补丁、系统构建号、显示构建、构建指纹、内核等）、App 版本、内置与运行执行器版本、协议、版本检查、状态 JSON 原文、root 读取状态、filter、日志尾部；root 字段取不到时标注「未获取」或「取不到」及原因；状态 JSON、filter、日志尾部有长度上限。
   - 保存：优先写「下载/MonsterHalo/halo_report_<日期-时间-毫秒>.txt」（Android 10+ 使用 MediaStore，不需要存储权限）；失败时写 App 外部私有目录。
@@ -163,7 +163,7 @@ App 的 Type 为 `/dev/vlight` 直接接收的底层灯效类型，编号与官�
 - 在 App「高级参数」点「停止执行器（归还系统控制）」，或在顶部关闭光环（`mode=11`，含多段的关闭阶段）。
   - 停止前先关闭光环；停止后系统灯光服务接管，灯可能停在当前状态。
   - 仅关闭光环时，官方状态命令与 STOP 全部放行，官方氛围灯可正常关闭；执行器进程仍在运行。
-- `halo_hook17` 与 `halo_hook_pub` 不能同时运行。对外版一键启动前检查 `halo_hook17`；停止时若 `halo_hook17` 仍在运行，App 报告系统控制未完全归还。
+- 执行器只维护一个版本。
 - 执行器是 `/data/adb/monster_halo_pub` 下的独立 root 进程。卸载 App 不停止、不删除执行器。卸载前在「高级参数」停止执行器，或关闭光环。
 - 清理部署文件（root shell）：
 
@@ -202,7 +202,7 @@ App 的 Type 为 `/dev/vlight` 直接接收的底层灯效类型，编号与官�
 
 ## 11. 实时动画与脚本
 
-主界面「实时动画」入口。需要先「一键启动」且光环开启，执行器为 23.0 或以上。页面提供 5 种图案：
+主界面「实时动画」入口。需要先「一键启动」且光环开启，执行器为 23.1。页面提供 5 种图案：
 
 - `gradient` 渐变流转：四种颜色沿灯环首尾相接循环流动。
 - `chase` 四灯追光：亮点沿左上→右上→右下→左下绕圈。
@@ -210,7 +210,7 @@ App 的 Type 为 `/dev/vlight` 直接接收的底层灯效类型，编号与官�
 - `step` 逐格点亮：四灯依次点亮，全亮后从头开始。
 - `breathe2` 双色呼吸：用颜色 1、2 在双色间整体呼吸。
 
-页面可调四灯颜色、亮度和速度。速度滑块 300–10000ms，控制文件允许 100–30000ms；亮度 0–100。开始后执行器按约 30fps 逐帧发 type 0 常亮包。点「停止」或返回动画页写 `on=0`，执行器恢复原来的灯效；切到后台不主动写停止。熄屏持续没有真机验证。执行器 23.0 与 App 页面未做完整真机验收，见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)。
+页面可调四灯颜色、亮度和速度。速度滑块 300–10000ms，控制文件允许 100–30000ms；亮度 0–100。开始后执行器按约 30fps 逐帧发 type 0 常亮包。点「停止」或返回动画页写 `on=0`，执行器恢复原来的灯效；切到后台不主动写停止。熄屏持续没有真机验证。执行器 23.1 与 App 页面未做完整真机验收，见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)。
 
 控制文件位于 `/storage/emulated/0/Android/data/com.monsterhalo.pub/files/halo_anim`；也支持 `/data/local/tmp/halo_anim`，两处取修改时间较新的一个。执行器约 150ms 重读一次。格式：
 

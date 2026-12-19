@@ -1,6 +1,6 @@
 # Monster Halo（com.monsterhalo.pub）APK 技术原理解析
 
-> 路径均相对仓库根目录（如 `app/`、`src/`、`docs/`）。示例使用对外版（包名 `com.monsterhalo.pub`、执行器 `halo_hook_pub`）。
+> 路径均相对仓库根目录（如 `app/`、`src/`、`docs/`）。示例使用当前版本（包名 `com.monsterhalo.pub`、执行器 `halo_hook_pub`）。
 
 > 更新于 2026-12-19 · 对应 versionName 22.7 / versionCode 232
 > 配套执行器：halo_hook_pub（v22.5，312/304 字节双协议）
@@ -311,11 +311,11 @@ setsid ./halo_hook_pub >halo_hook_pub.log 2>&1 </dev/null &
 
 静态编译，无依赖。root 来自临时内核 root（KernelSU），**重启即丢**；每次重启后要重新授权，再点一次「一键启动」。
 
-启动时会申请 `/data/adb/monster_halo.lock` 单实例锁；已有执行器时新进程会退出。公私两版共用这个 root-only 锁文件，正常退出由内核释放，锁文件本身会保留。旧版本留在 `/data/local/tmp/monster_halo.lock` 的文件不再使用。
+启动时会申请 `/data/adb/monster_halo.lock` 单实例锁；已有执行器时新进程会退出。执行器使用这个 root-only 锁文件，正常退出由内核释放，锁文件本身会保留。旧版本留在 `/data/local/tmp/monster_halo.lock` 的文件不再使用。
 
 启动时如果读不到 `halo.xml`，执行器保持关闭、不用默认颜色点灯；运行中连续 5 秒读不到 `halo.xml`，会灭灯并放行官方 STOP，等文件出现后重新读取。文件存在但类型、大小、XML 结构或 `mode` 非法时，立即关闭并放行，配置恢复合法后再继续；这样 App 被卸载、数据被清或 prefs 损坏后，不会留下继续拦截官方控制的残留执行器。
 
-`halo_hook_pub` 由 App 的「一键启动」自动部署到 `/data/adb/monster_halo_pub/` 并拉起（见 `RootHook.java`），不依赖自启模块。部署先写临时文件并用 `cmp` 校验字节一致，再停旧进程、原子 rename；失败时保留旧执行器。一键启动前会检查 `halo_hook17`；自用版执行器在运行时，对外版会拒绝启动，避免两个拦截器同时存在。停止按钮也会检查 `halo_hook17`，若它仍在运行会在状态中报告系统控制未完全归还。
+`halo_hook_pub` 由 App 的「一键启动」自动部署到 `/data/adb/monster_halo_pub/` 并拉起（见 `RootHook.java`），不依赖自启模块。部署先写临时文件并用 `cmp` 校验字节一致，再停旧进程、原子 rename；失败时保留旧执行器。执行器只保留一个版本。
 
 ### 5.2 轮询
 

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Monster Halo 对外版构建脚本
+# Monster Halo 构建脚本
 # 需要：JDK（javac/java）、Android SDK（platform 37 + build-tools 35）、zip
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP="$ROOT/app"
 OUT="$ROOT/out-pub"
-VERSION_CODE="${VERSION_CODE:-238}"
-VERSION_NAME="${VERSION_NAME:-23.0}"
+VERSION_CODE="${VERSION_CODE:-239}"
+VERSION_NAME="${VERSION_NAME:-23.1}"
 EXPECTED_CERT="${EXPECTED_CERT_SHA256:-DE:B3:09:4B:79:77:8A:51:24:31:89:C7:9C:D2:13:18:7B:9E:3E:7E:AE:15:74:11:46:87:78:02:03:3E:B0:5F}"
 HOOK_HASH_FILE="${HOOK_HASH_FILE:-$ROOT/src/halo_hook_pub.sha256}"
 HOOK_VERSION_FILE="$APP/assets/halo_hook_pub.version"
@@ -86,10 +86,10 @@ if ! readelf -h "$APP/assets/halo_hook_pub" | grep -q 'Machine:.*AArch64'; then
   echo "错误：app/assets/halo_hook_pub 不是 AArch64，不能打进 APK"; exit 1
 fi
 if ! grep -aq '/data/user/0/com.monsterhalo.pub/shared_prefs/halo.xml' "$APP/assets/halo_hook_pub"; then
-  echo "错误：执行器缺少对外版包名路径，资产可能混版"; exit 1
+  echo "错误：执行器缺少当前包名路径，资产可能混版"; exit 1
 fi
 if grep -aq '/data/user/0/com.monsterhalo/shared_prefs/halo.xml' "$APP/assets/halo_hook_pub"; then
-  echo "错误：执行器包含自用版包名路径，拒绝打包"; exit 1
+  echo "错误：执行器包含旧包名路径，拒绝打包"; exit 1
 fi
 if [ ! -s "$HOOK_HASH_FILE" ]; then
   echo "错误：缺少执行器哈希清单 $HOOK_HASH_FILE；先运行 ./build-hook.sh"; exit 1

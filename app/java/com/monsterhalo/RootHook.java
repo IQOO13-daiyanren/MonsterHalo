@@ -10,8 +10,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 对外版的一键部署：把 APK 内置的 halo_hook_pub 落到 /data/adb/monster_halo_pub
- * 并用 root 启动。和自用版（halo_hook17 / monster_halo）完全分开，互不干扰。
+ * 一键部署：把 APK 内置的 halo_hook_pub 落到 /data/adb/monster_halo_pub
+ * 并用 root 启动。只保留一个执行器版本。
  *
  * 部署采用“复制到临时文件 -> 校验字节一致 -> 停旧进程 -> 原子 rename”的顺序；
  * 失败时不会覆盖旧执行器。su 是 root 身份，因此始终只传固定参数和已转义的文件路径。
@@ -144,7 +144,6 @@ public final class RootHook {
             File bin = extract(c);
             String src = sq(bin.getAbsolutePath());
             StringBuilder sb = new StringBuilder();
-            sb.append("if pidof halo_hook17 >/dev/null 2>&1; then echo OTHER_HOOK; exit 0; fi; ");
             sb.append("mkdir -p /data/adb/monster_halo_pub || { echo DEPLOY_FAIL; exit 0; }; ");
             sb.append("chmod 700 /data/adb/monster_halo_pub || { echo DEPLOY_FAIL; exit 0; }; ");
             sb.append("chown 0:0 /data/adb/monster_halo_pub 2>/dev/null; ");
@@ -174,10 +173,9 @@ public final class RootHook {
             Result r = runSu(c, su, sb.toString(), 60);
             String text = r.output.trim();
             if (r.timeout) return "启动超时：可能还在等 root 授权，或部署卡住";
-            if (text.contains("OTHER_HOOK")) return "另一个执行器（halo_hook17）正在运行，请先停止它";
             if (text.contains("DEPLOY_OK")) return "已启动执行器并确认接管灯光服务";
             if (text.contains("DEPLOY_BUSY")) return "旧执行器 5 秒内没有退出，未替换；请先停止它再试";
-            if (text.contains("DEPLOY_WARN")) return "执行器已启动，但还没确认接管灯光服务（可能未就绪或被另一版本占着）";
+            if (text.contains("DEPLOY_WARN")) return "执行器已启动，但还没确认接管灯光服务（可能未就绪）";
             if (r.exit != 0 && text.length() == 0) return "启动失败：su 退出码 " + r.exit;
             return "启动失败：" + (text.length() == 0 ? "无输出（可能未授权）" : text);
         } catch (Throwable t) {
@@ -267,7 +265,7 @@ public final class RootHook {
         return out.substring(i, j).trim();
     }
 
-    /** 停止本包执行器；发现自用版仍在运行时如实报告，不报告“系统控制已归还”。 */
+    /** 停止本包执行器。 */
     public static String stop(Context c) {
         String su = findSu();
         if (su == null) {
@@ -278,13 +276,10 @@ public final class RootHook {
                     + "if [ -n \"$P\" ]; then for p in $P; do kill $p 2>/dev/null; done; fi; "
                     + "i=0; while [ $i -lt 5 ] && pidof halo_hook_pub >/dev/null 2>&1; do sleep 1; i=$((i+1)); done; "
                     + "if pidof halo_hook_pub >/dev/null 2>&1; then echo STOP_TIMEOUT; exit 0; fi; "
-                    + "if pidof halo_hook17 >/dev/null 2>&1; then echo OTHER_HOOK_RUNNING; exit 0; fi; "
                     + "echo STOP_OK";
             Result r = runSu(c, su, cmd, 20);
             String text = r.output.trim();
             if (r.timeout) return "停止超时：可能还在等 root 授权";
-            if (text.contains("OTHER_HOOK_RUNNING"))
-                return "已停止公版执行器，但自用版 halo_hook17 仍在运行；系统控制尚未完全归还";
             if (text.contains("STOP_TIMEOUT")) return "停止超时：执行器还在运行，请再试一次";
             if (text.contains("STOP_OK")) return "已停止执行器，系统控制已归还";
             if (r.exit != 0 && text.length() == 0) return "停止失败：su 退出码 " + r.exit;

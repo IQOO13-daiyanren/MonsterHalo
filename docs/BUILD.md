@@ -1,6 +1,6 @@
 # 构建与测试
 
-当前版本 v23.0（versionCode 238），执行器 23.0。
+当前版本 v23.1（versionCode 239），执行器 23.1。
 
 ## 1. 环境要求
 
@@ -38,7 +38,7 @@ export KEY_ALIAS=halo
 
 产物：`HaloControlPub.apk`。两个二进制的 SHA-256 见根目录 `SHA256SUMS`；执行器哈希见 `src/halo_hook_pub.sha256`；APK 内置执行器版本见 `app/assets/halo_hook_pub.version`（由 `build-hook.sh` 从 C 源码 `HALO_VERSION` 生成）。
 
-`build-pub.sh` 校验执行器架构/路径/哈希、证书指纹、v2/v3 签名、zipalign、包名版本与 APK 内执行器哈希，全部通过后才替换正式 APK。默认版本由脚本常量给出：v23.0 对应 `VERSION_CODE=238`、`VERSION_NAME=23.0`，可用环境变量覆盖。
+`build-pub.sh` 校验执行器架构/路径/哈希、证书指纹、v2/v3 签名、zipalign、包名版本与 APK 内执行器哈希，全部通过后才替换正式 APK。默认版本由脚本常量给出：v23.1 对应 `VERSION_CODE=239`、`VERSION_NAME=23.1`，可用环境变量覆盖。
 
 可选环境变量：`BT_DIR`、`ANDROID_JAR`、`D8_JAR`、`APKSIGNER_JAR`、`HOOK_HASH_FILE`、`KEY_PASS`、`VERSION_CODE`、`VERSION_NAME`、`SOURCE_DATE_EPOCH`。
 
@@ -66,11 +66,11 @@ keystore alias 为 `halo`。`build-pub.sh` 默认固定校验该指纹，不匹�
 `build-hook.sh`：
 
 - 使用 `-static-pie`、stack protector、FORTIFY_SOURCE、RELRO/NOW 与 strip，以 `-Wall -Wextra` 编译；
-- 从 `src/halo_hook_pub.c` 与 `src/halo_hook17.c` 读取 `HALO_VERSION`，要求格式合法且两份一致，生成 `app/assets/halo_hook_pub.version`；
-- 编译后用 `readelf` 校验 AArch64，并检查二进制内只有对外版包名路径；结果不符时不替换现有资产；
+- 从 `src/halo_hook_pub.c` 读取 `HALO_VERSION`，要求格式合法，生成 `app/assets/halo_hook_pub.version`；
+- 编译后用 `readelf` 校验 AArch64，并检查二进制内只有当前包名路径；结果不符时不替换现有资产；
 - 成功后更新 `app/assets/halo_hook_pub`、`app/assets/halo_hook_pub.version` 与 `src/halo_hook_pub.sha256`。
 
-`src/halo_hook17.c` 与 `src/halo_hook_pub.c` 有三处路径常量不同，使用相同编译参数。
+执行器只保留 `src/halo_hook_pub.c` 一个版本。
 
 ## 5. 回归测试
 
@@ -110,11 +110,10 @@ GitHub Actions 工作流（`.github/workflows/ci.yml`）在 push / pull_request 
 
 | 路径 | 说明 |
 |---|---|
-| `app/` | 对外版 Android 源码（包名 `com.monsterhalo.pub`，minSdk 26，targetSdk 37） |
+| `app/` | Android 源码（包名 `com.monsterhalo.pub`，minSdk 26，targetSdk 37） |
 | `app/assets/` | 后盖图、四角光环遮罩、预编译执行器、内置执行器版本文件 |
-| `src/halo_hook_pub.c` | 对外版执行器源码 |
-| `src/halo_hook17.c` | 自用版执行器源码 |
-| `src/halo_anim.h` | 两版执行器共用的实时动画引擎（图案、解析与状态机辅助） |
+| `src/halo_hook_pub.c` | 执行器源码（单版本） |
+| `src/halo_anim.h` | 实时动画引擎（图案、解析与状态机辅助） |
 | `src/halo_hook_pub.sha256` | 构建校验使用的执行器哈希清单 |
 | `build-pub.sh` | 构建 APK |
 | `build-hook.sh` | 构建执行器（需要 aarch64 工具链） |
@@ -129,6 +128,6 @@ GitHub Actions 工作流（`.github/workflows/ci.yml`）在 push / pull_request 
 发布前核对：
 
 - `build-pub.sh` 的默认 `VERSION_CODE` / `VERSION_NAME`；
-- `src/halo_hook_pub.c` 与 `src/halo_hook17.c` 的 `HALO_VERSION` 一致（`build-hook.sh` 校验），且与 `app/assets/halo_hook_pub.version` 一致；
+- `src/halo_hook_pub.c` 的 `HALO_VERSION` 与 `app/assets/halo_hook_pub.version` 一致；
 - `HaloControlPub.apk`、`SHA256SUMS`、`out-pub/build-info.txt` 与新版本一致；
 - README 的当前版本、CHANGELOG 顶部条目和 [KNOWN-ISSUES.md](KNOWN-ISSUES.md) 未验证项无遗漏。

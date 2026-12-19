@@ -1,6 +1,6 @@
 # FAQ
 
-当前版本 v23.0（versionCode 238），执行器 23.0。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，操作细节见 [USAGE.md](USAGE.md)。
+当前版本 v23.1（versionCode 239），执行器 23.1。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，操作细节见 [USAGE.md](USAGE.md)。
 
 ## 安装与升级
 
@@ -20,7 +20,7 @@ pm install -r -t /data/local/tmp/h.apk
 - 同包名（`com.monsterhalo.pub`）的后续版本可直接覆盖安装。模块、多段与设置保存在 SharedPreferences 中，覆盖安装不丢失。
 - v21.17 起包名与签名证书更换。v21.16 及更早版本不能直接覆盖到新包，需安装新包；旧包中的模块与配置不迁移。
 - 升级 App 后点一次「重装 / 重启执行器」。
-- 当前版本 v23.0，versionCode 238。APK 哈希与仓库根目录 `SHA256SUMS` 对照。
+- 当前版本 v23.1，versionCode 239。APK 哈希与仓库根目录 `SHA256SUMS` 对照。
 
 ## 执行器与系统控制
 
@@ -28,7 +28,7 @@ pm install -r -t /data/local/tmp/h.apk
 
 执行器是 `/data/adb/monster_halo_pub` 下的独立 root 进程，升级 APK 不替换运行中的旧进程。
 
-- v22.9 起，「高级参数」小字显示 App 版本、内置执行器版本、运行中执行器版本与协议。例：第一行 `App 23.0（238） · 内置执行器 23.0`，第二行 `运行执行器 23.0 · 协议 312B`。运行版本与内置不一致时，运行版本后加「（可更新）」。
+- v22.9 起，「高级参数」小字显示 App 版本、内置执行器版本、运行中执行器版本与协议。例：第一行 `App 23.1（239） · 内置执行器 23.1`，第二行 `运行执行器 23.1 · 协议 312B`。运行版本与内置不一致时，运行版本后加「（可更新）」。
 - 运行版本缺失或与内置不一致时，状态胶囊第二行显示「执行器可更新」（未连接时不显示），不弹窗。
 - 更旧的执行器缺少 `attached` / `intercept_ok` 字段时显示「旧执行器 · 未验证」。
 - 处理：点「重装 / 重启执行器」。重装部署 APK 内置执行器，不覆盖已有 `filter`。
@@ -43,7 +43,6 @@ pm install -r -t /data/local/tmp/h.apk
 
 - 灯可能停在当前状态。先关闭光环再停止。
 - 再次使用点「一键启动」。
-- `halo_hook17` 仍在运行时，App 报告系统控制未完全归还；先停止它。
 - 关闭光环（`mode=11`）不移除执行器进程：光环关闭后灯灭，官方命令与 STOP 放行，执行器继续运行。
 
 卸载 App 前停止执行器并关闭光环。
@@ -78,10 +77,6 @@ pm install -r -t /data/local/tmp/h.apk
 
 状态文件：`/storage/emulated/0/Android/data/com.monsterhalo.pub/files/halo_status.json`。日志：`/data/adb/monster_halo_pub/halo_hook_pub.log`。处理：先点「重装 / 重启执行器」；仍异常时导出体检包反馈。
 
-### `halo_hook17` 与 `halo_hook_pub` 互斥
-
-两者共用 `/data/adb/monster_halo.lock` 单实例锁，同一时间只能运行一个执行器。对外版一键启动前检查 `halo_hook17`；停止时若它仍在运行，App 提示系统控制未完全归还。
-
 ## 灯效与预览
 
 ### Type 7–10 与官方 FLASH / LASER 不可用
@@ -92,7 +87,7 @@ pm install -r -t /data/local/tmp/h.apk
 
 ### 实时动画怎么用
 
-主界面点「实时动画」。先「一键启动」并点亮光环，执行器需 23.0 或以上。页面可选渐变流转、四灯追光、拖尾、逐格点亮、双色呼吸，调四灯颜色、速度和亮度，点「开始」。点「停止」或返回页面会恢复原来的灯效；切到后台不主动写停止。控制文件、字段和 `tools/haloctl` 见 [USAGE.md](USAGE.md) 第 11 节。v23.0 的页面和执行器还没有完整真机验收记录，见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md) 第 9 条。
+主界面点「实时动画」。先「一键启动」并点亮光环，执行器需 23.1。页面可选渐变流转、四灯追光、拖尾、逐格点亮、双色呼吸，调四灯颜色、速度和亮度，点「开始」。点「停止」或返回页面会恢复原来的灯效；切到后台不主动写停止。控制文件、字段和 `tools/haloctl` 见 [USAGE.md](USAGE.md) 第 11 节。v23.1 的页面和执行器还没有完整真机验收记录，见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md) 第 9 条。
 
 ### 预览与实际灯效不一致
 

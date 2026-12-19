@@ -2,7 +2,7 @@
  *
  * 设计目标：
  *   - 只做纯逻辑（解析 + 逐帧颜色计算），不碰 /dev/vlight、不依赖 libm；
- *   - 被 src/halo_hook_pub.c 与 src/halo_hook17.c 同时 #include（两版共用，一处维护）；
+ *   - 被 src/halo_hook_pub.c #include；
  *   - 也可被独立帧率探针 / 主机单测包含。
  *
  * 控制文件（文本，UTF-8/ASCII，≤ 4096 字节）：

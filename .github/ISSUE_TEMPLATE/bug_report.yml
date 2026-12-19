@@ -43,7 +43,7 @@ body:
     attributes:
       label: App 版本
       description: 高级参数里显示的小字版本，或安装包的版本名 / versionCode
-      placeholder: 23.0（versionCode 238）
+      placeholder: 23.1（versionCode 239）
     validations:
       required: true
 
@@ -52,7 +52,7 @@ body:
     attributes:
       label: 运行中执行器版本
       description: 高级参数里的「运行中执行器版本」；没有运行就写「未运行」
-      placeholder: 23.0 / 未运行 / 不显示
+      placeholder: 23.1 / 未运行 / 不显示
     validations:
       required: true
 
