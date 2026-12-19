@@ -47,7 +47,14 @@
 #include <sys/file.h>
 #include <elf.h>
 #include <limits.h>
+#if defined(__aarch64__)
 #include <asm/ptrace.h>
+#else
+/* 非 AArch64 宿主只运行 prefs/命令名单测试，不执行 ptrace；补同名结构使测试可编译。 */
+struct user_pt_regs {
+    unsigned long regs[31];
+};
+#endif
 #include <dirent.h>
 
 static volatile sig_atomic_t g_stop = 0;
