@@ -1,6 +1,6 @@
 # Monster Halo（com.monsterhalo.pub）APK 技术原理解析
 
-> 说明：下文里的路径均为**仓库相对路径**（如 `app/`、`src/`、`docs/`）。本文以对外版（包名 `com.monsterhalo.pub`、执行器 `halo_hook_pub`）为例。
+> 路径均相对仓库根目录（如 `app/`、`src/`、`docs/`）。示例使用对外版（包名 `com.monsterhalo.pub`、执行器 `halo_hook_pub`）。
 
 > 更新于 2026-12-19 · 对应 versionName 22.7 / versionCode 232
 > 配套执行器：halo_hook_pub（v22.5，312/304 字节双协议）
@@ -10,14 +10,14 @@
 
 ---
 
-## 一、一句话
+## 一、执行器与 APK 的分工
 
-**APK 是个纯参数面板，一个像素都不碰硬件。**
+APK 是参数面板，不直接访问硬件。
 
 它只做三件事：把用户在界面上的操作写进 `SharedPreferences`、读一个状态文件、画一张示意预览图。
-真正控制灯的是 root 侧那个 C 写的执行器 `halo_hook_pub`——它轮询 prefs、直接给 `/dev/vlight` 发 312/304 字节 ioctl、并用 ptrace 拦住官方 HAL 的 stop。
+控制灯的是 root 侧的 C 执行器 `halo_hook_pub`：轮询 prefs、直接给 `/dev/vlight` 发 312/304 字节 ioctl，并用 ptrace 拦住官方 HAL 的 stop。
 
-所以"APK 的实现原理"必须连执行器一起讲，否则只讲了一半。
+APK 的实现依赖执行器，两部分需要一起看。
 
 ---
 
@@ -60,11 +60,11 @@
                    后盖四颗灯
 ```
 
-两个进程之间唯一的通信介质是 **SharedPreferences 文件**。App 没有 root，不能对 `vlight-service` 做 ptrace，也不直接发 ioctl；执行器有 root，负责拦截与下发，但不负责界面交互。这是整套设计的核心分工。
+两个进程之间唯一的通信介质是 **SharedPreferences 文件**。App 没有 root，不能对 `vlight-service` 做 ptrace，也不直接发 ioctl；执行器有 root，负责拦截与下发，不负责界面交互。
 
 ---
 
-## 三、为什么会走到这条路
+## 三、接口选择依据
 
 ### 3.1 目标
 
@@ -73,27 +73,24 @@
 3. 多段编排，到点自动切换；
 4. 常驻、不依赖 App 开着。
 
-### 3.2 官方接口做不到
+### 3.2 官方接口的限制
 
 - 官方的 `vivo_light_service`（`vivo.app.vivolight.IVivoLightManager`）和 `startLightJson` 只支持**整套效果模板**，颜色是整环同色或官方预设渐变，没有四灯独立通道；
-- Android 标准的 `android.hardware.lights.ILightsManager`：早期版本曾声明 `android.permission.LIGHTS` 试过，但后盖光环没有注册进这个框架，拿不到；该权限已从清单删除。
+- Android 标准的 `android.hardware.lights.ILightsManager`：早期版本曾声明 `android.permission.LIGHTS` 并尝试通过该框架控制，但后盖光环没有注册进这个框架；该权限已从清单删除。
 
-### 3.3 只有 `/dev/vlight` 能给到四灯
+### 3.3 `/dev/vlight` 的四灯通道
 
 四灯独立的能力只存在于这个字符设备的 ioctl 里（312/304 字节结构，见第五节）。`/dev/vlight` 在 OOS7 实机上的权限是 0666，OOS5/OOS6 的 init 里是 0664；本工具仍然走 root 执行器，因为要拦截官方 HAL 的 STOP，必须对 `vlight-service` 做 ptrace。
 
-### 3.4 还需要一个人"看着"官方 HAL
+### 3.4 官方 HAL 的 STOP 拦截
 
-这是最容易被误解的一点。驱动本身没问题，问题是 **vivo 的 HAL 下发效果后 0.82 秒会自己调一次 stopLight（`0x760f`）**——因为它随后去查周期失败了，就把灯关了。这就是所有"2 秒自灭"的来源。
+驱动本身没有问题。**vivo 的 HAL 下发效果后 0.82 秒会自己调一次 stopLight（`0x760f`）**：HAL 随后查询周期失败并关灯，这是灯效在 2 秒内熄灭的来源。
 
-所以光有 root 还不够，还得有一个进程 `PTRACE_ATTACH` 到 `vlight-service` 上，在 syscall 层把这个 stop 吞掉。
+只有 root 权限不够，还需要一个进程 `PTRACE_ATTACH` 到 `vlight-service` 上，在 syscall 层吞掉这个 stop。
 
 ### 3.5 结论
 
-> App 出参数 → root 执行器出权限和 312/304 字节 → ptrace 保住灯不被 HAL 关掉
-> → 状态文件让 App 知道它还活着。
-
-每一环都对应一个绕不过去的限制。
+> App 提供参数，root 执行器负责权限和 312/304 字节命令，ptrace 阻止 HAL 关闭灯效，状态文件把执行器状态回传给 App。
 
 ---
 
@@ -120,13 +117,13 @@
 - `build-hook.sh` 使用 `-static-pie`、stack protector、FORTIFY_SOURCE、RELRO/NOW、strip 和 `-Wall -Wextra`；编译后强制校验 ELF 架构和公私版路径，x86 或混版结果不会覆盖执行器资产，并通过 `src/halo_hook_pub.sha256` 交给打包脚本校验
 - `build-pub.sh` 在签名后校验证书指纹、v2/v3 签名、zipalign、包名版本、执行器哈希和 APK 内执行器哈希；通过后才用临时产物替换 `HaloControlPub.apk`。签名口令通过 `KS_PASS` / `KEY_PASS` 环境变量传入，不进入命令行
 
-targetSdk 37 适配核对：Manifest 只有一个 Activity 且已声明 `android:exported="true"`；没有 PendingIntent、Receiver/Service/Provider；不需要新增权限，只保留 `VIBRATE`。Android 15+ 的强制 edge-to-edge 由 `MainActivity` 的 `WindowInsets` 监听处理，把状态栏、导航栏和挖孔区域从内容区让开。
+targetSdk 37 适配核对：Manifest 只有一个 Activity 且已声明 `android:exported="true"`；没有 PendingIntent、Receiver/Service/Provider；不需要新增权限，只保留 `VIBRATE`。Android 15+ 的强制 edge-to-edge 由 `MainActivity` 的 `WindowInsets` 监听处理，为状态栏、导航栏和挖孔区域留出空间。
 
 回归测试：`./tests/run-tests.sh`。它不需要 Android SDK，覆盖 prefs 严格解析、模块名冒充 `mode`、截断/越界配置和 FIFO 读取不阻塞。
 
-> `HaloPreview` 的动画是示意动画，不是硬件回读：模式 1–4 实际都是 type 3 渐变（只改周期），模式 5/6 都是 type 5 流光。
+> `HaloPreview` 的动画是示意动画，不回读硬件：模式 1–4 实际都是 type 3 渐变（只改周期），模式 5/6 都是 type 5 流光。
 
-**安装必须先拷到 `/data/local/tmp`**——从 `/sdcard` 直接 `pm install` 会因为 system_server 对 fuse 没权限而失败：
+**安装前必须先把 APK 拷到 `/data/local/tmp`**：从 `/sdcard` 直接 `pm install` 会因 system_server 对 fuse 无权限而失败：
 
 ```bash
 cp HaloControlPub.apk /data/local/tmp/h.apk
@@ -155,7 +152,7 @@ app/assets/
 
 `MainActivity.onCreate()` 里用代码搭 ScrollView → LinearLayout → 各卡片。所有圆角、描边、渐变都用 `GradientDrawable` 现场生成。
 
-`Ui.java` 是统一的"视觉底座"，核心是这些常量：
+`Ui.java` 是统一的视觉底座，核心常量如下：
 
 ```java
 BG      = 0xFF060608   // 底色，比官方更黑
@@ -175,12 +172,12 @@ GREEN   = 0xFF3DDC84
 
 滑杆 `Ui.slider()`：
 - 轨道是 `LayerDrawable`：底轨 `0xFF23232A` + `ClipDrawable` 包粉紫渐变填充
-- thumb 是 `GradientDrawable` 椭圆，白芯 + 粉色描边，`setSize(26dp, 26dp)` **必须设 intrinsic size**（用 `LayerDrawable` 做 thumb 时它没有 intrinsic，SeekBar 量不到尺寸就整根不画——这是之前的 bug）
+- thumb 是 `GradientDrawable` 椭圆，白芯 + 粉色描边，`setSize(26dp, 26dp)` **必须设 intrinsic size**（旧 bug：用 `LayerDrawable` 做 thumb 时没有 intrinsic size，SeekBar 量不到尺寸就不绘制整个滑杆）
 - 触摸区 `setMinimumHeight(48dp)`，上下 10dp padding 防裁切
 
-### 4.4 示意预览 HaloPreview（APK 里最有意思的部分）
+### 4.4 示意预览 HaloPreview
 
-**素材来源**：不再手搓矢量，直接从官方「气氛光效」页面截图里 1:1 抠像素。
+**素材来源**：不使用手绘矢量，直接从官方「气氛光效」页面截图按 1:1 抠取像素。
 
 | 文件 | 内容 |
 |---|---|
@@ -213,13 +210,13 @@ SRC_W = 460, SRC_H = 434
 
 周期：模式 2 固定 1.2s、3 固定 0.9s、4 固定 0.5s，其余用 `speed_ms`。每段结果再乘 `bright[i]/100`。
 
-> 模式名 2/3/4 的“心跳/脉冲/闪烁”是界面历史名称，实际硬件都是 type 3 渐变；预览与执行器模板一致，不是硬件回读。
+> 模式名 2/3/4 的“心跳/脉冲/闪烁”是界面历史名称，实际硬件都是 type 3 渐变；预览与执行器模板一致，不来自硬件回读。
 >
 > 选中底层灯效覆盖时，预览仍按当前基础效果模式播放，不代表实际灯效的动画。
 
 **点击**：`onTouchEvent` 按手指相对环中心的上下、左右位置映射到左上/右上/左下/右下四个角，再按 `LAMP_AT_CORNER = {1, 0, 2, 3}` 换成颜色数据序号（和预览绘制一致），回调 `OnLamp` → 打开该灯的取色盘。
 
-**素材加载**：`getAssets().open("halo_phone.png")` → `BitmapFactory.decodeStream`。加载失败时退回画一个圆角矩形，不崩。
+**素材加载**：`getAssets().open("halo_phone.png")` → `BitmapFactory.decodeStream`。加载失败时退化为绘制圆角矩形，不会崩溃。
 
 ### 4.5 数据层：SharedPreferences 协议
 
@@ -250,7 +247,7 @@ SRC_W = 460, SRC_H = 434
 
 > 旧版还留下 `scene_on` `call_*` `chg_*` `mus_*` `game_*` `on` `effect` `hue` `sat` 等场景键，当前版本不读不写，执行器也不看。
 
-**保存**：`save()` 不直接写，250ms 防抖后 `doSave()` 一次性 `commit()`，避免拖动滑杆时把文件刷爆。
+**保存**：`save()` 不直接写，250ms 防抖后 `doSave()` 一次性 `commit()`，避免拖动滑杆时频繁写文件。
 
 **加载**：`load()` 防御性 clamp——mode 不在表里就归 0；周期 <300 回默认、>10000 截断；亮度夹 1–100；amp 夹 0–100。加载时先填入测试时序（灯 1–4 的 `t1`–`t4` 为 250/500/750/1000，`u18=0`），再用 `work_timing_<type>` 覆盖；解析成功的 type 标记为有自定义模块。若当前选中的是 0–6 以外的旧 type，会停止使用该覆盖并保存；多段里的官方段如果用到 7–10，会在打开 App 时清理。多段优先读取 `stages2`；缺失、类型不对或结构非法时回退旧 `stages`。
 
@@ -271,8 +268,8 @@ EFF_DESC = {"恒亮","明暗","双跳","闪光","频闪","相位","绕圈","全�
 ### 4.6 交互流程
 
 - **效果网格**：网格按 `module_order` 排列，`p<mode>` 是原预设，`w<type>` 是自定义模块；全部使用同款单元格。点预设 → `workModeOn=false`、`mode=<mode>`、`save()`、`refreshAll()`；点自定义模块 → 选中对应的底层灯效。有多段时会先自动暂停多段。长按任意模块可上移、下移、移到最前/最后或删除；删除当前模块时会尝试选第一个剩余的非关闭模块。选择列表底部「恢复默认模块」会把 8 个预设补回并把顺序重置为预设在前、自定义在后。
-- **灯效选择界面**：点“+”后列出 Type 0–10。Type 0–6 按实际效果显示名称（常亮、呼吸、呼吸循环、跑马、跑马循环、流光、流光循环）；Type 7–10 置灰不可点。界面说明当前控制方式只支持这 7 种，不再把 Type 当作官方 WorkMode 编号。点可用 Type 进入模块编辑，不再直接切换。
-- **模块编辑/保存**：模块编辑里有名称输入框和四灯滑块（0.05–10.00 秒、步长 0.05 秒；默认 0.25/0.50/0.75/1.00 秒）。可以不改名称、不改滑块，直接点一次「保存」；保存后写入 `work_timing_<type>`、把 `w<type>` 加到 `module_order`（没有则追加）、关闭两个弹窗并自动选中/应用该模块。滑块写入每灯 `t1=t2=t3=t4`、`u18=0`。编辑已有模块时「保存」是更新而不是重复添加；编辑里也可以移除模块。每个 type 仍只对应一个模块。常亮不看快慢，呼吸类只用第一颗灯的快慢；这些不生效的滑块会置灰，并在界面写明原因。
+- **灯效选择界面**：点“+”后列出 Type 0–10。Type 0–6 按实际效果显示名称（常亮、呼吸、呼吸循环、跑马、跑马循环、流光、流光循环）；Type 7–10 置灰不可点。界面说明当前控制方式只支持这 7 种，Type 不再对应官方 WorkMode 编号。点可用 Type 进入模块编辑，不再直接切换。
+- **模块编辑/保存**：模块编辑里有名称输入框和四灯滑块（0.05–10.00 秒、步长 0.05 秒；默认 0.25/0.50/0.75/1.00 秒）。可以不改名称、不改滑块，直接点一次「保存」；保存后写入 `work_timing_<type>`、把 `w<type>` 加到 `module_order`（没有则追加）、关闭两个弹窗并自动选中/应用该模块。滑块写入每灯 `t1=t2=t3=t4`、`u18=0`。编辑已有模块时「保存」是更新，不会重复添加；编辑里也可以移除模块。每个 type 仍只对应一个模块。常亮不看快慢，呼吸类只用第一颗灯的快慢；这些不生效的滑块会置灰，并在界面写明原因。
 - **总开关**：开时若正在使用底层灯效覆盖则恢复覆盖，否则恢复仍然存在的 `last_mode`；没有可用预设时拒绝开灯。关=`mode=11`、记下最后预设并停止试听
 - **色环**：`buildLamps()` 生成 4 个 `TextView`，背景是"外环描边 + 内芯实色"的 LayerDrawable；点击 → `ColorPicker`
 - **多段**：时间轴色条按毫秒比例分宽，点行进 `AlertDialog` 编辑：可选预设灯效或底层灯效，四颗灯分别改颜色，能生效的每颗灯快慢分开调（往右更慢、往左更快），这一段亮多久单独设；不生效的快慢滑块会置灰并在说明里写清楚；✕ 删除。右上「多段 · 开/关」是总开关，「循环 · 开/关」控制一轮还是反复。界面用“每颗灯的快慢”“这一段亮多久”等说法，不使用内部术语。
@@ -280,7 +277,7 @@ EFF_DESC = {"恒亮","明暗","双跳","闪光","频闪","相位","绕圈","全�
 - **亮度**：`bright` 滑块统一改四灯亮度（`b0`–`b3`），拖动即时下发
 - **高级参数**：周期微调 + u18 叠加
 
-`refreshAll()` 是统一刷新口：预览 `setState(cols, bright, mode, periodMs)`、开关状态、效果高亮、色环、速度/亮度标签、多段列表。
+`refreshAll()` 是统一刷新入口：预览 `setState(cols, bright, mode, periodMs)`、开关状态、效果高亮、色环、速度/亮度标签、多段列表。
 
 > 本版**有亮度滑块**（v21.5 起恢复）；幅度控件仍未放出来。v21.3 起执行器指纹包含 `amp`/`b0`–`b3`/`u18`，亮度改动会立即下发。v21.12 起指纹也包含底层灯效开关和编号。
 
@@ -289,11 +286,11 @@ EFF_DESC = {"恒亮","明暗","双跳","闪光","频闪","相位","绕圈","全�
 App 在前台时每 2 秒读 `getExternalFilesDir()/halo_status.json`（暂停/进入后台时停止轮询，恢复时重新开始）：
 
 - 文件 **mtime < 8 秒**、`"attached":1`、`"intercept_ok":1`：`"apply_ok":1` → 绿点「已连接」；`"apply_ok":0` → 琥珀点「已连接 · 未生效」
-- 文件新鲜但没有 `attached` 或 `intercept_ok` 字段（旧执行器）：琥珀点「旧执行器 · 未验证」，不再显示“已连接”
+- 文件 mtime 在 8 秒内但没有 `attached` 或 `intercept_ok` 字段（旧执行器）：琥珀点「旧执行器 · 未验证」，不再显示“已连接”
 - `"attached":1` 但 `"intercept_ok":0`：琥珀点「已连接 · 拦截异常」
 - 否则 → 灰点「未连接」
 
-执行器每 2 秒写这个文件；`attached` 表示 ptrace 关系是否建立，`intercept_ok` 表示 syscall 拦截链路是否健康，`apply_ok` 表示最近一次下发是否成功，`type` 是最近一次实际下发的 312/304 type，`threads` 是当前看到的 vlight-service 线程数。`intercept_ok` 变为 0 时主循环会尽快 DETACH，避免出现“状态写着已连接、实际只拦到一半”的情况。`errno` / `pid` / `fw` / `last_ok` 用于排查。App 只读一次状态文件并复用同一份快照，避免字段来自不同版本的文件。
+执行器每 2 秒写这个文件；`attached` 表示 ptrace 关系是否建立，`intercept_ok` 表示 syscall 拦截链路是否健康，`apply_ok` 表示最近一次下发是否成功，`type` 是最近一次实际下发的 312/304 type，`threads` 是当前看到的 vlight-service 线程数。`intercept_ok` 变为 0 时主循环会尽快 DETACH，避免出现状态显示已连接而拦截只完成一半的情况。`errno` / `pid` / `fw` / `last_ok` 用于排查。App 只读一次状态文件并复用同一份快照，避免字段来自不同版本的文件。
 
 状态文件内容：
 
@@ -312,13 +309,13 @@ cd /data/adb/monster_halo_pub
 setsid ./halo_hook_pub >halo_hook_pub.log 2>&1 </dev/null &
 ```
 
-静态编译，无依赖。root 来自临时内核 root（KernelSU），**重启即丢**，所以每次重启后要重新授权、再点一次「一键启动」。
+静态编译，无依赖。root 来自临时内核 root（KernelSU），**重启即丢**；每次重启后要重新授权，再点一次「一键启动」。
 
 启动时会申请 `/data/adb/monster_halo.lock` 单实例锁；已有执行器时新进程会退出。公私两版共用这个 root-only 锁文件，正常退出由内核释放，锁文件本身会保留。旧版本留在 `/data/local/tmp/monster_halo.lock` 的文件不再使用。
 
-启动时如果读不到 `halo.xml`，执行器保持关闭、不用默认颜色点灯；运行中连续 5 秒读不到 `halo.xml`，会灭灯并放行官方 STOP，等文件出现后重新读取。文件存在但类型、大小、XML 结构或 `mode` 非法时，立即关闭并放行，配置恢复合法后再继续；这样 App 被卸载、数据被清或 prefs 损坏后，都不会留下一个继续拦官方控制的僵尸执行器。
+启动时如果读不到 `halo.xml`，执行器保持关闭、不用默认颜色点灯；运行中连续 5 秒读不到 `halo.xml`，会灭灯并放行官方 STOP，等文件出现后重新读取。文件存在但类型、大小、XML 结构或 `mode` 非法时，立即关闭并放行，配置恢复合法后再继续；这样 App 被卸载、数据被清或 prefs 损坏后，不会留下继续拦截官方控制的残留执行器。
 
-`halo_hook_pub` 由 App 的「一键启动」自动部署到 `/data/adb/monster_halo_pub/` 并拉起（见 `RootHook.java`），不依赖自启模块。部署先写临时文件并用 `cmp` 校验字节一致，再停旧进程、原子 rename；失败时保留旧执行器。一键启动前会检查 `halo_hook17`；自用版执行器在运行时，对外版会拒绝启动，避免两个拦截器同时存在。停止按钮也会检查 `halo_hook17`，若它仍在运行会如实报告系统控制未完全归还。
+`halo_hook_pub` 由 App 的「一键启动」自动部署到 `/data/adb/monster_halo_pub/` 并拉起（见 `RootHook.java`），不依赖自启模块。部署先写临时文件并用 `cmp` 校验字节一致，再停旧进程、原子 rename；失败时保留旧执行器。一键启动前会检查 `halo_hook17`；自用版执行器在运行时，对外版会拒绝启动，避免两个拦截器同时存在。停止按钮也会检查 `halo_hook17`，若它仍在运行会在状态中报告系统控制未完全归还。
 
 ### 5.2 轮询
 
@@ -327,7 +324,7 @@ watcher 线程：
 1. `usleep(150000)`（150ms 一轮）
 2. `stat(prefs)` 比对 `mtime + size + inode`，有变化就置 pending
 3. pending 后等 300ms 防抖
-4. **锁外**读文件：`O_NONBLOCK` + `O_NOFOLLOW`，要求大小受控的常规文件；读到 XML 后**只在锁内**解析和提交。`mode` 必须是合法的 `<int name="mode" value="N" />`，配置整体必须有 `<map>` 结构；数值键只在真正的 `<int>` 元素里查找，不再全局搜 `name="..." value="..."`，避免模块名文本串值
+4. **锁外**读文件：`O_NONBLOCK` + `O_NOFOLLOW`，要求大小受控的常规文件；读到 XML 后**只在锁内**解析和提交。`mode` 必须是合法的 `<int name="mode" value="N" />`，配置整体必须有 `<map>` 结构；数值键只在 `<int>` 元素里查找，不再全局搜 `name="..." value="..."`，避免模块名文本串值
 5. `apply_effective()` 算指纹（tag|mode|四色|period|b0-b3|amp|u18|wm=开关:type|wt=开关和四灯时序），和上次一样就直接 return（**绝不重复下发**）；配置快照在锁内取，sysfs/`/dev/vlight` 访问在锁外做，结果再锁内提交
 6. 多段：`stages2`（或回退的 `stages`）内容变化时复位索引/计时；`stage_on` 开且 `mode_code != 11` 时按每段 `ms` 到点切下一段；`stage_loop=0` 走完一轮停在最后一段。当前段有独立效果、四色和四灯快慢，底层灯效段还会覆盖全局灯效
 7. 文件缺失连续 5 秒才关闭并放行；XML/文件类型非法则立即关闭并放行，文件恢复合法后重新读取
@@ -335,7 +332,7 @@ watcher 线程：
 
 **日志**：日志在 `/data/adb/monster_halo_pub/halo_hook_pub.log`。启动、attach、配置变化会记一条；正常多段切段不写；错误日志按 60 秒限速并封顶，避免 500ms 切段把 `/data/adb` 写满。
 
-**为什么去重**：每次 SET 都会触发驱动 `cancel_work_sync + aw22xxx_led_init`，重复下发会出现 16ms 的过渡闪。
+**去重原因**：每次 SET 都会触发驱动 `cancel_work_sync + aw22xxx_led_init`，重复下发会出现 16ms 的过渡闪。
 
 ### 5.3 模式 → 312/304 参数
 
@@ -371,13 +368,13 @@ Android 17 / OriginOS 7 使用 312 字节命令 `ioctl(0xC1387612)`；Android 15
 | 6 | 跑马 | type 5（同流光，靠 period 区分） |
 | 11 | 关闭 | type 0 全 0 + 直发 CMD_STOP |
 
-时间参数是**原始毫秒**，不是 Q8（乘 256 会变成 128 秒渐亮，黑得看不见）。
+时间参数是**原始毫秒**，不使用 Q8；Q8 乘 256 会变成 128 秒渐亮，视觉上接近全暗。
 
 原有效果实际只使用 0、3、5 这三个 type：常亮用 0，呼吸/心跳/脉冲/闪烁用 3，流光/跑马用 5；关闭是 type 0 全零再发 `CMD_STOP`。其它编号通过下面的开发界面覆盖使用，不会改动这 8 个预设的映射。
 
 ### 5.3.1 底层灯效类型与官方 WorkMode
 
-这里有一个容易混淆的点：`312/304` 结构的第 0 个字段用的是驱动里的底层灯效类型 `LED_CUSTOM_RUN_TYPE`，不是厂商 HAL 的 `WorkMode` 编号。两者名称相近，编号并不相同。
+`312/304` 结构的第 0 个字段是驱动里的底层灯效类型 `LED_CUSTOM_RUN_TYPE`；厂商 HAL 的 `WorkMode` 编号是另一套，两者名称相近，编号不同。
 
 驱动 BTF 里的底层类型（两代共有 0–6，7 之后不同）：
 
@@ -393,10 +390,10 @@ Android 17 / OriginOS 7 使用 312 字节命令 `ioctl(0xC1387612)`；Android 15
 
 - OriginOS 6 的 `WorkMode` 到 8 为止（没有 `LASER`）；OriginOS 7 到 10（多了 `LASER` / `LASER_CYCLE`）。两代的 HAL 自己把 WorkMode 映射到底层类型：1→1、2→0、4→2、5→3、6→4、7→5、8→6；OriginOS 7 的 9→7、10→8。`FLASH`（0）和 `FLASH_CYCLE`（3）在多灯自定义路径里没有映射。
 - 底层枚举的 7/8 在 OriginOS 7 是 `LASER` / `LASER_CYCLE`，但当前 `312` SET 处理路径静态核对只处理 0–6，7 之后不会产生效果；OriginOS 6 的 7 是 `LED_TYPE_ALL`。
-- 因此 App 只把 Type 0–6 作为可用项，Type 7–10 在界面上置灰。OOS7 的 `LASER` / `LASER_CYCLE`、两代的 `FLASH` / `FLASH_CYCLE` 都没有接入这条控制方式。
+- App 只把 Type 0–6 作为可用项，Type 7–10 在界面上置灰。OOS7 的 `LASER` / `LASER_CYCLE`、两代的 `FLASH` / `FLASH_CYCLE` 都没有接入这条控制方式。
 - 四灯参数的实际生效范围也不同：Type 0 使用四颗灯的颜色，但不使用快慢；Type 1/2 只读取第一颗灯的颜色和四颗时间值；Type 3–6 才逐颗使用四颗灯的颜色、四段时间。模块编辑和多段编辑都会把不生效的快慢滑块置灰并写明原因。
 
-App 的“效果”卡片里有“+”方框。点开后列出 Type 0–10：0–6 显示实际效果名，7–10 置灰；点可用 Type 进入模块编辑。模块编辑里可以改名称、调节生效的每颗灯快慢，最后必须点一次「保存」。保存时名称写入 `work_mode_name_<type>`；滑块写入 `work_timing_<type>`；把 `w<type>` 追加到 `module_order`；关闭编辑和选择两个弹窗，自动选中并应用这个模块。每个 type 仍只对应一个模块，再改是更新。模块网格里的所有模块都可以长按上移、下移、移到最前/最后或删除；原 8 个预设也在这套顺序里，选择列表底部可恢复默认顺序。删除当前模块会找第一个剩余的非关闭模块顶上；如果列表为空则回到关闭状态。
+App 的“效果”卡片里有“+”方框。点开后列出 Type 0–10：0–6 显示实际效果名，7–10 置灰；点可用 Type 进入模块编辑。模块编辑里可以改名称、调节生效的每颗灯快慢，最后必须点一次「保存」。保存时名称写入 `work_mode_name_<type>`；滑块写入 `work_timing_<type>`；把 `w<type>` 追加到 `module_order`；关闭编辑和选择两个弹窗，自动选中并应用这个模块。每个 type 仍只对应一个模块，再改是更新。模块网格里的所有模块都可以长按上移、下移、移到最前/最后或删除；原 8 个预设也在这套顺序里，选择列表底部可恢复默认顺序。删除当前模块后选中第一个剩余的非关闭模块；如果列表为空则回到关闭状态。
 
 选中模块后 App 写 `work_mode_on`、`work_mode` 和对应的 `work_timing_<type>`。执行器使用该 type 和四灯时序，`totalTime=0x7FFFFFFF`、`repeat=-1`，速度滑杆和全局 `u18` 不参与实际下发。颜色、亮度仍按当前选择。旧版可能遗留“选了 type 但没有保存模块”的状态，此时执行器仍按旧逻辑只替换 type、沿用基础效果时间模板；新界面不再产生这种状态。覆盖期间执行器忽略多段；App 在选中 type/模块时会暂停多段，选择原有效果或启用多段会退出覆盖。预览仍然按基础效果模式播放，不代表底层灯效的真实动画。
 
@@ -406,7 +403,7 @@ App 的“效果”卡片里有“+”方框。点开后列出 Type 0–10：0�
 
 - 颜色是 ARGB，**A 通道就是亮度**
 - 先按 `bright[i]/100` 缩放 A，再按 `amp/100` 缩放
-- 最后每通道压到 **200**：满值 255 会触发驱动 `pwm_x over 0xff`，芯片反而把通道压暗
+- 最后每通道压到 **200**：满值 255 会触发驱动 `pwm_x over 0xff`，芯片会把通道压暗
 - 亮度值 0 在执行器里表示"不缩放"
 
 ### 5.5 ptrace
@@ -416,7 +413,7 @@ App 的“效果”卡片里有“+”方框。点开后列出 Type 0–10：0�
 1. 查找并确认 `vendor.vivo.hardware.vlight-service`：argv0、`/proc/<pid>/exe`、UID 1000 都要匹配；线程数不是 1 时拒绝 attach
 2. `PTRACE_ATTACH` 到该进程；attach 前先确认目标仍在运行、身份/线程数仍匹配，attach 后再复核一次
 3. `PTRACE_O_TRACESYSGOOD` + `PTRACE_SYSCALL`
-4. 每条 syscall 进出都停：用 `PTRACE_GET_SYSCALL_INFO` 读取 `op`，只有 `PTRACE_SYSCALL_INFO_ENTRY` 才处理，退出停点直接跳过。**不能靠停点次数的奇偶猜进入/退出**：attach 时目标可能正阻塞在 binder ioctl，第一个停点就是退出，奇偶会反过来，导致 `attached=1` 但拦截静默失效
+4. 每条 syscall 进出都停：用 `PTRACE_GET_SYSCALL_INFO` 读取 `op`，只有 `PTRACE_SYSCALL_INFO_ENTRY` 才处理，退出停点直接跳过。**进入/退出不能用停点次数的奇偶判断**：attach 时目标可能正阻塞在 binder ioctl，第一个停点就是退出，奇偶关系反转，导致 `attached=1` 但拦截静默失效
 5. `syscall_info.entry.nr` 是 syscall 号，**ioctl = 29**
 6. `syscall_info.entry.args[1]` 是 ioctl 的 request（cmd）；命中后读回 `user_pt_regs`，把 `regs[1]` 改成 0，再 `PTRACE_SETREGSET` 写回 → 这次 ioctl 参数非法，直接失败（不是改 fd）
 7. 命中前还会看 `args[0]` 对应的 `/proc/<pid>/fd/<fd>`，用 `st_rdev` 确认它和 `/dev/vlight` 是同一个字符设备；不是同一设备就放行。若读 `/proc` 失败则回退旧行为，避免权限问题把正常拦截关掉
@@ -429,15 +426,15 @@ App 的“效果”卡片里有“+”方框。点开后列出 Type 0–10：0�
 
 | 命令 | 什么时候吞 |
 |---|---|
-| `0x760f` | vlight 的 STOP：仅在光环开启时吞（保护我们的效果）；关闭光环（含多段关闭阶段）时完全放行，让官方 UI 能正常关掉官方灯效。两代 vlight HAL 都发这个命令。执行器比较低 16 位只是防御性兼容；`0x4020760f` 实际属于 `/dev/blight`，不指向 `/dev/vlight`，不会命中 vlight 的拦截。 |
+| `0x760f` | vlight 的 STOP：仅在光环开启时吞（保护已下发的效果）；关闭光环（含多段关闭阶段）时完全放行，让官方 UI 能正常关掉官方灯效。两代 vlight HAL 都发这个命令。执行器比较低 16 位只是防御性兼容；`0x4020760f` 实际属于 `/dev/blight`，不指向 `/dev/vlight`，不会命中 vlight 的拦截。 |
 | `0xc1387612` / `0xc1307612` | 仅 `filter=block` 且光环开启时；关闭光环后一律放行。OOS7 用前者，OOS6 用后者 |
 | `0xc020760c` | 同上，仅 `filter=block` 且光环开启时 |
 
-**只拦 vlight-service 的调用**——执行器自己直发 `/dev/vlight` 不经过它，完全不受影响。
+**只拦截 vlight-service 的调用**。执行器直接发往 `/dev/vlight` 的 ioctl 不经过它，不受影响。
 
 ### 5.6 filter 开关
 
-一个文件决定拦多少：
+`filter` 文件内容决定拦截范围：
 
 ```bash
 /data/adb/monster_halo_pub/filter
@@ -448,7 +445,7 @@ App 的“效果”卡片里有“+”方框。点开后列出 Type 0–10：0�
 | `pass-system`（默认） | 光环开启时吞 STOP；关闭光环后官方 SET/EFF/STOP 全部放行，官方氛围光效能正常关闭。 |
 | `block` | 只在光环开启时 STOP + SET + EFF 全吞；关闭光环后官方 SET/EFF/STOP 全部放行，不会锁死系统灯效。 |
 
-执行器启动时读一次。切换后要重启执行器；正常退出用 SIGTERM 通知执行器收尾。目标若正在运行，`PTRACE_DETACH` 可能失败，执行器退出时内核会自动解除剩余跟踪关系；不要用 `kill -9` 当常规步骤：
+执行器启动时读一次，切换后需要重启执行器。正常退出用 SIGTERM 通知执行器收尾。目标正在运行时 `PTRACE_DETACH` 可能失败，执行器退出时内核会自动解除剩余跟踪关系。`kill -9` 不作为常规停止步骤：
 
 ```bash
 echo block > /data/adb/monster_halo_pub/filter
@@ -471,7 +468,7 @@ cd /data/adb/monster_halo_pub && setsid ./halo_hook_pub >halo_hook_pub.log 2>&1 
 
 ## 六、一次点击的完整时序
 
-以"用户点『流光』"为例：
+以用户点『流光』为例：
 
 ```
 1. MainActivity 点击 → mode = 5
@@ -488,13 +485,13 @@ cd /data/adb/monster_halo_pub && setsid ./halo_hook_pub >halo_hook_pub.log 2>&1 
 12. App 2s 轮询看到新 mtime + attached=1 + intercept_ok=1 → 显示「已连接」
 ```
 
-反过来，App 关掉时：`mode=11` → 执行器发 type 0 全 0 + `CMD_STOP` → 灯灭。
+App 关闭时：`mode=11` → 执行器发 type 0 全 0 + `CMD_STOP` → 灯灭。
 
 ---
 
 ## 七、关键约束（红线）
 
-这些不是建议，是**不可违反**：
+以下操作为硬性限制，不可执行：
 
 | 禁止 | 后果 |
 |---|---|
@@ -506,12 +503,12 @@ cd /data/adb/monster_halo_pub && setsid ./halo_hook_pub >halo_hook_pub.log 2>&1 
 | 传超范围参数 | brightness ≤ 100，312/304 通道压 200 |
 | 跑 frida-server | 会 setenforce 0 跑死系统 → 强制重启 → 掉 root |
 
-执行器当前只碰：
+执行器只操作以下路径：
 - `/sys/class/leds/aw22xxx_led/effect`（读到 0x00 才写 1，写完回读）
 - `/dev/vlight` 的 312/304 ioctl
 - prefs / 状态文件
 
-**没有**写 0x05/0x0E、没有读 reg、没有写分区、没有 kill 服务。
+当前不写 0x05/0x0E、不读 reg、不写分区、不 kill 服务。
 
 ---
 
@@ -528,14 +525,14 @@ cd /data/adb/monster_halo_pub && setsid ./halo_hook_pub >halo_hook_pub.log 2>&1 
 - 流光各 period 的观感没逐个校准（相位表来自官方抓包，能流动，但周期不同观感不同）
 - 多段长时间循环没有做过 24h 稳定性测试
 - 状态文件依赖执行器在跑；执行器被杀就显示"未连接"
-- 执行器只支持单线程的 `vlight-service`。OOS7 实机是 1 线程；OOS5 `15.0.26.6.W10` 与 OOS6 `16.1.19.14.W10` 的静态反汇编显示服务先调用 `ABinderProcess_setThreadPoolMaxThreadCount(0)` 再进入线程池，按该配置预期不额外开 Binder 工作线程，但 OOS5/OOS6 都还没有实机 `threads` 记录。如果目标版本变成多线程，执行器会拒绝接管并在状态里报告，不会只跟踪主线程假装已连接。
+- 执行器只支持单线程的 `vlight-service`。OOS7 实机是 1 线程；OOS5 `15.0.26.6.W10` 与 OOS6 `16.1.19.14.W10` 的静态反汇编显示服务先调用 `ABinderProcess_setThreadPoolMaxThreadCount(0)` 再进入线程池，按该配置预期不额外开 Binder 工作线程，但 OOS5/OOS6 都还没有实机 `threads` 记录。如果目标版本变成多线程，执行器会拒绝接管并在状态里报告，不会只跟踪主线程并报告已连接。
 - v22.1 的锁范围、目标身份校验、fail-closed 和发布门禁通过了本地编译、静态检查与构建验证；本次没有在真机上重新跑 OOS6/OOS7 动态测试
 - v22.3 的灯效名称、可用范围、旧分段清理，以及不生效滑块的置灰只经过本地编译、静态检查和构建验证；没有在真机上做完整交互测试
 - v22.4 的预览灯位、四角着色和颜色区位置标签只经过本地遮罩合成检查、编译与构建验证；没有在真机上做完整交互测试
 - v22.5 只交换颜色区圆圈内 1、2 的显示编号，预览位置和下发数据不变；已通过本地编译与构建验证，没有在真机上做完整交互测试
 - v22.6 只交换前两颗颜色在预览和颜色区的显示顺序，编号恢复 1–4；已通过本地编译与构建验证，没有在真机上做完整交互测试
 - v22.7 的 Android 15 / OOS5 路径只做全量包静态核对与本地构建验证，没有在 Android 15 真机上实测
-- 系统光效总开关是单独一套（`vivo_rear_lighting_effects_state`），和官方页面那个开关不是一回事
+- 系统光效总开关是单独一套（`vivo_rear_lighting_effects_state`），与官方页面上的开关相互独立
 - 临时 root：重启后要手动拉起执行器
 - 安装必须走 `/data/local/tmp`，不能从 `/sdcard` 直接装
 
@@ -566,9 +563,9 @@ cd /data/adb/monster_halo_pub && setsid ./halo_hook_pub >halo_hook_pub.log 2>&1 
 
 ---
 
-## 十、一句话总结
+## 十、总结
 
-**APK 是遥控器，执行器是手，SharedPreferences 是那根线，312/304 字节是灯听得懂的方言，ptrace 是按住官方 HAL 不让它关灯的那只手。**
+APK 负责界面、参数保存和状态显示；执行器通过 SharedPreferences 文件接收参数，向 `/dev/vlight` 发送 312/304 字节命令，用 ptrace 拦截官方 HAL 的 STOP，并把状态写回给 APK。
 
 ---
 

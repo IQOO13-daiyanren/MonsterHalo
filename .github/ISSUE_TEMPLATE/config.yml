@@ -2,10 +2,10 @@ blank_issues_enabled: false
 contact_links:
   - name: 使用说明与适用范围（README）
     url: https://github.com/IQOO13-daiyanren/MonsterHalo/blob/main/README.md
-    about: 安装步骤、支持机型、风险提示与隐私说明
+    about: 安装步骤、支持机型和已知限制
   - name: 技术文档与已知问题（docs/）
     url: https://github.com/IQOO13-daiyanren/MonsterHalo/tree/main/docs
     about: 协议与驱动逆向笔记、已知问题、FAQ
   - name: 贡献指南（CONTRIBUTING.md）
     url: https://github.com/IQOO13-daiyanren/MonsterHalo/blob/main/CONTRIBUTING.md
-    about: 提交 issue / PR 的流程、本地测试命令与隐私红线
+    about: 提交 issue / PR 的流程、本地测试命令与隐私要求

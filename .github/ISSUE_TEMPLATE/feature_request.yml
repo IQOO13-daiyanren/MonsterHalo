@@ -7,9 +7,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        > 先看看 [README](https://github.com/IQOO13-daiyanren/MonsterHalo/blob/main/README.md) 与 [docs/](https://github.com/IQOO13-daiyanren/MonsterHalo/tree/main/docs) 里是否已有相关说明。
+        > 先看 [README](https://github.com/IQOO13-daiyanren/MonsterHalo/blob/main/README.md) 与 [docs/](https://github.com/IQOO13-daiyanren/MonsterHalo/tree/main/docs) 里是否已有相关说明。
 
-        **隐私提醒**：请不要贴账号、手机号、序列号、IMEI、MAC 地址、密码、token 或含这些信息的截图。
+        Issue 里不要贴账号、手机号、序列号、IMEI、MAC 地址、密码、token 或含这些信息的截图。
 
   - type: textarea
     id: problem
@@ -65,6 +65,6 @@ body:
     id: additional
     attributes:
       label: 其他补充
-      description: 截图请先打码；日志请先脱敏
+      description: 截图先打码，日志先脱敏
     validations:
       required: false

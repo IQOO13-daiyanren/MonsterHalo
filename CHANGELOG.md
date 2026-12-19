@@ -1,22 +1,15 @@
-# 版本记录（CHANGELOG）
-
-本文件记录 Monster Halo 对外版（包名 `com.monsterhalo.pub`）的版本变更。v22.9 起，[README](README.md) 只保留当前状态；旧版本记录完整保留在本文件。
-
-> v22.2 及更早版本把界面里的 Type 0–10 称作官方 WorkMode，并把 7–10 当作可用灯效；v22.3 已按实际效果重命名，并把 7–10 置灰。旧版本记录保留当时的写法。
+# 版本记录
 
 ### v22.9（versionCode 237）- 2026-12-19
 
-- 版本号：v22.9（versionCode 237），执行器 `halo_hook_pub` 22.9。
-- App（低调版本/协议显示）：在「高级参数」底部用不显眼的小字分两行显示 App 版本、内置执行器版本、运行中执行器版本和协议（如 `App 22.9（237） · 内置执行器 22.9` / `运行执行器 22.9 · 协议 312B`；未连接时显示 `运行执行器 未连接 · 协议 —`）；运行版本与内置版本不一致时，运行版本后加「（可更新）」。执行器状态 JSON 新增 `hook_version` 与 `proto`（`312` / `304` / `unknown`），APK 通过 `app/assets/halo_hook_pub.version` 记录内置执行器版本。仅当已连接、且运行版本缺失或与内置版本不一致时，在状态胶囊内以更小更淡的第二行显示「执行器可更新」，不弹窗；基础状态与状态点颜色不变。升级 App 后旧执行器进程不会自动替换，需要在 App 里重装/重启执行器。
-- App（本地体检包）：在「高级参数」底部新增「生成本地体检包」；点击后后台采集（su 只读 filter 与日志，可能等待 root 授权），弹出「本地体检包」预览对话框，可「复制」「保存」「分享」「关闭」。内容含设备与系统信息、内核、App 版本、内置与运行执行器版本、协议、版本检查、状态 JSON 原文、root 读取状态、filter 和日志尾部；root 字段取不到时注明原因。保存优先写「下载/MonsterHalo/halo_report_<日期-时间-毫秒>.txt」（Android 10+ 走 MediaStore，无需存储权限），失败回退 App 外部私有目录；分享走系统文本分享。体检包只在本机生成、不自动上传、不新增权限，不含账号/序列号/IMEI；开头写明「Monster Halo 本地体检包」「仅本机生成，分享前自行检查」和不会自动上传的说明。
-- 执行器：状态 JSON 追加 `hook_version` 字段与 `proto` 字段（`g_proto_v6 < 0` 为 `unknown`，`0` 为 `312`，`1` 为 `304`）；其余字段与顺序不变，旧 App 的读取不受影响。`build-hook.sh` 从源码 `HALO_VERSION` 生成 `app/assets/halo_hook_pub.version`，并重建 `halo_hook_pub` 与哈希清单。
-- App（解析拆分与测试）：把时序解析、`stages2` 解析、状态 JSON 读取、体检包文本渲染等纯逻辑抽为不依赖 Android 的 `Stage`、`StageCodec`、`HaloStatus`、`HealthReport` 类，`MainActivity` 调用，行为保持一致；新增 `tests/HaloLogicTest.java`（461 项检查）并接入 `tests/run-tests.sh`，与 C 测试一起运行，不依赖第三方库，JDK 17 可跑。
-- 工程：新增 GitHub Actions 工作流（`.github/workflows/ci.yml`），在 push / pull_request 上运行 `./tests/run-tests.sh`（C 测试与纯 Java 解析测试），并校验 `src/halo_hook_pub.sha256` 与 `app/assets/halo_hook_pub`、`app/assets/halo_hook_pub.version` 与源码 `HALO_VERSION`、以及 `SHA256SUMS` 一致；工作流只给 `contents: read`，不配置签名密钥、token 或 secret，不构建或发布 APK，不接触用户设备。
-- 工程：新增 GitHub Issue 表单（`.github/ISSUE_TEMPLATE/`）：Bug 表单要求填写机型、系统构建号、Android/SDK、App 版本、运行中执行器版本、协议、filter、是否 root、复现步骤、期望/实际，并注明不要贴账号、序列号等隐私；另有 feature request 表单与 `config.yml`。
-- 工程：新增 [CONTRIBUTING.md](CONTRIBUTING.md)，说明 Issue/PR 流程、隐私红线、本地测试命令、构建前置、文档与测试约定。
-- 文档：README 拆分精简；旧版本记录完整移入本文件；详细使用、构建、兼容性分别移入 [docs/USAGE.md](docs/USAGE.md)、[docs/BUILD.md](docs/BUILD.md)、[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)；新增 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)、[docs/FAQ.md](docs/FAQ.md) 和 [docs/README.md](docs/README.md) 文档索引。
-- 明确不做：App 启动固件矩阵（不在启动时扫描或提示固件版本）。
-- 未验证项不变：iQOO 15（V2505A）未在任何真机上测试；Android 15 / OriginOS 5 仅全量包静态核对，未真机实测；Type 7–10 当前不可用。详见 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)。
+- 版本 22.9 / versionCode 237，执行器 `halo_hook_pub` 22.9。
+- App 在「高级参数」底部显示 App 版本、内置执行器版本、运行执行器版本和协议。运行版本与内置版本不一致时，状态栏第二行显示「执行器可更新」，不弹窗。
+- 新增本地体检包。内容含设备与系统信息、内核、版本、协议、状态 JSON、filter 和日志尾部；保存在「下载/MonsterHalo」，失败时回退 App 外部私有目录。只在本机生成，复制、保存、分享由用户手动操作，不自动上传。App 权限仍只有 `VIBRATE`。
+- 执行器状态 JSON 增加 `hook_version`、`proto`（`unknown` / `312` / `304`）。`build-hook.sh` 从 `HALO_VERSION` 生成 `app/assets/halo_hook_pub.version`，并检查对外版和自用版源码的版本一致。
+- `MainActivity` 中的时序、stages2 和状态 JSON 解析移到 `Stage`、`StageCodec`、`HaloStatus`、`HealthReport`。新增 461 项 Java 测试，接入 `tests/run-tests.sh`。
+- 新增 GitHub Actions：运行 C/Java 测试，校验执行器哈希、版本文件和 `SHA256SUMS`。新增 Issue 表单和 `CONTRIBUTING.md`。
+- README 缩短，版本记录移到本文件。新增 docs/USAGE、FAQ、KNOWN-ISSUES、COMPATIBILITY、BUILD 和 docs 索引。
+- 未做 App 启动固件矩阵。iQOO 15 未真机测试，Android 15/OOS5 仅静态核对，Type 7–10 未接入。
 
 ### v22.8（versionCode 236）- 2026-12-19
 
@@ -58,7 +51,7 @@
 
 ### v22.3（versionCode 228）- 2026-12-19
 
-- 灯效：查明界面里的 Type 0–10 不是官方 WorkMode 编号，而是底层灯效类型；Type 0–6 的实际效果是常亮、呼吸、呼吸循环、跑马、跑马循环、流光、流光循环。界面现在显示实际效果名，不再假装它们是 WorkMode 编号。
+- 灯效：界面里的 Type 0–10 是底层灯效类型，不是官方 WorkMode 编号；Type 0–6 的实际效果是常亮、呼吸、呼吸循环、跑马、跑马循环、流光、流光循环。界面现在显示实际效果名，不再假装它们是 WorkMode 编号。
 - 灯效：Type 7–10 当前这条控制方式调不了，选择列表里改为置灰不可用；旧的 Type 7–10 自定义模块不再显示，旧分段里用到 7–10 的官方段会在打开 App 时清理。原来的 Type 0–6 模块和分段继续可用。
 - 灯效：常亮不看快慢；官方呼吸类只用第一颗灯的颜色和快慢；跑马/流光类才逐颗使用四颗灯的参数。模块编辑和多段编辑会直接写明，并把不适用的滑块置灰。
 - 文档：补上 OOS6 与 OOS7 的模式集合差异（OOS6 没有激光，OOS7 有 WorkMode 9/10，但当前控制方式未接入）；更正了常亮/呼吸/跑马/流光的编号对应关系。修正 OOS6 笔记里把 `/dev/blight` 的 `0x4020760F` 误写成 vlight STOP 的说法，vlight 的 STOP 是 `0x760F`。
@@ -69,7 +62,7 @@
 - 多段：每一段可以选择预设灯效，也可以选择官方灯效（0–10），不再限定只用原来的预设。
 - 多段：每一段的四颗灯颜色可以分别改，每颗灯的快慢也可以分别调；这一段亮多久单独设置。
 - 多段界面不使用“时序”等内部说法，改为“每颗灯的快慢”“这一段亮多久”，并直接写明：往右调大更慢，往左调小更快；四颗灯设成不一样会前后错开，像流动或拖尾。
-- 兼容：新格式写入 `stages2`，同时继续写旧 `stages`；旧配置或旧执行器仍能读取，损坏的 `stages2` 会回退旧格式。原有每次保存、最多 8 段、长按管理和恢复默认等行为不变。
+- 兼容：新格式写入 `stages2`，并继续写旧 `stages`；旧配置或旧执行器仍能读取，损坏的 `stages2` 会回退旧格式。原有每次保存、最多 8 段、长按管理和恢复默认等行为不变。
 - 执行器：旧预设段未手动改快慢时继续按原效果自动变化；手动调快慢后按四颗灯各自设置；官方灯效段使用该段自己的四颗灯快慢。
 - 版本号：v22.2（versionCode 227）。
 

@@ -1,12 +1,12 @@
 # iQOO 15（V2505A）vlight 全量包取证与接口笔记
 
-日期：2026-12-19。对象是 iQOO 15 海外全量包 `PD2505F_EX_A_16.0.22.3.W20`（Android 16 / OriginOS 6），以及国行增量包 `17.1.11.14.W10`。这是一份静态取证笔记，不是真机验证报告。
+日期：2026-12-19。对象是 iQOO 15 海外全量包 `PD2505F_EX_A_16.0.22.3.W20`（Android 16 / OriginOS 6），以及国行增量包 `17.1.11.14.W10`。结论来自静态取证，未做真机验证。
 
 ## 结论
 
 - 后盖能量光环是 **4 颗 RGB 灯珠**（硬件侧确认）；每颗可以独立给颜色。芯片本身是 AW22127B，规格支持最多 9 组 RGB（27 颗单色 LED），但本机只装了 4 颗。
-- 官方自定义四灯的 HAL 入口是 `setMutiLightEffect`，最终只发 **一条 312 字节 ioctl：`0xC1387612`**。不是 304。
-- `/dev/vlight` 驱动只认 312 字节自定义命令；1–10 个灯位都接受，当前 App 发 4 个，正好。
+- 官方自定义四灯的 HAL 入口是 `setMutiLightEffect`，最终只发 **一条 312 字节 ioctl：`0xC1387612`**，未使用 304 字节命令。
+- `/dev/vlight` 驱动只认 312 字节自定义命令；1–10 个灯位都接受，当前 App 发 4 个。
 - 官方 `vlight-service` 启动时调用 `ABinderProcess_setThreadPoolMaxThreadCount(0)`，单线程，满足执行器 attach 要求。
 - 普通官方预设不是 312，会走 40 / 20 / 32 / 4 字节命令；拾音走 72 字节。当前 App 只做自定义四灯，但 `filter=block` 必须把这些官方状态命令一并拦截，否则官方可能覆盖四灯效果。
 - 原始全量包已删除；关键二进制、官方框架 JAR、反编译接口和本笔记保存在 `iQOO-vlight-interface-backup-20261219.tar.zst`。
@@ -18,7 +18,7 @@
 - 型号：`V2505A`（国行）；全量包是 `PD2505F`（海外）。
 - 系统：Android 16 / OriginOS 6；AIDL V2。
 - 芯片：AW22127B；驱动 `leds-aw22xxx.ko`，vermagic `6.12.58-android16-6-gb54faf65b71c-4k`。
-- 影响：`support_light_type=6`、`light_item_nfc=true` 等属于灯效类型/功能开关，**不是灯珠数量**，不能拿来当“6 颗灯”。
+- 说明：`support_light_type=6`、`light_item_nfc=true` 等属于灯效类型/功能开关，**与灯珠数量无关**，不能当作“6 颗灯”。
 
 ## 2. 官方软件链路
 
@@ -37,7 +37,7 @@ Settings / GameCube / system UI
 
 补充：
 
-- `/system/bin/vlightstore` 只读写 `/dev/block/by-name/reserved` 里的 `DynamicLight-store` 数据，不是灯控协议。
+- `/system/bin/vlightstore` 只读写 `/dev/block/by-name/reserved` 里的 `DynamicLight-store` 数据，不属于灯控协议。
 - Settings 里有 `VivoLightManagerServiceWrapper`、`VLightEffectUtils`；GameCube / vivogame / SystemUI / GlobalAnimation / VivoDaemonService 也引用 `VivoLightManager` 或 `VLightEffectUtils`。这些是高层调用方，不直接发 ioctl。
 - `VivoLightManager` 的公开高层接口包括 `hasLight`、`getLightCase`、`getLightType`、`startLight`、`startLightByDuration`、`startLightByTimes`、`startLightForGame`、`startLightForIncoming`、`stopLightAll`、`stopLightById`、`stopLightByLightType`、`updateBrightnessById` 等。四灯独立颜色最终仍由 `VivoLightManagerService` / `DualLightHalWrapper` 转成 vendor AIDL 的多灯状态。
 
@@ -51,7 +51,7 @@ Settings / GameCube / system UI
 - `led_list_len` 校验范围 1–10；App 发 4。
 - `led_single` 每项 28 字节：`ledNo`、`argb`、`riseTime`、`onTime`、`fallTime`、`offTime`、`relativeTime`。
 - 低层类型 0–6 都有处理分支：常亮、呼吸、呼吸循环、跑马、跑马循环、流光、流光循环。官方 `WorkMode` 还包含 `FLASH` 和 `FLASH_CYCLE`，不用于多灯自定义。
-- `Imax==0` 时驱动默认 30mA / 25mA / 25mA，不会因 App 不填 Imax 直接熄灭。官方会写入由亮度算出的 Imax；当前 App 依赖默认电流，这是亮度/电流精度的差异，不是命令号错误。
+- `Imax==0` 时驱动默认 30mA / 25mA / 25mA，不会因 App 不填 Imax 直接熄灭。官方会写入由亮度算出的 Imax；当前 App 依赖默认电流，这是亮度/电流精度差异，命令号正确。
 - 官方 HAL 的 `fallback` 字段放在 312 的 +0x124；当前 App 该位置始终发 `repeat = -1`，与官方“无 fallback”哨兵一致。
 
 ## 4. 官方 AIDL（V2）
@@ -138,7 +138,7 @@ Settings / GameCube / system UI
 - `0xC0487616`，72 字节：驱动侧是 `led_audio_config`，官方拾音/音频路径使用。
 - 本次服务代码中未看到 `0x760A` 的调用；驱动里虽有该号分支，不能把它当作当前官方常规行为。
 
-官方 `setMutiLightEffect` 的函数区间约在 `0x6890–0x737c`。它构造 312 字节包，随后只执行一次 `ioctl(0xC1387612)`；没有先发 STOP/PREBAKE/PARAMS。也就是说，当前 App 只发 312 的做法，与该官方路径的底层行为一致。
+官方 `setMutiLightEffect` 的函数区间约在 `0x6890–0x737c`。它构造 312 字节包，随后只执行一次 `ioctl(0xC1387612)`；没有先发 STOP/PREBAKE/PARAMS。当前 App 只发 312 的做法与该官方路径的底层行为一致。
 
 ## 6. App 当前适配与差异
 
@@ -168,11 +168,11 @@ Settings / GameCube / system UI
 - iQOO 15 `vivo-framework.jar`：`7f0c88bef70f12e2d7a9beb8171f0b31d55f6ef3a149d45c2f115bcfe9040999`
 - 正式 APK：`616134d5301b90920a2a90e74bb66694ee881c872c318fd9e421ef5589a010ef`
 
-## 9. 删除与重拉
+## 9. 删除与重新获取
 
 删除的是原始固件大文件：iQOO 15 海外 zip、国行增量 zip、iQOO 15 的 `vendor`/`system` 展开树，以及 iQOO 13 的 OOS5/OOS6 全量包、payload 和 OOS7 提取目录。保留项目源码、正式 APK、文档和本备份包。
 
-以后重拉时按以下识别：
+以后重新获取时按以下识别：
 
 - iQOO 15 海外：`iqoo15-global-16.0.22.3.W20.zip`，15,013,035,128 字节。
 - iQOO 15 国行增量：`iqoo15-cn-17.1.11.14.W10.zip`，5,290,884,838 字节；需要 `16.0.30.23.W10` 底座才能还原完整 vendor。
