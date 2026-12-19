@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: 测试与资产校验
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: 安装 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: 运行回归测试（C + 纯 Java）
+        run: ./tests/run-tests.sh
+
+      - name: 校验执行器哈希清单与资产一致
+        run: |
+          set -euo pipefail
+          if [ ! -s src/halo_hook_pub.sha256 ]; then
+            echo "缺少 src/halo_hook_pub.sha256" >&2
+            exit 1
+          fi
+          if ! grep -Eq '[[:space:]]app/assets/halo_hook_pub$' src/halo_hook_pub.sha256; then
+            echo "src/halo_hook_pub.sha256 必须登记 app/assets/halo_hook_pub" >&2
+            exit 1
+          fi
+          # 从仓库根目录按清单逐项校验；路径或哈希不符都会失败。
+          sha256sum --strict -c src/halo_hook_pub.sha256
+
+      - name: 校验执行器版本与源码 HALO_VERSION 一致
+        run: |
+          set -euo pipefail
+          version_file="app/assets/halo_hook_pub.version"
+          if [ ! -s "$version_file" ]; then
+            echo "缺少 $version_file（应由 ./build-hook.sh 生成）" >&2
+            exit 1
+          fi
+          src_version="$(sed -nE 's/^[[:space:]]*#define[[:space:]]+HALO_VERSION[[:space:]]+"([^"]+)".*/\1/p' src/halo_hook_pub.c | head -n 1)"
+          asset_version="$(tr -d '[:space:]' < "$version_file")"
+          if [ -z "$src_version" ]; then
+            echo "无法从 src/halo_hook_pub.c 读取 HALO_VERSION" >&2
+            exit 1
+          fi
+          if ! printf '%s' "$asset_version" | grep -Eq '^[0-9]+(\.[0-9]+)+$'; then
+            echo "$version_file 应为纯版本号（如 22.9），实际为：'$asset_version'" >&2
+            exit 1
+          fi
+          if [ "$src_version" != "$asset_version" ]; then
+            echo "执行器版本不一致：$version_file=$asset_version，HALO_VERSION=$src_version" >&2
+            echo "请在重新构建执行器后同步提交 app/assets/halo_hook_pub.version" >&2
+            exit 1
+          fi
+          echo "执行器版本一致：$asset_version"
+
+      - name: 校验发布校验和清单
+        run: |
+          set -euo pipefail
+          # 同时覆盖 app/assets/halo_hook_pub 与 HaloControlPub.apk，防止 APK/校验和滞后。
+          sha256sum --strict -c SHA256SUMS

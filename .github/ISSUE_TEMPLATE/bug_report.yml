@@ -1,0 +1,165 @@
+name: Bug 报告
+description: 安装、启动、连接、灯效、兼容性或界面问题
+title: "[Bug] "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > 提交前请先看 [README](https://github.com/IQOO13-daiyanren/MonsterHalo/blob/main/README.md) 的适用范围、风险提示，以及 [docs/](https://github.com/IQOO13-daiyanren/MonsterHalo/tree/main/docs) 里的已知问题与 FAQ。
+
+        **隐私红线**：不要填写账号、手机号、序列号、IMEI、MAC 地址、锁屏密码、Wi-Fi 名称等个人敏感信息。
+        体检包只在本机生成、不会自动上传；请**直接粘贴文本**，不要上传文件、压缩包或未打码截图。粘贴前请自行检查，删掉不想公开的内容。
+
+  - type: input
+    id: device_model
+    attributes:
+      label: 机型
+      description: App 只支持 iQOO 13（V2408A）与 iQOO 15（V2505A）；请填写完整型号
+      placeholder: iQOO 13（V2408A）
+    validations:
+      required: true
+
+  - type: input
+    id: system_build
+    attributes:
+      label: 系统构建号
+      description: 设置 → 关于手机中的完整版本号；体检包里也有「系统构建号」
+      placeholder: PD2408D_A_17.2.13.3.W10
+    validations:
+      required: true
+
+  - type: input
+    id: android_sdk
+    attributes:
+      label: Android 版本 / SDK
+      description: 例如 Android 17（SDK 37）
+      placeholder: Android 17（SDK 37）
+    validations:
+      required: true
+
+  - type: input
+    id: app_version
+    attributes:
+      label: App 版本
+      description: 高级参数里显示的小字版本，或安装包的版本名 / versionCode
+      placeholder: 22.9（versionCode 237）
+    validations:
+      required: true
+
+  - type: input
+    id: running_hook_version
+    attributes:
+      label: 运行中执行器版本
+      description: 高级参数里的「运行中执行器版本」；没有运行就写「未运行」
+      placeholder: 22.9 / 未运行 / 不显示
+    validations:
+      required: true
+
+  - type: dropdown
+    id: protocol
+    attributes:
+      label: 协议
+      description: 高级参数里显示的协议（执行器状态里的 proto）
+      options:
+        - 请选择（必填）
+        - "312"
+        - "304"
+        - unknown
+        - 未运行 / 不清楚
+    validations:
+      required: true
+
+  - type: input
+    id: filter
+    attributes:
+      label: filter
+      description: /data/adb/monster_halo_pub/filter 的内容；默认是 pass-system
+      placeholder: pass-system
+    validations:
+      required: true
+
+  - type: dropdown
+    id: rooted
+    attributes:
+      label: 是否 root
+      description: 本项目需要临时内核 root（如 KernelSU），重启后会失效
+      options:
+        - 请选择（必填）
+        - 是（临时内核 root）
+        - 是（其他 root 方式）
+        - 否
+        - 不确定
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 按顺序写清每一步操作，以及大概多久 / 多大概率出现
+      placeholder: |
+        1. 打开 App，点击「一键启动」
+        2. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望结果
+      description: 你觉得应该发生什么
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+      description: 实际现象、报错文字、状态行显示内容、重启后是否仍出现
+    validations:
+      required: true
+
+  - type: dropdown
+    id: diagnostics_exported
+    attributes:
+      label: 是否已从「高级参数」导出体检包
+      description: 体检包仅在本机生成，不会自动上传；请把文本粘贴到下一栏（贴文本，不上传文件）
+      options:
+        - 请选择（必填）
+        - 已导出，文本见下方
+        - 已导出，但不方便提供
+        - 未导出（找不到入口或导出失败）
+        - 不确定
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics_text
+    attributes:
+      label: 体检包文本（粘贴，不要上传）
+      description: 在「高级参数」导出体检包后，把文本直接粘贴到这里；不要上传文件或压缩包，粘贴前先检查并脱敏
+      render: text
+      placeholder: |
+        （粘贴体检包文本；如未导出可留空）
+        ——仅本机生成，分享前自行检查——
+    validations:
+      required: false
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: 其他补充
+      description: 已尝试过哪些操作（如「重装 / 重启执行器」）、相关日志片段（先脱敏）
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: privacy_check
+    attributes:
+      label: 隐私确认
+      options:
+        - label: 我已检查以上内容，不含账号、手机号、序列号、IMEI 等个人敏感信息
+          required: true

@@ -11,15 +11,23 @@ package com.monsterhalo;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Insets;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -49,7 +57,7 @@ import java.util.List;
 public class MainActivity extends Activity {
 
     // ---- 模式表 ----
-    private static final int[] EFF_MODE = {0, 1, 2, 3, 4, 5, 6, 11};
+    private static final int[] EFF_MODE = StageCodec.PRESET_MODES;
     private static final String[] EFF_NAME = {"常亮", "呼吸", "心跳", "脉冲", "闪烁", "流光", "跑马", "关闭"};
     private static final String[] EFF_DESC = {"恒亮", "明暗", "双跳", "闪光", "频闪", "相位", "绕圈", "全灭"};
 
@@ -69,7 +77,7 @@ public class MainActivity extends Activity {
             "Type 6", "Type 7", "Type 8", "Type 9", "Type 10"
     };
     // 每个官方 type 可以有一份独立的四灯时序；保存后成为效果区里的自定义模块。
-    private static final int[] WORK_TIMING_DEFAULT = {250, 500, 750, 1000};
+    private static final int[] WORK_TIMING_DEFAULT = StageCodec.WORK_TIMING_DEFAULT;
     private final int[][][] workTiming = new int[11][4][5];
     private final boolean[] workTimingOn = new boolean[11];
     // 效果区模块顺序：p<mode> 是原有预设，w<type> 是自定义 Type 模块。
@@ -95,6 +103,9 @@ public class MainActivity extends Activity {
     private boolean stagesOn = true;
     private boolean savePending = false;
     private final List<Stage> stages = new ArrayList<Stage>();
+    private String appVersionLabel;
+    private String builtinHookVersion;
+    private boolean reportGenerating = false;
 
     // ---- 控件 ----
     private HaloPreview preview;
@@ -112,6 +123,7 @@ public class MainActivity extends Activity {
     private TextView advToggle;
     private TextView tourBtn;
     private TextView statusText;
+    private TextView versionInfoText;
     private View statusDot;
     private LinearLayout connectRow;
     private TextView connectBtn;
@@ -123,21 +135,9 @@ public class MainActivity extends Activity {
     private final Handler uiThread = new Handler(Looper.getMainLooper());
     private long lastTick = 0;
 
-    // 多段里每一段：预设或官方灯效、四颗灯各自颜色、是否手动调快慢。
-    private static final int STAGE_PRESET = 0;
-    private static final int STAGE_OFFICIAL = 1;
-
-    static class Stage {
-        int kind = STAGE_PRESET;
-        int value;              // 预设 mode 或底层灯效编号 0-10（当前只用 0-6）
-        int ms = 2000;
-        boolean timingOn;       // 是否手动调四颗灯的快慢
-        int[] colors = new int[4];
-        int[][] timing = new int[4][5];
-
-        Stage() {
-        }
-    }
+    // 多段里每一段的数据在 Stage.java（纯 Java，解析见 StageCodec）。
+    private static final int STAGE_PRESET = Stage.KIND_PRESET;
+    private static final int STAGE_OFFICIAL = Stage.KIND_OFFICIAL;
 
     // ---------------- 生命周期 ----------------
 
@@ -146,6 +146,8 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         ui = new Ui(this);
         sp = getSharedPreferences("halo", 0);
+        appVersionLabel = HealthPack.appVersionLabel(this);
+        builtinHookVersion = HealthPack.builtinHookVersion(this);
         load();
         buildUi();
         refreshAll();
@@ -491,6 +493,8 @@ public class MainActivity extends Activity {
         chip.addView(statusDot, new LinearLayout.LayoutParams(ui.dp(7), ui.dp(7)));
 
         statusText = ui.text("连接", 11f, Ui.SUB);
+        // “执行器可更新”会作为同一状态文本的第二行小字追加，行距留一点点，避免挤在一起。
+        statusText.setLineSpacing(ui.dp(1), 1f);
         LinearLayout.LayoutParams stp = new LinearLayout.LayoutParams(-2, -2);
         stp.leftMargin = ui.dp(6);
         chip.addView(statusText, stp);
@@ -829,85 +833,22 @@ public class MainActivity extends Activity {
 
     private void initWorkTimingDefaults() {
         for (int t = 0; t <= 10; t++) {
-            for (int lamp = 0; lamp < 4; lamp++) {
-                for (int j = 0; j < 4; j++) {
-                    workTiming[t][lamp][j] = WORK_TIMING_DEFAULT[lamp];
-                }
-                workTiming[t][lamp][4] = 0;
-            }
+            StageCodec.fillDefaultTiming(workTiming[t]);
             workTimingOn[t] = false;
         }
     }
 
-    private String formatLampTiming(int[] t) {
-        return t[0] + "," + t[1] + "," + t[2] + "," + t[3] + "," + t[4];
-    }
-
     private String formatWorkTiming(int type) {
-        StringBuilder sb = new StringBuilder();
-        for (int lamp = 0; lamp < 4; lamp++) {
-            if (lamp > 0) sb.append(';');
-            sb.append(formatLampTiming(workTiming[type][lamp]));
-        }
-        return sb.toString();
-    }
-
-    private boolean parseLampTiming(String s, int[] out) {
-        if (s == null) return false;
-        String[] f = s.trim().split("\\s*,\\s*");
-        if (f.length != 5) return false;
-        try {
-            for (int i = 0; i < 5; i++) {
-                int v = Integer.parseInt(f[i]);
-                if (v < 0 || v > 60000) return false;
-                out[i] = v;
-            }
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    private boolean parseWorkTiming(String s, int[][] out) {
-        if (s == null) return false;
-        String[] rows = s.trim().split(";");
-        if (rows.length != 4) return false;
-        for (int lamp = 0; lamp < 4; lamp++) {
-            if (!parseLampTiming(rows[lamp], out[lamp])) return false;
-        }
-        return true;
+        return StageCodec.formatWorkTiming(workTiming[type]);
     }
 
     /** 每个官方 type 一份四灯时序；保存后刷新效果区，同 type 只保留一个模块。 */
-    private int timingSliderMs(int progress) {
-        return (progress + 1) * 50;
-    }
-
-    private int timingMsToProgress(int ms) {
-        int v = Math.max(50, Math.min(10000, ms));
-        return Math.max(0, Math.min(199, (v + 25) / 50 - 1));
-    }
-
     private String timingSeconds(int ms) {
         return String.format("%.2f 秒", ms / 1000f);
     }
 
-    private void fillStageTimingDefault(int[][] timing) {
-        for (int lamp = 0; lamp < 4; lamp++) {
-            for (int j = 0; j < 4; j++) timing[lamp][j] = WORK_TIMING_DEFAULT[lamp];
-            timing[lamp][4] = 0;
-        }
-    }
-
     private Stage newPresetStage(int mode, int ms) {
-        Stage s = new Stage();
-        s.kind = STAGE_PRESET;
-        s.value = mode;
-        s.ms = ms;
-        s.timingOn = false;
-        s.colors = cols.clone();
-        fillStageTimingDefault(s.timing);
-        return s;
+        return StageCodec.newPresetStage(mode, ms, cols);
     }
 
     private String stageEffectTitle(int kind, int value) {
@@ -932,75 +873,6 @@ public class MainActivity extends Activity {
             timing = "快慢跟随灯效";
         }
         return String.format("亮 %.1f 秒", s.ms / 1000f) + " · " + timing;
-    }
-
-    /** 旧执行器/旧版 App 仍读 stages；新执行器优先读 stages2。 */
-    private String stageLegacyString(Stage s) {
-        int color = (s.colors != null && s.colors.length == 4) ? s.colors[0] : cols[0];
-        return s.value + ":" + String.format("%06X", color & 0xFFFFFF) + ":" + s.ms;
-    }
-
-    private String stage2String(Stage s) {
-        StringBuilder b = new StringBuilder();
-        b.append(s.kind).append(',')
-                .append(s.value).append(',')
-                .append(s.ms).append(',')
-                .append((s.kind == STAGE_OFFICIAL || s.timingOn) ? 1 : 0);
-        for (int i = 0; i < 4; i++) {
-            b.append(',').append(String.format("%08X", s.colors[i]));
-        }
-        for (int lamp = 0; lamp < 4; lamp++) {
-            for (int j = 0; j < 5; j++) {
-                b.append(',').append(s.timing[lamp][j]);
-            }
-        }
-        return b.toString();
-    }
-
-    /** 返回 null 表示 stages2 结构非法，调用方应回退旧 stages。 */
-    private List<Stage> parseStages2(String s) {
-        List<Stage> out = new ArrayList<Stage>();
-        if (s == null || s.length() == 0) return out;
-        if (s.length() >= 4096) return null;
-        String[] parts = s.split(";");
-        if (parts.length > 8) return null;
-        for (String part : parts) {
-            String[] f = part.split(",", -1);
-            if (f.length != 28) return null;
-            try {
-                int kind = Integer.parseInt(f[0]);
-                int value = Integer.parseInt(f[1]);
-                int ms = Integer.parseInt(f[2]);
-                boolean timingOn = Integer.parseInt(f[3]) != 0;
-                if (kind != STAGE_PRESET && kind != STAGE_OFFICIAL) return null;
-                if (ms < 500 || ms > 30000) return null;
-                if (kind == STAGE_PRESET) {
-                    if (!isPresetModeValue(value)) return null;
-                } else {
-                    if (value < 0 || value > 10) return null;
-                    timingOn = true;
-                }
-                Stage st = new Stage();
-                st.kind = kind;
-                st.value = value;
-                st.ms = ms;
-                st.timingOn = timingOn;
-                for (int i = 0; i < 4; i++) {
-                    long c = Long.parseLong(f[4 + i], 16);
-                    if (c < 0 || c > 0xFFFFFFFFL) return null;
-                    st.colors[i] = (int) c;
-                }
-                for (int i = 0; i < 20; i++) {
-                    int t = Integer.parseInt(f[8 + i]);
-                    if (t < 0 || t > 60000) return null;
-                    st.timing[i / 5][i % 5] = t;
-                }
-                out.add(st);
-            } catch (Exception e) {
-                return null;
-            }
-        }
-        return out;
     }
 
     /** 统一的模块编辑：名称、四灯滑块都可以不改，最后点一次保存才生成/更新模块。 */
@@ -1053,7 +925,7 @@ public class MainActivity extends Activity {
         final int[] values = new int[4];
         for (int lamp = 0; lamp < 4; lamp++) {
             final int li = lamp;
-            int initial = timingSliderMs(timingMsToProgress(workTiming[type][lamp][0]));
+            int initial = StageCodec.timingSliderMs(StageCodec.timingMsToProgress(workTiming[type][lamp][0]));
             values[lamp] = initial;
             boolean usable = timingSupport == 4 || (timingSupport == 1 && lamp == 0);
 
@@ -1068,13 +940,13 @@ public class MainActivity extends Activity {
             titleRow.addView(value);
             box.addView(titleRow, ui.lp(-1, -2, 8, 0));
 
-            SeekBar slider = ui.slider(199, timingMsToProgress(initial));
+            SeekBar slider = ui.slider(199, StageCodec.timingMsToProgress(initial));
             slider.setEnabled(usable);
             slider.setAlpha(usable ? 1f : 0.4f);
             slider.setOnSeekBarChangeListener(new SimpleSeek() {
                 @Override
                 public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
-                    int ms = timingSliderMs(progress);
+                    int ms = StageCodec.timingSliderMs(progress);
                     values[li] = ms;
                     value.setText(timingSeconds(ms));
                     if (fromUser) tick();
@@ -1299,6 +1171,172 @@ public class MainActivity extends Activity {
         });
         attachTap(stopBtn, Haptics.MEDIUM);
         advPanel.addView(stopBtn, ui.lp(-1, ui.dp(42), 0, 0));
+
+        // 本地体检包入口：只在高级参数里，生成、复制、保存、分享都由用户手动触发。
+        TextView packBtn = ui.chip("生成本地体检包", false);
+        packBtn.setTextSize(12.5f);
+        packBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                generateHealthPack();
+            }
+        });
+        attachTap(packBtn, Haptics.MEDIUM);
+        advPanel.addView(packBtn, ui.lp(-1, ui.dp(42), 12, 0));
+
+        TextView packHint = ui.text(
+                "仅本机生成，不上传；含设备/系统、状态 JSON、filter 与日志尾部。\n"
+                        + "root 项会只读读取，取不到会注明。",
+                10f, Ui.FAINT);
+        packHint.setLineSpacing(0, 1.12f);
+        advPanel.addView(packHint, ui.lp(-1, -2, 4, 0));
+
+        // 版本/协议小字：App、内置执行器、运行执行器、协议；更新状态只在顶部状态胶囊提示。
+        versionInfoText = ui.text("", 9.5f, Ui.FAINT);
+        versionInfoText.setLineSpacing(0, 1.15f);
+        advPanel.addView(versionInfoText, ui.lp(-1, -2, 12, 0));
+        updateVersionInfoUi(HaloStatus.parse(null), false);
+    }
+
+    // ---------------- 本地体检包 ----------------
+
+    /** 后台采集（root 只读读取可能等待授权），完成后弹预览；不自动上传、不自动分享。 */
+    private void generateHealthPack() {
+        if (reportGenerating) return;
+        reportGenerating = true;
+        Toast.makeText(this, "正在生成本地体检包…", Toast.LENGTH_SHORT).show();
+        final Context app = getApplicationContext();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String[] result = new String[2];
+                try {
+                    result[0] = HealthPack.buildReport(app);
+                } catch (Throwable t) {
+                    result[1] = t.getClass().getSimpleName();
+                }
+                uiThread.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        reportGenerating = false;
+                        if (isFinishing() || isDestroyed()) return;
+                        if (result[0] == null) {
+                            Toast.makeText(MainActivity.this,
+                                    "生成体检包失败：" + result[1], Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        showHealthPackDialog(result[0]);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    /** 预览体检包：复制 / 保存 / 系统分享都由用户手动点，关闭按钮关闭。 */
+    private void showHealthPackDialog(final String report) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(ui.dp(18), ui.dp(4), ui.dp(18), ui.dp(2));
+
+        TextView tip = ui.text(
+                "仅本机生成，不上传。分享前请自行检查；保存到「下载/MonsterHalo」。",
+                11f, Ui.SUB);
+        tip.setLineSpacing(0, 1.12f);
+        box.addView(tip, ui.lp(-1, -2, 0, 8));
+
+        TextView preview = ui.text(report, 9f, Ui.TEXT);
+        preview.setTypeface(Typeface.MONOSPACE);
+        preview.setTextIsSelectable(true);
+        preview.setLineSpacing(0, 1.08f);
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(true);
+        sv.setBackground(ui.round(0xFF17171C, 12));
+        sv.setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8));
+        sv.addView(preview, new ViewGroup.LayoutParams(-1, -2));
+        box.addView(sv, new LinearLayout.LayoutParams(-1, ui.dp(330)));
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        final TextView copy = ui.chip("复制", false);
+        final TextView save = ui.chip("保存", false);
+        final TextView share = ui.chip("分享", false);
+        copy.setTextSize(12.5f);
+        save.setTextSize(12.5f);
+        share.setTextSize(12.5f);
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(0, ui.dp(40), 1f);
+        ap.setMargins(ui.dp(3), ui.dp(10), ui.dp(3), 0);
+        actions.addView(copy, ap);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0, ui.dp(40), 1f);
+        bp.setMargins(ui.dp(3), ui.dp(10), ui.dp(3), 0);
+        actions.addView(save, bp);
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, ui.dp(40), 1f);
+        cp.setMargins(ui.dp(3), ui.dp(10), ui.dp(3), 0);
+        actions.addView(share, cp);
+
+        copy.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                copyHealthPack(report);
+            }
+        });
+        save.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                saveHealthPack(report);
+            }
+        });
+        share.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                shareHealthPack(report);
+            }
+        });
+        attachTap(copy, Haptics.LIGHT);
+        attachTap(save, Haptics.LIGHT);
+        attachTap(share, Haptics.LIGHT);
+        box.addView(actions);
+
+        new AlertDialog.Builder(this)
+                .setTitle("本地体检包")
+                .setView(box)
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    private void copyHealthPack(String report) {
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm == null) {
+                Toast.makeText(this, "剪贴板不可用", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            cm.setPrimaryClip(ClipData.newPlainText("Monster Halo 本地体检包", report));
+            Toast.makeText(this, "已复制体检包文本", Toast.LENGTH_SHORT).show();
+        } catch (Throwable t) {
+            Toast.makeText(this, "复制失败：" + t.getClass().getSimpleName(), Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void saveHealthPack(String report) {
+        try {
+            String where = HealthPack.saveReport(this, report);
+            Toast.makeText(this, "已保存：" + where, Toast.LENGTH_LONG).show();
+        } catch (Throwable t) {
+            Toast.makeText(this, "保存失败：" + t.getClass().getSimpleName(), Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void shareHealthPack(String report) {
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_SUBJECT, "Monster Halo 本地体检包");
+            send.putExtra(Intent.EXTRA_TEXT, report);
+            startActivity(Intent.createChooser(send, "分享本地体检包"));
+        } catch (Throwable t) {
+            Toast.makeText(this, "无法打开分享面板：" + t.getClass().getSimpleName(),
+                    Toast.LENGTH_SHORT).show();
+        }
     }
 
     // ---------------- 模块顺序与管理 ----------------
@@ -1389,8 +1427,7 @@ public class MainActivity extends Activity {
     }
 
     private boolean isPresetModeValue(int m) {
-        for (int v : EFF_MODE) if (v == m) return true;
-        return false;
+        return StageCodec.isPresetModeValue(m);
     }
 
     private boolean isPresetAvailable(int m) {
@@ -1896,11 +1933,11 @@ public class MainActivity extends Activity {
             titleRow.addView(value);
             box.addView(titleRow, ui.lp(-1, -2, 6, 0));
 
-            SeekBar bar = ui.slider(199, timingMsToProgress(lampMs[lamp]));
+            SeekBar bar = ui.slider(199, StageCodec.timingMsToProgress(lampMs[lamp]));
             bar.setOnSeekBarChangeListener(new SimpleSeek() {
                 @Override
                 public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
-                    int ms = timingSliderMs(progress);
+                    int ms = StageCodec.timingSliderMs(progress);
                     lampMs[li] = ms;
                     value.setText(timingSeconds(ms));
                     if (fromUser) tick();
@@ -2165,25 +2202,6 @@ public class MainActivity extends Activity {
         }
     };
 
-    private static int jsonInt(String s, String key, int def) {
-        if (s == null) return def;
-        String needle = "\"" + key + "\":";
-        int i = s.indexOf(needle);
-        if (i < 0) return def;
-        int j = i + needle.length();
-        while (j < s.length() && Character.isWhitespace(s.charAt(j))) j++;
-        int start = j;
-        if (j < s.length() && s.charAt(j) == '-') j++;
-        int digits = j;
-        while (j < s.length() && Character.isDigit(s.charAt(j))) j++;
-        if (digits == j) return def;
-        try {
-            return Integer.parseInt(s.substring(start, j));
-        } catch (NumberFormatException e) {
-            return def;
-        }
-    }
-
     private String readStatusText(File f) {
         try (FileInputStream in = new FileInputStream(f)) {
             byte[] b = new byte[2048];
@@ -2205,38 +2223,57 @@ public class MainActivity extends Activity {
         boolean fresh = f != null && f.exists()
                 && System.currentTimeMillis() - f.lastModified() < 8000;
         String s = fresh ? readStatusText(f) : null;
-        boolean hasAttach = s != null && s.contains("\"attached\":");
-        boolean hasIntercept = s != null && s.contains("\"intercept_ok\":");
-        boolean attached = jsonInt(s, "attached", 0) == 1;
-        boolean live = fresh && s != null && (!hasAttach || attached);
-        boolean interceptOk = hasIntercept && jsonInt(s, "intercept_ok", 0) == 1;
-        boolean verified = live && hasAttach && attached && interceptOk;
-        boolean applied = verified
-                && (!s.contains("\"apply_ok\":") || jsonInt(s, "apply_ok", 1) == 1);
+        // 状态 JSON 的宽松读取在 HaloStatus（纯 Java，有单测）；这里只保留显示语义。
+        HaloStatus st = HaloStatus.parse(fresh ? s : null);
+        boolean attached = st.attached == 1;
+        boolean live = fresh && s != null && (!st.hasAttach || attached);
+        boolean interceptOk = st.hasIntercept && st.interceptOk == 1;
+        boolean verified = live && st.hasAttach && attached && interceptOk;
+        boolean applied = verified && (!st.hasApply || st.applyOk == 1);
         int color = !live ? 0xFF6B6B75
                 : (!verified ? 0xFFFFA000 : (applied ? Ui.GREEN : 0xFFFFA000));
         setDotColor(color);
+        String base = HaloStatus.statusLabel(live, st.hasAttach, st.hasIntercept, interceptOk, applied);
         if (statusText != null) {
-            if (!live) {
-                statusText.setText("未连接");
-                statusText.setTextColor(Ui.FAINT);
-            } else if (!hasAttach || !hasIntercept) {
-                statusText.setText("旧执行器 · 未验证");
-                statusText.setTextColor(0xFFFFA000);
-            } else if (!interceptOk) {
-                statusText.setText("已连接 · 拦截异常");
-                statusText.setTextColor(0xFFFFA000);
-            } else if (!applied) {
-                statusText.setText("已连接 · 未生效");
-                statusText.setTextColor(0xFFFFA000);
-            } else {
-                statusText.setText("已连接");
-                statusText.setTextColor(Ui.GREEN);
-            }
+            int textColor = !live ? Ui.FAINT
+                    : (!verified ? 0xFFFFA000 : (applied ? Ui.GREEN : 0xFFFFA000));
+            statusText.setTextColor(textColor);
+            setStatusLine(base, live, st);
         }
+        updateVersionInfoUi(st, live);
         if (connectRow != null) {
             connectRow.setVisibility(live ? View.GONE : View.VISIBLE);
         }
+    }
+
+    /**
+     * 主状态行：基础文案保持原语义；仅当已连接、且运行版本缺失或与内置版本不一致时，
+     * 追加一行更小更淡的“执行器可更新”。不弹窗，不改状态点/文字颜色。
+     */
+    private void setStatusLine(String base, boolean live, HaloStatus st) {
+        String running = st == null ? null : st.hookVersion;
+        String text = HaloStatus.statusText(base, live, running, builtinHookVersion);
+        int nl = text == null ? -1 : text.indexOf('\n');
+        if (nl < 0) {
+            statusText.setText(text);
+            return;
+        }
+        SpannableString span = new SpannableString(text);
+        int start = nl + 1;
+        span.setSpan(new ForegroundColorSpan(Ui.FAINT), start, span.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        span.setSpan(new RelativeSizeSpan(0.82f), start, span.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        statusText.setText(span);
+    }
+
+    /** 高级参数底部小字：App / 内置执行器 / 运行执行器 / 协议。 */
+    private void updateVersionInfoUi(HaloStatus st, boolean live) {
+        if (versionInfoText == null) return;
+        String running = live && st != null ? st.hookVersion : null;
+        String proto = live && st != null ? st.proto : null;
+        versionInfoText.setText(HaloStatus.versionInfoText(
+                appVersionLabel, builtinHookVersion, running, proto, live));
     }
 
     private void setDotColor(int c) {
@@ -2301,7 +2338,7 @@ public class MainActivity extends Activity {
         }
         int[][] parsedTiming = new int[4][5];
         for (int i = 0; i <= 10; i++) {
-            if (!parseWorkTiming(readString("work_timing_" + i, ""), parsedTiming)) continue;
+            if (!StageCodec.parseWorkTiming(readString("work_timing_" + i, ""), parsedTiming)) continue;
             for (int lamp = 0; lamp < 4; lamp++) {
                 System.arraycopy(parsedTiming[lamp], 0, workTiming[i][lamp], 0, 5);
             }
@@ -2335,38 +2372,15 @@ public class MainActivity extends Activity {
         } catch (RuntimeException ignored) {
         }
         if (s2 != null) {
-            List<Stage> parsed = parseStages2(s2);
+            List<Stage> parsed = StageCodec.parseStages2(s2);
             if (parsed != null) {
                 stages.addAll(parsed);
                 loadedV2 = true;
             }
         }
         if (!loadedV2) {
-            String s = readString("stages", "");
-            if (s != null && s.length() > 0) {
-                for (String part : s.split(";")) {
-                    String[] f = part.split(":");
-                    if (f.length != 3) continue;
-                    if (stages.size() >= 8) break;
-                    try {
-                        int m = Integer.parseInt(f[0]);
-                        int ms = Integer.parseInt(f[2]);
-                        if (!isPresetModeValue(m)) continue;
-                        if (ms < 500) ms = 500;
-                        if (ms > 30000) ms = 30000;
-                        Stage st = new Stage();
-                        st.kind = STAGE_PRESET;
-                        st.value = m;
-                        st.ms = ms;
-                        st.timingOn = false;
-                        int color = (Integer.parseInt(f[1], 16) & 0xFFFFFF) | 0xFF000000;
-                        for (int i = 0; i < 4; i++) st.colors[i] = color;
-                        fillStageTimingDefault(st.timing);
-                        stages.add(st);
-                    } catch (Exception ignored) {
-                    }
-                }
-            }
+            // 旧执行器/旧版 App 仍读 stages；解析与校验在 StageCodec（纯 Java，有单测）。
+            stages.addAll(StageCodec.parseLegacyStages(readString("stages", "")));
         }
         for (int i = stages.size() - 1; i >= 0; i--) {
             Stage s = stages.get(i);
@@ -2438,9 +2452,9 @@ public class MainActivity extends Activity {
         for (int i = 0; i < stages.size(); i++) {
             Stage st = stages.get(i);
             if (i > 0) sb.append(';');
-            sb.append(stageLegacyString(st));
+            sb.append(StageCodec.stageLegacyString(st, cols[0]));
             if (i > 0) sb2.append(';');
-            sb2.append(stage2String(st));
+            sb2.append(StageCodec.stage2String(st));
         }
         e.putString("stages", sb.toString());
         e.putString("stages2", sb2.toString());

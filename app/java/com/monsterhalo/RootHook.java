@@ -185,6 +185,88 @@ public final class RootHook {
         }
     }
 
+    /** 体检包用的 root 只读结果：取不到的字段为 null，并给出原因。 */
+    public static final class Diagnostics {
+        public final boolean rootRead;
+        public final String filter;
+        public final String filterNote;
+        public final String logTail;
+        public final String logNote;
+        public final String error;
+
+        Diagnostics(boolean rootRead, String filter, String filterNote,
+                    String logTail, String logNote, String error) {
+            this.rootRead = rootRead;
+            this.filter = filter;
+            this.filterNote = filterNote;
+            this.logTail = logTail;
+            this.logNote = logNote;
+            this.error = error;
+        }
+    }
+
+    /**
+     * 体检包读取：只用固定路径、固定命令读取 filter 和日志尾部，不写执行器部署目录；
+     * 只沿用 runSu 在 App 缓存目录里落一份命令输出（读完即删）。
+     * 没 root / 没授权 / 超时 / 文件不存在都返回原因，由报告如实写明。
+     */
+    public static Diagnostics readDiagnostics(Context c, int logLines) {
+        int lines = Math.max(1, Math.min(200, logLines));
+        String su = findSu();
+        if (su == null) {
+            return new Diagnostics(false, null, null, null, null, "未找到 su（设备可能未 root 或未授权）");
+        }
+        try {
+            String cmd = "echo '@@HALO_DIAG_BEGIN@@'; "
+                    + "if [ -r /data/adb/monster_halo_pub/filter ]; then echo '@@FILTER_BEGIN@@'; "
+                    + "cat /data/adb/monster_halo_pub/filter 2>&1; echo; echo '@@FILTER_END@@'; "
+                    + "else echo '@@FILTER_MISSING@@'; fi; "
+                    + "if [ -r /data/adb/monster_halo_pub/halo_hook_pub.log ]; then echo '@@LOG_BEGIN@@'; "
+                    + "tail -n " + lines + " /data/adb/monster_halo_pub/halo_hook_pub.log 2>&1; echo; echo '@@LOG_END@@'; "
+                    + "else echo '@@LOG_MISSING@@'; fi; "
+                    + "echo '@@HALO_DIAG_END@@'";
+            Result r = runSu(c, su, cmd, 20);
+            if (r.timeout) {
+                return new Diagnostics(false, null, null, null, null, "读取超时（可能还在等 root 授权）");
+            }
+            String out = r.output == null ? "" : r.output;
+            if (!out.contains("@@HALO_DIAG_BEGIN@@") || !out.contains("@@HALO_DIAG_END@@")) {
+                if (r.exit != 0) {
+                    return new Diagnostics(false, null, null, null, null, "未获取 root（su 退出码 " + r.exit + "）");
+                }
+                return new Diagnostics(false, null, null, null, null, "未获取 root（su 无有效输出，可能未授权）");
+            }
+            String filter = null;
+            String filterNote = null;
+            String log = null;
+            String logNote = null;
+            if (out.contains("@@FILTER_MISSING@@")) {
+                filterNote = "文件不存在或不可读";
+            } else {
+                filter = section(out, "@@FILTER_BEGIN@@", "@@FILTER_END@@");
+                if (filter == null) filterNote = "读取结果不完整";
+            }
+            if (out.contains("@@LOG_MISSING@@")) {
+                logNote = "文件不存在或不可读";
+            } else {
+                log = section(out, "@@LOG_BEGIN@@", "@@LOG_END@@");
+                if (log == null) logNote = "读取结果不完整";
+            }
+            return new Diagnostics(true, filter, filterNote, log, logNote, null);
+        } catch (Throwable t) {
+            return new Diagnostics(false, null, null, null, null, "读取失败：" + t.getClass().getSimpleName());
+        }
+    }
+
+    private static String section(String out, String begin, String end) {
+        int i = out.indexOf(begin);
+        if (i < 0) return null;
+        i += begin.length();
+        int j = out.indexOf(end, i);
+        if (j < 0) return null;
+        return out.substring(i, j).trim();
+    }
+
     /** 停止本包执行器；发现自用版仍在运行时如实报告，不报告“系统控制已归还”。 */
     public static String stop(Context c) {
         String su = findSu();

@@ -4,11 +4,33 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CC="${CC:-gcc}"
+SRC="$ROOT/src/halo_hook_pub.c"
+SRC_PRIVATE="$ROOT/src/halo_hook17.c"
 OUT="$ROOT/app/assets/halo_hook_pub"
+VERFILE="$ROOT/app/assets/halo_hook_pub.version"
 HASHFILE="$ROOT/src/halo_hook_pub.sha256"
 TMP="${OUT}.tmp.$$"
+VER_TMP="${VERFILE}.tmp.$$"
 HASH_TMP="${HASHFILE}.tmp.$$"
-trap 'rm -f "$TMP" "$HASH_TMP"' EXIT
+trap 'rm -f "$TMP" "$VER_TMP" "$HASH_TMP"' EXIT
+
+extract_version() {
+  awk '$1 == "#define" && $2 == "HALO_VERSION" { v = $3; gsub(/"/, "", v); print v; exit }' "$1"
+}
+
+# 版本号以 C 源码的 HALO_VERSION 为准，每次构建同步生成版本文件。
+VER="$(extract_version "$SRC")"
+if [ -z "$VER" ]; then
+  echo "错误：无法从 C 源码读取 HALO_VERSION" >&2; exit 1;
+fi
+if ! printf '%s' "$VER" | grep -Eq '^[0-9]+(\.[0-9]+)+$'; then
+  echo "错误：HALO_VERSION 格式非法：'$VER'" >&2; exit 1;
+fi
+VER_PRIVATE="$(extract_version "$SRC_PRIVATE")"
+if [ "$VER_PRIVATE" != "$VER" ]; then
+  echo "错误：对外版与自用版 HALO_VERSION 不一致（$VER / ${VER_PRIVATE:-缺失}）" >&2; exit 1;
+fi
+echo "VERSION -> $VER"
 
 command -v readelf >/dev/null 2>&1 || {
   echo "错误：缺少 readelf，无法校验 AArch64 / ELF 类型，拒绝构建" >&2; exit 1;
@@ -17,7 +39,7 @@ command -v readelf >/dev/null 2>&1 || {
 "$CC" -static-pie -O2 -s \
   -fstack-protector-strong -D_FORTIFY_SOURCE=2 \
   -Wall -Wextra -Wl,-z,relro,-z,now \
-  -o "$TMP" "$ROOT/src/halo_hook_pub.c" -lpthread
+  -o "$TMP" "$SRC" -lpthread
 
 # 防止在 x86 开发机上误把执行器资产换成 x86 ELF；换资产前先校验。
 if ! readelf -h "$TMP" | grep -q 'Machine:.*AArch64'; then
@@ -40,6 +62,10 @@ mv -f "$TMP" "$OUT"
 HASH="$(sha256sum "$OUT" | awk '{print $1}')"
 printf '%s  app/assets/halo_hook_pub\n' "$HASH" > "$HASH_TMP"
 mv -f "$HASH_TMP" "$HASHFILE"
+printf '%s\n' "$VER" > "$VER_TMP"
+chmod 644 "$VER_TMP"
+mv -f "$VER_TMP" "$VERFILE"
 echo "OK -> app/assets/halo_hook_pub"
+echo "VERSION -> app/assets/halo_hook_pub.version ($VER)"
 echo "SHA-256 -> $HASH"
-ls -l "$OUT"
+ls -l "$OUT" "$VERFILE"

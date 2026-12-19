@@ -6,10 +6,11 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP="$ROOT/app"
 OUT="$ROOT/out-pub"
-VERSION_CODE="${VERSION_CODE:-236}"
-VERSION_NAME="${VERSION_NAME:-22.8}"
+VERSION_CODE="${VERSION_CODE:-237}"
+VERSION_NAME="${VERSION_NAME:-22.9}"
 EXPECTED_CERT="${EXPECTED_CERT_SHA256:-DE:B3:09:4B:79:77:8A:51:24:31:89:C7:9C:D2:13:18:7B:9E:3E:7E:AE:15:74:11:46:87:78:02:03:3E:B0:5F}"
 HOOK_HASH_FILE="${HOOK_HASH_FILE:-$ROOT/src/halo_hook_pub.sha256}"
+HOOK_VERSION_FILE="$APP/assets/halo_hook_pub.version"
 
 case "$VERSION_CODE" in ''|*[!0-9]*) echo "错误：VERSION_CODE 必须是数字"; exit 1;; esac
 [ -n "$VERSION_NAME" ] || { echo "错误：VERSION_NAME 不能为空"; exit 1; }
@@ -99,6 +100,18 @@ if [ "$EXPECTED_HOOK_HASH" != "$ACTUAL_HOOK_HASH" ]; then
   echo "错误：执行器与 $HOOK_HASH_FILE 不一致（可能资产被替换或未重新构建）"
   echo "  expected=$EXPECTED_HOOK_HASH"
   echo "  actual  =$ACTUAL_HOOK_HASH"
+  exit 1
+fi
+if [ ! -s "$HOOK_VERSION_FILE" ]; then
+  echo "错误：缺少 $HOOK_VERSION_FILE；先运行 ./build-hook.sh"
+  exit 1
+fi
+SRC_HOOK_VERSION="$(sed -nE 's/^[[:space:]]*#define[[:space:]]+HALO_VERSION[[:space:]]+"([^"]+)".*/\1/p' "$ROOT/src/halo_hook_pub.c" | head -n 1)"
+ASSET_HOOK_VERSION="$(tr -d '[:space:]' < "$HOOK_VERSION_FILE")"
+if [ -z "$SRC_HOOK_VERSION" ] || [ "$SRC_HOOK_VERSION" != "$ASSET_HOOK_VERSION" ]; then
+  echo "错误：执行器版本文件与源码 HALO_VERSION 不一致"
+  echo "  source=$SRC_HOOK_VERSION"
+  echo "  asset =$ASSET_HOOK_VERSION"
   exit 1
 fi
 
@@ -195,6 +208,7 @@ APK_HASH="$(sha256sum "$SIGNED" | awk '{print $1}')"
   echo "apksigner_jar_sha256=$(sha256sum "$APKSIGNER_JAR" | awk '{print $1}')"
   echo "android_jar_sha256=$(sha256sum "$ANDROID_JAR" | awk '{print $1}')"
   echo "executor_sha256=$ACTUAL_HOOK_HASH"
+  echo "hook_version=$ASSET_HOOK_VERSION"
   echo "cert_sha256=$CERT_ACTUAL"
   echo "key_alias=$KEY_ALIAS"
   echo "apk_sha256=$APK_HASH"

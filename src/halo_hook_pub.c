@@ -63,7 +63,7 @@ static void on_sig(int s) { (void)s; g_stop = 1; }
 #define CMD_SET_V6 0xc1307612UL   /* Android 15/16 / OriginOS 5/6：304 字节包 */
 #define CMD_STOP   0x0000760fUL
 #define SZ 312
-#define HALO_VERSION "22.8"
+#define HALO_VERSION "22.9"
 
 /* 协议选择：-1=未探测，0=312 字节(Android 17)，1=304 字节(Android 15/16)。
  * 反汇编确认这些驱动只认各自编译出的结构大小；首次下发先按机型和 SDK 的偏好试，
@@ -449,6 +449,12 @@ static void write_status(void) {
     stages_on_local = stages_on;
     last_ok_ts = g_last_ok_ts;
     pthread_mutex_unlock(&g_lock);
+    // 当前协议：-1=还没成功下发过，0=312 字节，1=304 字节；g_proto_v6 只在 g_apply_lock 内改写。
+    int proto_v6;
+    pthread_mutex_lock(&g_apply_lock);
+    proto_v6 = g_proto_v6;
+    pthread_mutex_unlock(&g_apply_lock);
+    const char *proto = proto_v6 < 0 ? "unknown" : (proto_v6 == 0 ? "312" : "304");
     const char *sc = mode == 11 ? "off" : ((nstages > 0 && stages_on_local) ? "stages" : "idle");
     char fw_esc[256];
     json_escape(g_fw, fw_esc, sizeof(fw_esc));
@@ -459,9 +465,10 @@ static void write_status(void) {
     if (fd < 0) return;
     char buf[1024];
     int n = snprintf(buf, sizeof(buf),
-                     "{\"scene\":\"%s\",\"mode\":%d,\"type\":%d,\"stages\":%d,\"attached\":%d,\"intercept_ok\":%d,\"threads\":%d,\"apply_ok\":%d,\"errno\":%d,\"pid\":%d,\"fw\":\"%s\",\"last_ok\":%lld,\"ts\":%lld}\n",
+                     "{\"scene\":\"%s\",\"mode\":%d,\"type\":%d,\"stages\":%d,\"attached\":%d,\"intercept_ok\":%d,\"threads\":%d,\"apply_ok\":%d,\"errno\":%d,\"pid\":%d,\"fw\":\"%s\",\"last_ok\":%lld,\"ts\":%lld,\"hook_version\":\"%s\",\"proto\":\"%s\"}\n",
                      sc, mode, last_type, nstages, attached, intercept_ok, threads,
-                     apply_ok, err, (int)getpid(), fw_esc, last_ok_ts, now_ms());
+                     apply_ok, err, (int)getpid(), fw_esc, last_ok_ts, now_ms(),
+                     HALO_VERSION, proto);
     if (n <= 0 || n >= (int)sizeof(buf) || write_all(fd, buf, (size_t)n) != 0) {
         close(fd);
         unlink(tmp);
