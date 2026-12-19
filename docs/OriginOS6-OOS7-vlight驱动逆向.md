@@ -1,8 +1,8 @@
-# OriginOS 6 / OriginOS 7 vlight 驱动与 HAL 核对
+# OriginOS 6 / OriginOS 7 vlight 驱动与 HAL 核对（含 OOS5 补充）
 
-> 2026-12-19 · 对应 MonsterHalo v22.6
+> 2026-12-19 · 对应 MonsterHalo v22.7
 
-本文记录 OOS6 / OOS7 的 vlight HAL、`/dev/vlight` 驱动与 312 / 304 字节命令关系的静态核对结果，以及它对执行器协议选择的直接影响。核对对象是官方固件里的真实二进制，不是推测。
+本文主体记录 OOS6 / OOS7 的 vlight HAL、`/dev/vlight` 驱动与 312 / 304 字节命令关系的静态核对结果，以及它对执行器协议选择的直接影响；2026-12-19 追加 OOS5（Android 15）全量包静态核对。核对对象是官方固件里的真实二进制，不是推测。
 
 ## 结论
 
@@ -19,9 +19,11 @@
 
 4. `aw2027_do_ioctl` 和 `aw22xxx_do_ioctl` 都是模块内部的日志/函数名字符串；两代模块里都能看到，不是“OOS6 和 OOS7 用了两套完全独立的驱动”。
 
-5. v22.0 的执行器改为先读取 `ro.build.version.sdk`：SDK 36（Android 16）先发 304，SDK 37（Android 17）先发 312；判断失败仍回退另一个协议。OOS6 启动时不必再故意发一次注定失败的 312。
+5. v22.0 的执行器改为先读取 `ro.build.version.sdk`：SDK 36（Android 16）先发 304，SDK 37（Android 17）先发 312；v22.7 起 SDK 35（Android 15）也先发 304。判断失败仍回退另一个协议。OOS5/OOS6 启动时不必再故意发一次注定失败的 312。
 
 6. 312/304 结构的第 0 个字段是底层 `LED_CUSTOM_RUN_TYPE`，不是 HAL 的 `WorkMode` 编号。v22.3 按 BTF 核对：两代底层类型 0–6 对应常亮、呼吸、呼吸循环、跑马、跑马循环、流光、流光循环；OOS6 的 WorkMode 只到 8，OOS7 到 10。当前 312 处理路径只处理 0–6，Type 7–10 在 App 里置灰。
+
+7. OOS5（Android 15，`PD2408_A_15.0.26.6.W10.V000L1`）全量包静态核对：`leds-aw22xxx.ko`（134,152 字节，SHA-256 `8c5eef4d683c4540746caef4dcc3dff9fbcc80fa26f4e899d29183c4bdf59323`）在 `aw22xxx_ioctl_handler` 里只比较 `0xC1307612`（304 字节），与 OOS6 同分支，驱动 vermagic 为 `6.6.57-android15`；`vlight-service`（69,656 字节，SHA-256 `f6c6424a000c429d65a52accb5ad6e424c7124cf223fe2fbff726f19d26d28d2`）同样使用 304 字节 `0xC1307612`，STOP 为 `0x760F`；AIDL V2 库、init rc、VINTF manifest 与 OOS6 逐字节一致。service 启动路径调用 `ABinderProcess_setThreadPoolMaxThreadCount(0)`，仍待 OOS5 实机 `threads` 记录确认。尚未在 Android 15 真机上实测。
 
 ## 数据来源
 
@@ -36,6 +38,7 @@
 - **@抉择** 实测的 OOS6 真机为 `PD2408D_A_16.1.15.3.W10`（内核 6.6.89）。本次拆解的是更新的 16.1.19.14 全量包；16.1.15.3 的驱动二进制没有单独拿到，因此“命令校验与错误路径”的逐指令证据来自 16.1.19.14。两份系统同属 Android 16 / 304 字节分支，@抉择 的 dmesg 也显示同一个 `aw2027_do_ioctl err cmd` 错误路径。注意：16.1.19.14 的静态模块 vermagic 是 6.6.127，不是 6.6.89；不能把静态样本的内核版本当成真机内核。
 - OOS7 的完整 OTA 接口对 17.2.13.3 和 17.2.10.6 都返回“无更新”，所以没有拿到 OOS7 全量包。改为从实机只读导出当前 slot 的 `vendor_boot_a`（块设备 `/dev/block/sde23`）到 `/sdcard` 的普通文件，再从里面解包。**没有向该块设备写入，也没有刷机。**
 - OOS6 的 `vendor` / `vendor_boot` 由 `payload.bin` 提取；`vendor` 为 EROFS 镜像，使用只读提取方式还原。
+- OOS5 全量包 `PD2408_A_15.0.26.6.W10.V000L1` 从 vivo 官方 OTA 接口取得（请求 `isFull=1`），大小 9,080,647,711 字节，SHA-256 `9bc4eb533e57ef6683f71d5f077f6337bc72b70da1fee9f4ccd08282c3818822`；zip 内 `META-INF/com/android/metadata` 显示 `package-type=full`、`post-sdk-level=35`。
 - 以上核对均在 Ubuntu/proot 容器内完成，与手机当前 `/vendor` 无关。
 
 ## 路径与二进制
@@ -169,9 +172,9 @@ OOS6 handler 入口到命令比较之间（`0x2e0c`–`0x2f58`）只有：
 
 v22.0 起保留回退逻辑，并加了按 SDK 的优先选择，这覆盖 304 / 312 两个已知结构尺寸。若未来出现第三种结构尺寸，两个已知命令都会失败，不在当前回退逻辑的覆盖范围内。
 
-## 对 MonsterHalo 的影响（v22.0 起）
+## 对 MonsterHalo 的影响（v22.0 起，v22.7 补充 Android 15）
 
-- 执行器启动时读取 `ro.build.version.sdk`：SDK 36 先试 304，SDK 37 先试 312，其它未知版本保持原来的 312 优先；失败时仍会回退另一种并缓存。
+- 执行器启动时读取 `ro.build.version.sdk`：SDK 35/36 先试 304，SDK 37 先试 312，其它未知版本保持原来的 312 优先；失败时仍会回退另一种并缓存。
 - App 系统检查改为按 `Build.VERSION.SDK_INT` 放行 Android 16 / 17；其它版本才显示“未验证”提示。
 - App 页脚、技术说明、源码注释同步为两代支持；“面具”提示改为通用 root 管理器提示。
 - v22.1 起执行器在接管前校验目标的 exe、argv0、UID 1000 和线程数；线程数不是 1 时拒绝接管，状态新增 `intercept_ok` 表示拦截链路健康。
@@ -182,7 +185,7 @@ v22.0 起保留回退逻辑，并加了按 SDK 的优先选择，这覆盖 304 /
 - 本次没有 OOS6 真机的运行环境，v22.0 的“SDK 36 先 304”路径是静态证据和 @抉择 原实测的组合；执行器原有的回退逻辑仍在。
 - OOS6 证据来自 16.1.19.14，不是 @抉择 的 16.1.15.3；两者同为 Android 16 / 304 分支，日志路径一致，但未做 16.1.15.3 的逐字节驱动比对。
 - OOS7 只核对了当前 `PD2408D_A_17.2.13.3.W10` / 内核 6.6.127；其它批次或未来版本未验证。
-- Android 15 仍未实测，保持“未支持”的说法。
+- Android 15 仍未真机实测；v22.7 起已按 OOS5 全量包静态核对加入 304 路径支持，但不要写成“真机验证通过”。
 
 ## 复核方法（静态、只读）
 

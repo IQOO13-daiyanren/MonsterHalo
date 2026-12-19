@@ -2,6 +2,7 @@
  * 玩机小白，有漏洞勿喷。
  * Monster Halo 光环控制台 —— 仅限 iQOO 13（V2408A）
  * 已验证于 Android 17 / PD2408D_A_17.2.13.3.W10；
+ * Android 15 / OOS5 的 304 字节路径按 PD2408_A_15.0.26.6.W10.V000L1 全量包静态核对，尚未真机实测；
  * Android 16 / OOS6 的 304 字节适配由抖音 @抉择 在 PD2408D_A_16.1.15.3.W10 上实测，其它版本未测试。
  */
 package com.monsterhalo;
@@ -249,11 +250,11 @@ public class MainActivity extends Activity {
         }
         String release = Build.VERSION.RELEASE == null ? "?" : Build.VERSION.RELEASE;
         int sdk = Build.VERSION.SDK_INT;
-        if (sdk != 36 && sdk != 37) {
+        if (sdk != 35 && sdk != 36 && sdk != 37) {
             new AlertDialog.Builder(this)
                     .setTitle("未验证的系统版本")
                     .setMessage("当前是 Android " + release + "（SDK " + sdk + "）。\n"
-                            + "只实测过 Android 16（OOS6）与 Android 17（OOS7），继续可能不会成功。\n仍要尝试吗？")
+                            + "当前版本支持 Android 15（OOS5）/ 16（OOS6）/ 17（OOS7）；其它版本未验证，继续可能不会成功。\n仍要尝试吗？")
                     .setPositiveButton("继续", new DialogInterface.OnClickListener() {
                         @Override
                         public void onClick(DialogInterface d, int w) {
@@ -407,7 +408,7 @@ public class MainActivity extends Activity {
         ft0.setGravity(Gravity.CENTER);
         foot.addView(ft0);
 
-        TextView ft1 = ui.text("Android 16（OOS6 · @抉择 实测）/ 17（OOS7）已适配", 10f, Ui.FAINT);
+        TextView ft1 = ui.text("Android 15（OOS5）/ 16（OOS6 · @抉择 实测）/ 17（OOS7）已适配", 10f, Ui.FAINT);
         ft1.setGravity(Gravity.CENTER);
         foot.addView(ft1, ui.lp(-1, -2, 3, 0));
 

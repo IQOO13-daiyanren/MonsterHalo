@@ -1,5 +1,6 @@
 /* 玩机小白，有漏洞勿喷。
  * 仅限 iQOO 13（V2408A）。Android 17 / OriginOS 7 的 312 字节协议已实测；
+ * Android 15 / OriginOS 5 / 6.6.57 的 304 字节路径按 15.0.26.6.W10 全量包静态核对，尚未真机实测；
  * Android 16 / OriginOS 6 / 6.6.89 的 304 字节协议由抖音 @抉择 实测并授权合入。
  *
  * 驱动层核对（2026-12-19，OOS6 16.1.19.14 / OOS7 17.2.13.3）：
@@ -53,14 +54,14 @@ static char g_fw[64] = "";            // ro.build.display.id，写进状态文�
 static void on_sig(int s) { (void)s; g_stop = 1; }
 
 #define CMD_SET    0xc1387612UL   /* Android 17 / OriginOS 7：312 字节包 */
-#define CMD_SET_V6 0xc1307612UL   /* Android 16 / OriginOS 6：304 字节包 */
+#define CMD_SET_V6 0xc1307612UL   /* Android 15/16 / OriginOS 5/6：304 字节包 */
 #define CMD_EFF    0xc020760cUL
 #define CMD_STOP   0x0000760fUL
 #define SZ 312
-#define HALO_VERSION "22.4"
+#define HALO_VERSION "22.5"
 
-/* 协议选择：-1=未探测，0=312 字节(Android 17)，1=304 字节(Android 16)。
- * 反汇编确认这两代驱动只认各自编译出的结构大小；首次下发先按 SDK 的偏好试，
+/* 协议选择：-1=未探测，0=312 字节(Android 17)，1=304 字节(Android 15/16)。
+ * 反汇编确认这些驱动只认各自编译出的结构大小；首次下发先按 SDK 的偏好试，
  * 判断错时仍会回退试另一个并缓存。 */
 static int g_proto_v6 = -1;
 static int g_proto_prefer_v6 = 0;   // 0=先试 312，1=先试 304
@@ -235,13 +236,13 @@ static int send_packet(int type, uint32_t c[4], int q8,
     put_u32(P + 292, (uint32_t)repeat);
     int r;
     if (g_proto_v6 < 0) {
-        // 第一次下发：Android 16 的驱动只认 304，Android 17 只认 312。
+        // 第一次下发：Android 15/16 的驱动只认 304，Android 17 只认 312。
         // 先按 SDK 的偏好试；判断错时仍回退另一个，并缓存成功结果。
         if (g_proto_prefer_v6) {
             r = ioctl(g_fd, CMD_SET_V6, P);
             if (r == 0) {
                 g_proto_v6 = 1;
-                fprintf(stderr, "[hook] proto=OOS6 304B (sdk=36)\n");
+                fprintf(stderr, "[hook] proto=OOS5/OOS6 304B (sdk-preferred)\n");
             } else {
                 int e1 = errno;
                 r = ioctl(g_fd, CMD_SET, P);
@@ -259,7 +260,7 @@ static int send_packet(int type, uint32_t c[4], int q8,
                 r = ioctl(g_fd, CMD_SET_V6, P);
                 if (r == 0) {
                     g_proto_v6 = 1;
-                    fprintf(stderr, "[hook] proto=OOS6 304B (0xc1387612 errno=%d, 0xc1307612 ok)\n", e1);
+                    fprintf(stderr, "[hook] proto=OOS5/OOS6 304B (0xc1387612 errno=%d, 0xc1307612 ok)\n", e1);
                 } else {
                     errno = e1;  // 报最初的错误，保持老行为
                 }
@@ -1292,7 +1293,7 @@ int main(int argc, char **argv) {
         char sdk[16] = "";
         if (getprop_value("ro.build.version.sdk", sdk, sizeof(sdk)) == 0) {
             int sdkv = atoi(sdk);
-            if (sdkv == 36) g_proto_prefer_v6 = 1;
+            if (sdkv == 35 || sdkv == 36) g_proto_prefer_v6 = 1;
             fprintf(stderr, "[hook] sdk=%d prefer=%s\n", sdkv,
                     g_proto_prefer_v6 ? "304B" : "312B");
         }

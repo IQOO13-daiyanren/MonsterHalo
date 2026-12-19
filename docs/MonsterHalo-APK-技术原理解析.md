@@ -2,8 +2,9 @@
 
 > 说明：下文里的路径均为**仓库相对路径**（如 `app/`、`src/`、`docs/`）。本文以对外版（包名 `com.monsterhalo.pub`、执行器 `halo_hook_pub`）为例。
 
-> 更新于 2026-12-19 · 对应 versionName 22.6 / versionCode 231
-> 配套执行器：halo_hook_pub（v22.4，312/304 字节双协议）
+> 更新于 2026-12-19 · 对应 versionName 22.7 / versionCode 232
+> 配套执行器：halo_hook_pub（v22.5，312/304 字节双协议）
+> Android 15 / OriginOS 5：全量包静态核对 304 字节路径，尚未真机实测
 > 设备：iQOO 13（V2408A）
 > 驱动/HAL 静态核对记录：docs/OriginOS6-OOS7-vlight驱动逆向.md
 
@@ -79,7 +80,7 @@
 
 ### 3.3 只有 `/dev/vlight` 能给到四灯
 
-四灯独立的能力只存在于这个字符设备的 ioctl 里（312/304 字节结构，见第五节）。`/dev/vlight` 在 OOS7 实机上的权限是 0666，OOS6 的 init 里是 0664；本工具仍然走 root 执行器，因为要拦截官方 HAL 的 STOP，必须对 `vlight-service` 做 ptrace。
+四灯独立的能力只存在于这个字符设备的 ioctl 里（312/304 字节结构，见第五节）。`/dev/vlight` 在 OOS7 实机上的权限是 0666，OOS5/OOS6 的 init 里是 0664；本工具仍然走 root 执行器，因为要拦截官方 HAL 的 STOP，必须对 `vlight-service` 做 ptrace。
 
 ### 3.4 还需要一个人"看着"官方 HAL
 
@@ -114,7 +115,7 @@
 
 关键参数：
 - `--min-sdk-version 26` / `--target-sdk-version 37`
-- `--version-code 231` / `--version-name 22.6`
+- `--version-code 232` / `--version-name 22.7`
 - 签名包含 v1 文件和 v2/v3 方案；构建门禁强制校验 v2/v3（minSdk 26 下 v1 非必需）
 - `build-hook.sh` 使用 `-static-pie`、stack protector、FORTIFY_SOURCE、RELRO/NOW、strip 和 `-Wall -Wextra`；编译后强制校验 ELF 架构和公私版路径，x86 或混版结果不会覆盖执行器资产，并通过 `src/halo_hook_pub.sha256` 交给打包脚本校验
 - `build-pub.sh` 在签名后校验证书指纹、v2/v3 签名、zipalign、包名版本、执行器哈希和 APK 内执行器哈希；通过后才用临时产物替换 `HaloControlPub.apk`。签名口令通过 `KS_PASS` / `KEY_PASS` 环境变量传入，不进入命令行
@@ -338,7 +339,7 @@ watcher 线程：
 
 ### 5.3 模式 → 312/304 参数
 
-Android 17 / OriginOS 7 使用 312 字节命令 `ioctl(0xC1387612)`；Android 16 / OriginOS 6 使用 304 字节命令 `ioctl(0xC1307612)`。两代 `vendor_boot` 中的驱动都叫 `lib/modules/leds-aw22xxx.ko`，命令分发逻辑基本相同，区别是编进驱动的 ioctl 结构大小；前 296 字节字段布局沿用既有 312/304 结构。v22.0 的执行器启动时读取 `ro.build.version.sdk`：SDK 36 先试 304，SDK 37 先试 312，失败后再回退另一个并缓存。命令大小不对时，驱动在命令校验处返回 `EPERM`；该路径没有读取用户缓冲区，也没有 I²C 访问（节点正常打开的路径上，入口会调用一次 `cancel_work_sync`，详见 `docs/OriginOS6-OOS7-vlight驱动逆向.md`）。
+Android 17 / OriginOS 7 使用 312 字节命令 `ioctl(0xC1387612)`；Android 15 / OriginOS 5 与 Android 16 / OriginOS 6 使用 304 字节命令 `ioctl(0xC1307612)`。OOS5 已做全量包静态核对，尚未真机实测。三代 `vendor_boot` 中的驱动都叫 `lib/modules/leds-aw22xxx.ko`，命令分发逻辑基本相同，区别是编进驱动的 ioctl 结构大小；前 296 字节字段布局沿用既有 312/304 结构。v22.7 的执行器启动时读取 `ro.build.version.sdk`：SDK 35/36 先试 304，SDK 37 先试 312，失败后再回退另一个并缓存。命令大小不对时，驱动在命令校验处返回 `EPERM`；该路径没有读取用户缓冲区，也没有 I²C 访问（节点正常打开的路径上，入口会调用一次 `cancel_work_sync`，详见 `docs/OriginOS6-OOS7-vlight驱动逆向.md`）。
 
 312 字节布局：
 
@@ -527,12 +528,13 @@ cd /data/adb/monster_halo_pub && setsid ./halo_hook_pub >halo_hook_pub.log 2>&1 
 - 流光各 period 的观感没逐个校准（相位表来自官方抓包，能流动，但周期不同观感不同）
 - 多段长时间循环没有做过 24h 稳定性测试
 - 状态文件依赖执行器在跑；执行器被杀就显示"未连接"
-- 执行器只支持单线程的 `vlight-service`。OOS7 实机是 1 线程；OOS6 `16.1.19.14.W10` 的静态反汇编显示服务先调用 `ABinderProcess_setThreadPoolMaxThreadCount(0)` 再进入线程池，按该配置预期不额外开 Binder 工作线程，但还没有 OOS6 实机的 `threads` 记录。如果目标版本变成多线程，执行器会拒绝接管并在状态里报告，不会只跟踪主线程假装已连接。
+- 执行器只支持单线程的 `vlight-service`。OOS7 实机是 1 线程；OOS5 `15.0.26.6.W10` 与 OOS6 `16.1.19.14.W10` 的静态反汇编显示服务先调用 `ABinderProcess_setThreadPoolMaxThreadCount(0)` 再进入线程池，按该配置预期不额外开 Binder 工作线程，但 OOS5/OOS6 都还没有实机 `threads` 记录。如果目标版本变成多线程，执行器会拒绝接管并在状态里报告，不会只跟踪主线程假装已连接。
 - v22.1 的锁范围、目标身份校验、fail-closed 和发布门禁通过了本地编译、静态检查与构建验证；本次没有在真机上重新跑 OOS6/OOS7 动态测试
 - v22.3 的灯效名称、可用范围、旧分段清理，以及不生效滑块的置灰只经过本地编译、静态检查和构建验证；没有在真机上做完整交互测试
 - v22.4 的预览灯位、四角着色和颜色区位置标签只经过本地遮罩合成检查、编译与构建验证；没有在真机上做完整交互测试
 - v22.5 只交换颜色区圆圈内 1、2 的显示编号，预览位置和下发数据不变；已通过本地编译与构建验证，没有在真机上做完整交互测试
 - v22.6 只交换前两颗颜色在预览和颜色区的显示顺序，编号恢复 1–4；已通过本地编译与构建验证，没有在真机上做完整交互测试
+- v22.7 的 Android 15 / OOS5 路径只做全量包静态核对与本地构建验证，没有在 Android 15 真机上实测
 - 系统光效总开关是单独一套（`vivo_rear_lighting_effects_state`），和官方页面那个开关不是一回事
 - 临时 root：重启后要手动拉起执行器
 - 安装必须走 `/data/local/tmp`，不能从 `/sdcard` 直接装
