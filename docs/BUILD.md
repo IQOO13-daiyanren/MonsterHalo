@@ -1,12 +1,12 @@
 # 构建与测试
 
-当前版本 v24.0（versionCode 240），执行器 24.0。
+当前版本 v24.1（versionCode 242），执行器 24.1。
 
 ## 1. 环境要求
 
 - JDK 17 或 21。本仓库在 JDK 17 上验证；build-tools 35 的 D8 在 JDK 25 上崩溃。
 - Android SDK：platform 37、build-tools 35。脚本默认优先使用 SDK 中的 `d8` / `apksigner`。
-- `zip`、`readelf`、`sha256sum`、`keytool`。
+- `zip`、`readelf`、`sha256sum`、`keytool`、Python 3（读取 APK 内执行器并校验哈希）。
 - keystore。仓库不包含签名密钥。
 - 构建执行器需要 aarch64 交叉工具链，例如 `aarch64-linux-gnu-gcc` 或 NDK clang。
 - 回归测试需要本机 C 编译器与 JDK；不需要 Android SDK、keystore 或真机。
@@ -38,7 +38,7 @@ export KEY_ALIAS=halo
 
 产物：`HaloControlPub.apk`。两个二进制的 SHA-256 见根目录 `SHA256SUMS`；执行器哈希见 `src/halo_hook_pub.sha256`；APK 内置执行器版本见 `app/assets/halo_hook_pub.version`（由 `build-hook.sh` 从 C 源码 `HALO_VERSION` 生成）。
 
-`build-pub.sh` 校验执行器架构/路径/哈希、证书指纹、v2/v3 签名、zipalign、包名版本与 APK 内执行器哈希，全部通过后才替换正式 APK。默认版本由脚本常量给出：v24.0 对应 `VERSION_CODE=240`、`VERSION_NAME=24.0`，可用环境变量覆盖。
+`build-pub.sh` 校验执行器架构/路径/哈希、证书指纹、v2/v3 签名、zipalign、包名版本与 APK 内执行器哈希，全部通过后才替换正式 APK。默认版本由脚本常量给出：v24.1 对应 `VERSION_CODE=242`、`VERSION_NAME=24.1`，可用环境变量覆盖。
 
 可选环境变量：`BT_DIR`、`ANDROID_JAR`、`D8_JAR`、`APKSIGNER_JAR`、`HOOK_HASH_FILE`、`KEY_PASS`、`VERSION_CODE`、`VERSION_NAME`、`SOURCE_DATE_EPOCH`。
 
@@ -82,6 +82,7 @@ keystore alias 为 `halo`。`build-pub.sh` 默认固定校验该指纹，不匹�
 
 C 测试覆盖：
 
+- 多段计时、暂停与跨轮追赶，以及关闭态、失败重试和短暂/长时间读取异常恢复（GNU ld `--wrap` 模拟文件、时间与灯光操作）；
 - prefs 严格解析：模块名文本不能冒充 `mode`；截断 XML 或越界 mode 不覆盖上一次有效状态；FIFO 在 `O_NONBLOCK` 下不阻塞读取；
 - 机型档位：V2505A 只走 312；V2408A 保持 SDK 35/36 优先 304；
 - 官方动作命令拦截名单：`0x7610` 查询必须放行；STOP 不误判。

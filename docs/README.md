@@ -1,6 +1,6 @@
 # 文档索引
 
-当前版本 v24.0（versionCode 240），执行器 `halo_hook_pub` 24.0。
+当前版本 v24.1（versionCode 242），执行器 `halo_hook_pub` 24.1。
 
 ## 使用文档
 
@@ -11,7 +11,7 @@
 | [FAQ.md](FAQ.md) | 安装位置、升级与执行器重装、系统控制、灯效与预览、混色、体检包、权限、机型检查 |
 | [KNOWN-ISSUES.md](KNOWN-ISSUES.md) | 未验证项、已知限制、混色取证状态 |
 | [COMPATIBILITY.md](COMPATIBILITY.md) | 支持矩阵、验证环境、312/304 协议、服务线程要求、适用范围 |
-| [CHANGELOG.md](../CHANGELOG.md) | 版本记录，v24.0 至 v21.2 |
+| [CHANGELOG.md](../CHANGELOG.md) | 版本记录，v24.1 至 v21.2 |
 
 ## 开发与工程
 

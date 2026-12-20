@@ -13,6 +13,12 @@ trap 'rm -f "$BIN"; rm -rf "$JAVA_OUT"' EXIT
   "$ROOT/tests/test_prefs.c" -o "$BIN"
 timeout 15 "$BIN"
 
+# GNU ld 包装文件、时钟和设备操作；只执行离线模拟入口。
+"$CC" -O0 -Wall -Wextra -Werror -pthread -I"$ROOT" \
+  -Wl,--wrap=clock_gettime,--wrap=usleep,--wrap=stat,--wrap=open,--wrap=fstat,--wrap=read,--wrap=close,--wrap=ioctl \
+  "$ROOT/tests/test_runtime.c" -o "$BIN"
+timeout 15 "$BIN"
+
 # Java 纯逻辑测试：优先 JAVA_HOME（CI 用 setup-java 17），否则用 PATH 里的 JDK 17+。
 if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/javac" ] && [ -x "$JAVA_HOME/bin/java" ]; then
   JAVAC="$JAVA_HOME/bin/javac"

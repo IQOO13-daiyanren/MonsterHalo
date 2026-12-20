@@ -61,6 +61,7 @@ public class HaloPreview extends View {
     private float ringCx, ringCy, ringHalf;
 
     private ValueAnimator anim;
+    private boolean hostResumed;
     private long t0 = System.nanoTime();
 
     private OnLamp cb;
@@ -107,13 +108,32 @@ public class HaloPreview extends View {
         mode = newMode;
         periodMs = period;
         if (modeChanged) t0 = System.nanoTime();
-        if (isDynamic()) startAnim();
-        else stopAnim();
+        updateAnimation();
         invalidate();
     }
 
     private boolean isDynamic() {
         return mode != 0 && mode != 11;
+    }
+
+    public void setHostResumed(boolean resumed) {
+        hostResumed = resumed;
+        updateAnimation();
+    }
+
+    private void updateAnimation() {
+        if (hostResumed && isDynamic() && isAttachedToWindow() && getWindowVisibility() == VISIBLE) startAnim();
+        else stopAnim();
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        updateAnimation();
+    }
+
+    @Override protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        updateAnimation();
     }
 
     private void startAnim() {

@@ -70,7 +70,7 @@ static void on_sig(int s) { (void)s; g_stop = 1; }
 #define CMD_SET_V6 0xc1307612UL   /* Android 15/16 / OriginOS 5/6：304 字节包 */
 #define CMD_STOP   0x0000760fUL
 #define SZ 312
-#define HALO_VERSION "24.0"
+#define HALO_VERSION "24.1"
 
 /* 协议选择：-1=未探测，0=312 字节(Android 17)，1=304 字节(Android 15/16)。
  * 反汇编确认这些驱动只认各自编译出的结构大小；首次下发先按机型和 SDK 的偏好试，
@@ -192,7 +192,9 @@ static int stages_n = 0;
 static stage_item g_stages[MAX_STAGES];
 static int stage_loop = 1;
 static int stages_on = 1;    // 多段总开关；App 可在手动选效果/试听时暂停它
-static char g_eff_fp[512] = "";
+static char g_eff_fp[512] = "";   // 仅在 g_apply_lock 内访问
+static int g_may_own_light = 0;   // 仅在 g_apply_lock 内；关灯成功后归还系统
+static int g_force_reapply = 0;   // g_lock 内；重连只刷新开启中的效果
 static long long g_stage_at = 0;
 static int g_stage_idx = 0;
 
@@ -607,19 +609,37 @@ static void apply_effective(const char *why) {
         cfg.work_timing_on = work_timing_on;
         memcpy(cfg.work_timing, work_timing, sizeof(cfg.work_timing));
     }
-    char prev_fp[512];
-    snprintf(prev_fp, sizeof(prev_fp), "%s", g_eff_fp);
+    int previous_apply_ok = g_apply_ok;
+    int force = g_force_reapply;
+    g_force_reapply = 0;
+    if (cfg.mode == 11 && !g_may_own_light) {
+        // 启动时已经关闭，或已归还系统。无论配置、分段或连接如何变化都不发包。
+        g_apply_ok = 1;
+        g_apply_errno = 0;
+        g_last_type = 0;
+        g_eff_fp[0] = 0;
+        pthread_mutex_unlock(&g_lock);
+        pthread_mutex_unlock(&g_apply_lock);
+        return;
+    }
     pthread_mutex_unlock(&g_lock);
 
     char fp[512];
-    int off = snprintf(fp, sizeof(fp),
+    int off;
+    if (cfg.mode == 11) {
+        // 关闭态不受颜色、亮度、时序等参数影响；关闭后只下发一次 STOP，
+        // 后续改设置或重新 attach 不得反复打断系统官方灯效。
+        off = snprintf(fp, sizeof(fp), "off");
+    } else {
+        off = snprintf(fp, sizeof(fp),
                        "%s|%d|%08X%08X%08X%08X|%d|%d,%d,%d,%d|%d,%d|wm=%d:%d|wt=%d",
                        tag, cfg.mode, cfg.colors[0], cfg.colors[1],
                        cfg.colors[2], cfg.colors[3], cfg.period,
                        cfg.bright[0], cfg.bright[1], cfg.bright[2], cfg.bright[3],
                        cfg.amp, cfg.u18_ms, cfg.work_mode_on, cfg.work_mode,
                        cfg.work_timing_on);
-    if (off > 0 && cfg.work_timing_on) {
+    }
+    if (off > 0 && cfg.mode != 11 && cfg.work_timing_on) {
         for (int i = 0; i < 4 && off < (int)sizeof(fp); i++) {
             int n = snprintf(fp + off, sizeof(fp) - (size_t)off,
                              "|%d,%d,%d,%d,%d",
@@ -631,7 +651,7 @@ static void apply_effective(const char *why) {
         }
     }
     // 指纹相同也可能被外部断电；读取 effect 是安全的（绝不碰 reg）。
-    int same = (strcmp(fp, prev_fp) == 0);
+    int same = !force && previous_apply_ok && strcmp(fp, g_eff_fp) == 0;
     if (same && cfg.mode != 11) {
         char eff[32];
         if (read_small("/sys/class/leds/aw22xxx_led/effect", eff, sizeof(eff)) == 0 &&
@@ -662,6 +682,8 @@ static void apply_effective(const char *why) {
 
     int last_type = 0;
     int ok = (apply_light(&cfg, &last_type) == 0);
+    if (ok && cfg.mode != 11) g_may_own_light = 1;
+    if (ok && cfg.mode == 11) g_may_own_light = 0;
     int apply_errno = ok ? 0 : (errno ? errno : EIO);
     pthread_mutex_lock(&g_lock);
     g_last_type = last_type;
@@ -894,7 +916,11 @@ static int read_prefs_buf(char *buf, size_t cap) {
     int fd = open(PREFS, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     if (fd < 0) return -1;
     struct stat st;
-    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) ||
+    if (fstat(fd, &st) != 0) {
+        close(fd);
+        return -1;
+    }
+    if (!S_ISREG(st.st_mode) ||
         st.st_size <= 0 || (uintmax_t)st.st_size >= cap) {
         close(fd);
         return -2;
@@ -905,7 +931,7 @@ static int read_prefs_buf(char *buf, size_t cap) {
         if (r < 0) {
             if (errno == EINTR) continue;
             close(fd);
-            return -2;
+            return -1;
         }
         if (r == 0) break;
         total += (size_t)r;
@@ -1014,6 +1040,33 @@ static int load_prefs_once(void) {
     return changed;
 }
 
+// 持有 g_lock。只输出赶上当前时间后的那一段，不突发补发错过的灯效。
+static int advance_stage(long long now) {
+    if (!stages_n || mode_code == 11 || !stages_on || work_mode_on) {
+        g_stage_at = 0;
+        return 0;
+    }
+    if (g_stage_idx < 0 || g_stage_idx >= stages_n) g_stage_idx = 0;
+    if (!g_stage_at || now < g_stage_at) g_stage_at = now;
+    if (now - g_stage_at < g_stages[g_stage_idx].ms) return 0;
+    if (stage_loop) {
+        long long cycle = 0;
+        for (int i = 0; i < stages_n; i++) cycle += g_stages[i].ms;
+        if (cycle <= 0) return 0;
+        g_stage_at += ((now - g_stage_at) / cycle) * cycle;
+    }
+    int start = g_stage_idx;
+    while (now - g_stage_at >= g_stages[g_stage_idx].ms) {
+        if (!stage_loop && g_stage_idx + 1 == stages_n) {
+            g_stage_at = now;
+            break;
+        }
+        g_stage_at += g_stages[g_stage_idx].ms;
+        g_stage_idx = (g_stage_idx + 1) % stages_n;
+    }
+    return start != g_stage_idx;
+}
+
 // ---------- watcher ----------
 static int count_threads(pid_t pid);
 static void *watcher(void *arg) {
@@ -1087,6 +1140,10 @@ static void *watcher(void *arg) {
                 }
                 apply_effective("prefs-invalid");
             } else if (rr == -1) {
+                // stat 成功但短暂打不开/读不到时，文件 mtime 可能不再变化；
+                // 保持 pending 并重试，避免一次瞬时 I/O 错误把光环永久关掉。
+                pending = 1;
+                pending_at = now_ms();
                 if (prefs_lost_at == 0) prefs_lost_at = now_ms();
             }
         }
@@ -1105,23 +1162,8 @@ static void *watcher(void *arg) {
         }
         // stages 到点切段。stage_loop=0 时只播一轮，停在最后一段。
         // 光环关掉（mode=11）或多段总开关关掉时切段暂停，重新打开后从当前段重新计时。
-        int tick = 0;
         pthread_mutex_lock(&g_lock);
-        if (stages_n > 0) {
-            if (mode_code == 11 || !stages_on) {
-                g_stage_at = now_ms();
-            } else {
-                long long at = g_stage_at;
-                if (at == 0) { g_stage_at = now_ms(); at = g_stage_at; }
-                if (now_ms() - at >= g_stages[g_stage_idx % stages_n].ms) {
-                    if (stage_loop || g_stage_idx + 1 < stages_n) {
-                        g_stage_idx = (g_stage_idx + 1) % stages_n;
-                        g_stage_at = now_ms();
-                        tick = 1;
-                    }
-                }
-            }
-        }
+        int tick = advance_stage(now_ms());
         pthread_mutex_unlock(&g_lock);
         if (tick) apply_effective("stage-tick");
         // 下发失败时每 2 秒重试一次（指纹不提交，所以会真正重发）
@@ -1503,7 +1545,7 @@ int main(int argc, char **argv) {
         }
         pthread_mutex_lock(&g_lock);
         g_threads = threads;
-        g_eff_fp[0] = 0;
+        g_force_reapply = 1;
         pthread_mutex_unlock(&g_lock);
         // 目标仍在运行时先下发；绝不在 PTRACE_ATTACH 停住目标之后等待 I/O 锁。
         apply_effective("attach");
@@ -1554,8 +1596,7 @@ int main(int argc, char **argv) {
         g_target_pid = pid;
         g_threads = threads;
         g_trace_bad = 0;
-        // 强制 watcher 在目标恢复运行后重新下发一次，避免在目标停住时等锁。
-        g_eff_fp[0] = 0;
+        g_force_reapply = 1;
         pthread_mutex_unlock(&g_lock);
 
         int gone = 0;

@@ -45,6 +45,8 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 
 /**
  * Monster Halo 控制台。
@@ -102,6 +104,10 @@ public class MainActivity extends Activity {
     private boolean stageLoop = true;
     private boolean stagesOn = true;
     private boolean savePending = false;
+    private Map<String, Object> loadedPrefs;
+    private SeekBar speedSlider, advancedSpeedSlider;
+    private TextView advancedPeriodValue;
+    private boolean syncingPeriod;
     private final List<Stage> stages = new ArrayList<Stage>();
     private String appVersionLabel;
     private String builtinHookVersion;
@@ -129,7 +135,6 @@ public class MainActivity extends Activity {
     private TextView connectBtn;
     private AlertDialog typeDevDialog;
     private boolean starting = false;
-    private boolean iqoo15WarningConfirmed = false;
     private Runnable tourNext;
 
     private final Handler uiThread = new Handler(Looper.getMainLooper());
@@ -148,6 +153,7 @@ public class MainActivity extends Activity {
         Ui.applySystemBars(this);
         ui = new Ui(this);
         sp = getSharedPreferences("halo", 0);
+        loadedPrefs = PreferenceWriter.snapshot(sp);
         appVersionLabel = HealthPack.appVersionLabel(this);
         builtinHookVersion = HealthPack.builtinHookVersion(this);
         load();
@@ -158,12 +164,14 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (preview != null) preview.setHostResumed(true);
         uiThread.removeCallbacks(statusTick);
         uiThread.postDelayed(statusTick, 200);
     }
 
     @Override
     protected void onPause() {
+        if (preview != null) preview.setHostResumed(false);
         stopTour();
         uiThread.removeCallbacks(statusTick);
         super.onPause();
@@ -257,7 +265,7 @@ public class MainActivity extends Activity {
                     .show();
             return;
         }
-        if (isIqoo15 && !iqoo15WarningConfirmed) {
+        if (isIqoo15) {
             new AlertDialog.Builder(this)
                     .setTitle("iQOO 15 理论适配，未真机测试")
                     .setMessage("这版对 iQOO 15（V2505A）的支持仅通过海外版 OOS6 全量包反推，"
@@ -267,7 +275,6 @@ public class MainActivity extends Activity {
                     .setPositiveButton("仍要启动", new DialogInterface.OnClickListener() {
                         @Override
                         public void onClick(DialogInterface d, int w) {
-                            iqoo15WarningConfirmed = true;
                             checkSystemAndStart();
                         }
                     })
@@ -305,9 +312,23 @@ public class MainActivity extends Activity {
         if (starting) return;
         // 执行器只认 SharedPreferences。首次使用（还没改过任何设置）时
         // halo.xml 可能还不存在，启动前先把当前界面状态落盘，避免被当成无配置。
-        doSave();
         starting = true;
         connectBtn.setText("启动中…");
+        uiThread.removeCallbacks(saveTask);
+        persist(new PreferenceWriter.Completion() {
+            @Override public void done(boolean ok) {
+                if (isFinishing() || isDestroyed()) return;
+                if (!ok) {
+                    starting = false;
+                    connectBtn.setText("一键启动");
+                    return;
+                }
+                startSavedHook();
+            }
+        });
+    }
+
+    private void startSavedHook() {
         final Context app = getApplicationContext();
         new Thread(new Runnable() {
             @Override
@@ -623,11 +644,14 @@ public class MainActivity extends Activity {
         card.addView(sHead);
 
         SeekBar speed = ui.slider(9700, Math.max(0, Math.min(9700, periodMs - 300)));
+        speedSlider = speed;
         speed.setOnSeekBarChangeListener(new SimpleSeek() {
             @Override
             public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
+                if (syncingPeriod) return;
                 if (fromUser) tick();
                 periodMs = progress + 300;
+                syncPeriodControls();
                 speedVal.setText(speedLabel());
                 if (preview != null) preview.setState(cols, bright, mode, periodMs);
                 if (previewCap != null) previewCap.setText(capText());
@@ -1114,14 +1138,18 @@ public class MainActivity extends Activity {
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(ui.label("周期微调"), new LinearLayout.LayoutParams(0, -2, 1f));
         final TextView pv = ui.text(periodMs + " ms", 12.5f, Ui.SUB);
+        advancedPeriodValue = pv;
         head.addView(pv);
         card.addView(head, ui.lp(-1, -2, 12, 0));
 
         SeekBar s = ui.slider(9700, Math.max(0, Math.min(9700, periodMs - 300)));
+        advancedSpeedSlider = s;
         s.setOnSeekBarChangeListener(new SimpleSeek() {
             @Override
             public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
+                if (syncingPeriod) return;
                 periodMs = progress + 300;
+                syncPeriodControls();
                 pv.setText(periodMs + " ms");
                 speedVal.setText(speedLabel());
                 if (preview != null) preview.setState(cols, bright, mode, periodMs);
@@ -1377,7 +1405,7 @@ public class MainActivity extends Activity {
 
     private void loadModuleOrder() {
         moduleOrder.clear();
-        if (sp.contains("module_order")) {
+        if (loadedPrefs.containsKey("module_order")) {
             String order = readString("module_order", "");
             if (order != null && order.length() > 0) {
                 for (String token : order.split(",")) {
@@ -2299,7 +2327,8 @@ public class MainActivity extends Activity {
 
     private int readInt(String k, int def) {
         try {
-            return sp.getInt(k, def);
+            Object value = loadedPrefs.get(k);
+            return value instanceof Integer ? (Integer)value : def;
         } catch (RuntimeException e) {
             return def;
         }
@@ -2307,7 +2336,8 @@ public class MainActivity extends Activity {
 
     private String readString(String k, String def) {
         try {
-            String v = sp.getString(k, def);
+            Object raw = loadedPrefs.get(k);
+            String v = raw instanceof String ? (String)raw : def;
             return v == null ? def : v;
         } catch (RuntimeException e) {
             return def;
@@ -2374,7 +2404,7 @@ public class MainActivity extends Activity {
         boolean loadedV2 = false;
         String s2 = null;
         try {
-            s2 = sp.getString("stages2", null);
+            s2 = readString("stages2", null);
         } catch (RuntimeException ignored) {
         }
         if (s2 != null) {
@@ -2418,40 +2448,36 @@ public class MainActivity extends Activity {
     }
 
     private void doSave() {
+        persist(null);
+    }
+
+    private void persist(final PreferenceWriter.Completion after) {
         savePending = false;
-        SharedPreferences.Editor e = sp.edit();
-        e.putInt("mode", mode);
-        e.putInt("last_mode", lastMode);
-        e.putInt("speed_ms", periodMs);
-        e.putInt("t1", periodMs);
-        e.putInt("t3", periodMs);
-        e.putInt("amp", amp);
-        e.putInt("bright", brightAll);
-        e.putInt("u18", u18ms);
-        e.putInt("work_mode_on", workModeOn ? 1 : 0);
-        e.putInt("work_mode", workMode);
+        final Map<String, Object> values = new HashMap<String, Object>();
+        values.put("mode", mode);
+        values.put("last_mode", lastMode);
+        values.put("speed_ms", periodMs);
+        values.put("t1", periodMs);
+        values.put("t3", periodMs);
+        values.put("amp", amp);
+        values.put("bright", brightAll);
+        values.put("u18", u18ms);
+        values.put("work_mode_on", workModeOn ? 1 : 0);
+        values.put("work_mode", workMode);
         for (int i = 0; i <= 10; i++) {
-            e.putString("work_mode_name_" + i, workModeName(i));
-            if (workTimingOn[i]) {
-                e.putString("work_timing_" + i, formatWorkTiming(i));
-            } else {
-                e.remove("work_timing_" + i);
-            }
+            values.put("work_mode_name_" + i, workModeName(i));
+            values.put("work_timing_" + i, workTimingOn[i] ? formatWorkTiming(i) : null);
         }
         StringBuilder order = new StringBuilder();
         for (int i = 0; i < moduleOrder.size(); i++) {
             if (i > 0) order.append(',');
             order.append(moduleOrder.get(i));
         }
-        e.putString("module_order", order.toString());
-        e.putInt("p0", cols[0]);
-        e.putInt("p1", cols[1]);
-        e.putInt("p2", cols[2]);
-        e.putInt("p3", cols[3]);
-        e.putInt("b0", bright[0]);
-        e.putInt("b1", bright[1]);
-        e.putInt("b2", bright[2]);
-        e.putInt("b3", bright[3]);
+        values.put("module_order", order.toString());
+        for (int i = 0; i < 4; i++) {
+            values.put("p" + i, cols[i]);
+            values.put("b" + i, bright[i]);
+        }
 
         StringBuilder sb = new StringBuilder();
         StringBuilder sb2 = new StringBuilder();
@@ -2462,11 +2488,29 @@ public class MainActivity extends Activity {
             if (i > 0) sb2.append(';');
             sb2.append(StageCodec.stage2String(st));
         }
-        e.putString("stages", sb.toString());
-        e.putString("stages2", sb2.toString());
-        e.putInt("stage_loop", stageLoop ? 1 : 0);
-        e.putInt("stage_on", stagesOn ? 1 : 0);
-        e.commit();
+        values.put("stages", sb.toString());
+        values.put("stages2", sb2.toString());
+        values.put("stage_loop", stageLoop ? 1 : 0);
+        values.put("stage_on", stagesOn ? 1 : 0);
+        loadedPrefs = values;
+        PreferenceWriter.save(sp, values, new PreferenceWriter.Completion() {
+            @Override public void done(boolean ok) {
+                if (!ok) {
+                    Toast.makeText(getApplicationContext(),
+                            "保存失败，灯光可能仍用旧设置；请检查存储空间后重新操作", Toast.LENGTH_LONG).show();
+                }
+                if (after != null) after.done(ok);
+            }
+        });
+    }
+
+    private void syncPeriodControls() {
+        syncingPeriod = true;
+        try {
+            if (speedSlider != null) speedSlider.setProgress(periodMs - 300);
+            if (advancedSpeedSlider != null) advancedSpeedSlider.setProgress(periodMs - 300);
+            if (advancedPeriodValue != null) advancedPeriodValue.setText(periodMs + " ms");
+        } finally { syncingPeriod = false; }
     }
 
     // ---------------- 刷新 ----------------

@@ -6,8 +6,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP="$ROOT/app"
 OUT="$ROOT/out-pub"
-VERSION_CODE="${VERSION_CODE:-240}"
-VERSION_NAME="${VERSION_NAME:-24.0}"
+VERSION_CODE="${VERSION_CODE:-242}"
+VERSION_NAME="${VERSION_NAME:-24.1}"
 EXPECTED_CERT="${EXPECTED_CERT_SHA256:-DE:B3:09:4B:79:77:8A:51:24:31:89:C7:9C:D2:13:18:7B:9E:3E:7E:AE:15:74:11:46:87:78:02:03:3E:B0:5F}"
 HOOK_HASH_FILE="${HOOK_HASH_FILE:-$ROOT/src/halo_hook_pub.sha256}"
 HOOK_VERSION_FILE="$APP/assets/halo_hook_pub.version"
@@ -187,7 +187,7 @@ fi
 echo "cert SHA-256 OK: $CERT_ACTUAL"
 
 "$BT/zipalign" -c -p 4 "$SIGNED" >/dev/null
-EMBEDDED_HASH="$(unzip -p "$SIGNED" assets/halo_hook_pub | sha256sum | awk '{print $1}')"
+EMBEDDED_HASH="$(python3 -c 'import hashlib,sys,zipfile; print(hashlib.sha256(zipfile.ZipFile(sys.argv[1]).read("assets/halo_hook_pub")).hexdigest())' "$SIGNED")"
 if [ "$EMBEDDED_HASH" != "$ACTUAL_HOOK_HASH" ]; then
   echo "错误：APK 内执行器哈希与已校验资产不一致"; exit 1
 fi

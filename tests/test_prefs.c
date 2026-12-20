@@ -108,6 +108,31 @@ int main(void) {
     assert(halo_model_strict_312(HALO_MODEL_IQOO15));
     assert(!halo_model_strict_312(HALO_MODEL_IQOO13));
 
+    // 多段按绝对时间推进，不把 150ms 轮询量化误差累积进每一段。
+    memset(g_stages, 0, sizeof(g_stages));
+    g_stages[0].ms = 500;
+    g_stages[1].ms = 1000;
+    stages_n = 2;
+    mode_code = 1;
+    stages_on = 1;
+    work_mode_on = 0;
+    stage_loop = 1;
+    g_stage_idx = 0;
+    g_stage_at = 10000;
+    assert(advance_stage(10600) == 1 && g_stage_idx == 1 && g_stage_at == 10500);
+    assert(advance_stage(11500) == 1 && g_stage_idx == 0 && g_stage_at == 11500);
+    // 睡眠/停顿跨过多轮时直接跳到正确阶段，不逐段补发过期效果。
+    assert(advance_stage(14500) == 0 && g_stage_idx == 0 && g_stage_at == 14500);
+    stages_on = 0;
+    assert(!advance_stage(16000) && g_stage_at == 0);
+    stages_on = 1;
+    assert(!advance_stage(17000) && g_stage_at == 17000);
+    stage_loop = 0;
+    g_stage_idx = 0;
+    g_stage_at = 20000;
+    assert(advance_stage(22000) == 1 && g_stage_idx == 1);
+    assert(advance_stage(23000) == 0 && g_stage_idx == 1);
+
     // 官方命令拦截按低 16 位识别；0x7610 查询必须放行，STOP 走独立逻辑。
     assert(is_official_effect_cmd(0xC1387612u));
     assert(is_official_effect_cmd(0xC1307612u));
