@@ -70,4 +70,4 @@ App 只申请 `VIBRATE`，没有 `INTERNET`。状态文件写在 App 的外部�
 
 ## 许可证
 
-MIT License，见 [LICENSE](LICENSE)。
+MITNC-1.0（MIT + NO CLAUDE，除 Anthropic 外全部按 MIT 条款授权），见 [LICENSE](LICENSE)。
