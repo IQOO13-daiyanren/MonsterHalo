@@ -104,6 +104,7 @@ public class MainActivity extends Activity {
     private boolean stageLoop = true;
     private boolean stagesOn = true;
     private boolean savePending = false;
+    private TextView retrySave;
     private Map<String, Object> loadedPrefs;
     private SeekBar speedSlider, advancedSpeedSlider;
     private TextView advancedPeriodValue;
@@ -358,6 +359,8 @@ public class MainActivity extends Activity {
         if (starting) return;
         starting = true;
         Toast.makeText(this, "正在停止执行器…", Toast.LENGTH_SHORT).show();
+        stopTour();
+        flushSave();
         final Context app = getApplicationContext();
         new Thread(new Runnable() {
             @Override
@@ -404,6 +407,11 @@ public class MainActivity extends Activity {
         sv.addView(root, new ViewGroup.LayoutParams(-1, -2));
 
         root.addView(header(), ui.lp(-1, -2, 0, 18));
+        retrySave = ui.chip("设置未保存 · 点此重试", false);
+        retrySave.setTextColor(Ui.WARN);
+        retrySave.setOnClickListener(v -> { save(); flushSave(); });
+        root.addView(retrySave, ui.lp(-1, ui.dp(44), 0, 8));
+        updateSaveWarning();
 
         TextView redeployBtn = ui.chip("重装 / 重启执行器", true);
         redeployBtn.setTextSize(13f);
@@ -584,6 +592,7 @@ public class MainActivity extends Activity {
                     repairLastMode();
                 }
                 save();
+                if (!on) flushSave();
                 refreshAll();
             }
         });
@@ -2253,6 +2262,7 @@ public class MainActivity extends Activity {
 
     /** 状态点：未连接灰；旧执行器/拦截异常/未生效为琥珀；新执行器健康且成功为绿。 */
     private void updateStatusUi() {
+        updateSaveWarning();
         File f = statusFile();
         boolean fresh = f != null && f.exists()
                 && System.currentTimeMillis() - f.lastModified() < 8000;
@@ -2451,6 +2461,11 @@ public class MainActivity extends Activity {
         persist(null);
     }
 
+    private void updateSaveWarning() {
+        if (retrySave != null) retrySave.setVisibility(
+                PreferenceWriter.hasUnsavedChanges() ? View.VISIBLE : View.GONE);
+    }
+
     private void persist(final PreferenceWriter.Completion after) {
         savePending = false;
         final Map<String, Object> values = new HashMap<String, Object>();
@@ -2495,6 +2510,7 @@ public class MainActivity extends Activity {
         loadedPrefs = values;
         PreferenceWriter.save(sp, values, new PreferenceWriter.Completion() {
             @Override public void done(boolean ok) {
+                if (!isDestroyed()) updateSaveWarning();
                 if (!ok) {
                     Toast.makeText(getApplicationContext(),
                             "保存失败，灯光可能仍用旧设置；请检查存储空间后重新操作", Toast.LENGTH_LONG).show();

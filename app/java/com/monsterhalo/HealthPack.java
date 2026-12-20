@@ -199,31 +199,21 @@ public final class HealthPack {
         values.put(MediaStore.MediaColumns.IS_PENDING, 1);
         Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
         if (uri == null) throw new java.io.IOException("媒体库未返回保存位置");
-        OutputStream out = null;
         try {
-            out = resolver.openOutputStream(uri);
-            if (out == null) throw new java.io.IOException("无法写入下载目录");
-            out.write(data);
-            out.flush();
+            try (OutputStream out = resolver.openOutputStream(uri)) {
+                if (out == null) throw new java.io.IOException("无法写入下载目录");
+                out.write(data);
+            }
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            if (resolver.update(uri, done, null, null) != 1)
+                throw new java.io.IOException("报告未能发布到下载目录");
         } catch (Exception e) {
             try {
                 resolver.delete(uri, null, null);
             } catch (Throwable ignored) {
             }
             throw e;
-        } finally {
-            if (out != null) {
-                try {
-                    out.close();
-                } catch (Throwable ignored) {
-                }
-            }
-        }
-        ContentValues done = new ContentValues();
-        done.put(MediaStore.MediaColumns.IS_PENDING, 0);
-        try {
-            resolver.update(uri, done, null, null);
-        } catch (Throwable ignored) {
         }
         return Environment.DIRECTORY_DOWNLOADS + "/MonsterHalo/" + name;
     }
@@ -234,15 +224,8 @@ public final class HealthPack {
         if (dir == null) throw new java.io.IOException("无法确定保存目录");
         if (!dir.exists() && !dir.mkdirs()) throw new java.io.IOException("无法创建保存目录");
         File f = new File(dir, name);
-        FileOutputStream out = new FileOutputStream(f);
-        try {
+        try (FileOutputStream out = new FileOutputStream(f)) {
             out.write(data);
-            out.flush();
-        } finally {
-            try {
-                out.close();
-            } catch (Throwable ignored) {
-            }
         }
         return f.getAbsolutePath();
     }

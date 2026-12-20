@@ -70,7 +70,7 @@ static void on_sig(int s) { (void)s; g_stop = 1; }
 #define CMD_SET_V6 0xc1307612UL   /* Android 15/16 / OriginOS 5/6：304 字节包 */
 #define CMD_STOP   0x0000760fUL
 #define SZ 312
-#define HALO_VERSION "24.1"
+#define HALO_VERSION "24.2"
 
 /* 协议选择：-1=未探测，0=312 字节(Android 17)，1=304 字节(Android 15/16)。
  * 反汇编确认这些驱动只认各自编译出的结构大小；首次下发先按机型和 SDK 的偏好试，
@@ -1088,6 +1088,7 @@ static void *watcher(void *arg) {
     struct stat st;
     while (!g_stop) {
         usleep(150000);
+        if (g_stop) break;
         int stat_ok = (stat(PREFS, &st) == 0);
         if (stat_ok) {
             int changed = !stat_was_ok;
@@ -1103,7 +1104,7 @@ static void *watcher(void *arg) {
             }
             if (changed) {
                 pending = 1;
-                pending_at = now_ms();
+                if (pending_at == 0) pending_at = now_ms();
             }
         } else if (prefs_lost_at == 0) {
             prefs_lost_at = now_ms();
@@ -1111,6 +1112,7 @@ static void *watcher(void *arg) {
         stat_was_ok = stat_ok;
         if (pending && now_ms() - pending_at >= 300) {
             pending = 0;
+            pending_at = 0;
             int rr = read_prefs_buf(pbuf, PREFS_MAX);
             if (rr == 0) {
                 pthread_mutex_lock(&g_lock);
@@ -1561,14 +1563,12 @@ int main(int argc, char **argv) {
         if (w < 0) {
             fprintf(stderr, "[hook] attach waitpid failed pid=%d errno=%d (%s)\n",
                     pid, errno, strerror(errno));
-            ptrace(PTRACE_DETACH, pid, NULL, NULL);
-            usleep(500000);
-            pid = -1;
-            continue;
+            break;
         }
+        if (!WIFSTOPPED(st)) break;
         if (!process_identity_ok(pid) || count_threads(pid) != 1) {
             fprintf(stderr, "[hook] target identity/thread count changed before attach settled; detaching\n");
-            ptrace(PTRACE_DETACH, pid, NULL, NULL);
+            if (ptrace(PTRACE_DETACH, pid, NULL, NULL) != 0) _exit(5);
             usleep(500000);
             pid = -1;
             continue;
@@ -1578,17 +1578,14 @@ int main(int argc, char **argv) {
         if (ptrace(PTRACE_SETOPTIONS, pid, NULL, (void *)PTRACE_O_TRACESYSGOOD) != 0) {
             fprintf(stderr, "[hook] SETOPTIONS pid=%d failed errno=%d (%s)\n",
                     pid, errno, strerror(errno));
-            ptrace(PTRACE_DETACH, pid, NULL, NULL);
-            usleep(500000);
-            pid = -1;
-            continue;
+            if (ptrace(PTRACE_DETACH, pid, NULL, NULL) != 0) _exit(5);
+            break;
         }
         if (ptrace(PTRACE_SYSCALL, pid, NULL, NULL) != 0) {
             fprintf(stderr, "[hook] PTRACE_SYSCALL(init) pid=%d failed errno=%d (%s)\n",
                     pid, errno, strerror(errno));
-            ptrace(PTRACE_DETACH, pid, NULL, NULL);
-            pid = -1;
-            continue;
+            if (ptrace(PTRACE_DETACH, pid, NULL, NULL) != 0) _exit(5);
+            break;
         }
         pthread_mutex_lock(&g_lock);
         g_attached = 1;
@@ -1601,9 +1598,18 @@ int main(int argc, char **argv) {
 
         int gone = 0;
         int dead = 0;   // 目标已经退出并被 waitpid 收走
+        int fatal_trace = 0;
+        int stopped = 0;
         while (!g_stop && !gone) {
             pid_t t = waitpid(pid, &st, __WALL);
             if (t < 0) {
+                if (errno == EINTR && g_stop) {
+                    // 不丢弃仍被本进程跟踪的服务后回到外层重试。
+                    // 退出 tracer 会由内核解除 ptrace 并恢复 tracee。
+                    fatal_trace = 1;
+                    gone = 1;
+                    break;
+                }
                 if (errno == EINTR) continue;
                 if (errno == ECHILD) dead = 1;
                 fprintf(stderr, "[hook] waitpid pid=%d failed errno=%d (%s)\n",
@@ -1613,12 +1619,14 @@ int main(int argc, char **argv) {
             }
             if (WIFEXITED(st) || WIFSIGNALED(st)) { gone = 1; dead = 1; break; }
             if (!WIFSTOPPED(st)) continue;
+            stopped = 1;
 
             pthread_mutex_lock(&g_lock);
             int trace_bad = g_trace_bad;
             pthread_mutex_unlock(&g_lock);
             if (trace_bad) {
                 fprintf(stderr, "[hook] target thread count changed while tracing; detaching\n");
+                fatal_trace = 1;
                 gone = 1;
                 break;
             }
@@ -1635,6 +1643,7 @@ int main(int argc, char **argv) {
                         fprintf(stderr, "[hook] GET_SYSCALL_INFO pid=%d failed errno=%d (%s)\n",
                                 pid, errno, strerror(errno));
                     }
+                    fatal_trace = 1;
                     gone = 1;
                 } else if (si.op == PTRACE_SYSCALL_INFO_ENTRY) {
                     long nr = (long)si.entry.nr;
@@ -1666,6 +1675,7 @@ int main(int argc, char **argv) {
                         if (regs_read(pid, &regs) != 0) {
                             fprintf(stderr, "[hook] GETREGSET pid=%d failed errno=%d (%s)\n",
                                     pid, errno, strerror(errno));
+                            fatal_trace = 1;
                             gone = 1;
                             break;
                         }
@@ -1676,6 +1686,7 @@ int main(int argc, char **argv) {
                         if (regs_write(pid, &regs) != 0) {
                             fprintf(stderr, "[hook] SETREGSET pid=%d failed errno=%d (%s) cmd=0x%x; detaching\n",
                                     pid, errno, strerror(errno), cmd);
+                            fatal_trace = 1;
                             gone = 1;
                         } else {
                             g_blocked++;
@@ -1690,27 +1701,33 @@ int main(int argc, char **argv) {
                     }
                 }
             }
+            if (gone || g_stop) {
+                fatal_trace = 1;
+                gone = 1;
+                break;
+            }
             int deliver = 0;
             if (sig != (SIGTRAP | 0x80) && sig != SIGSTOP && sig != SIGTRAP) deliver = sig;
             if (ptrace(PTRACE_SYSCALL, pid, NULL, (void *)(long)deliver) != 0) {
                 fprintf(stderr, "[hook] PTRACE_SYSCALL pid=%d failed errno=%d (%s)\n",
                         pid, errno, strerror(errno));
+                fatal_trace = 1;
                 gone = 1;
                 break;
             }
+            stopped = 0;
         }
-        // 尝试 DETACH。目标仍在运行或已被收走时失败是正常的，进程退出时内核会
-        // 自动解除剩余跟踪关系；失败时短暂重试，并把状态降到“未接管”。
-        if (!dead) {
-            int dr = -1;
-            for (int i = 0; i < 3; i++) {
-                dr = ptrace(PTRACE_DETACH, pid, NULL, NULL);
-                if (dr == 0) break;
-                usleep(50000);
-            }
-            if (dr != 0)
-                fprintf(stderr, "[hook] detach pid=%d failed errno=%d (%s)\n",
-                        pid, errno, strerror(errno));
+        if (fatal_trace || g_stop || !dead) {
+            // 先放行服务再等待清理；无法脱离时直接退出，由内核解除跟踪。
+            if (stopped && ptrace(PTRACE_DETACH, pid, NULL, NULL) != 0) _exit(5);
+            pthread_mutex_lock(&g_lock);
+            g_attached = 0;
+            g_intercept_ok = 0;
+            g_target_pid = 0;
+            g_trace_bad = 0;
+            pthread_mutex_unlock(&g_lock);
+            g_stop = 1;
+            break;  // 不再对可能仍处于 ptrace-stop 的服务盲目 DETACH/二次 ATTACH。
         }
         pthread_mutex_lock(&g_lock);
         g_attached = 0;
@@ -1726,6 +1743,17 @@ int main(int argc, char **argv) {
 
     g_stop = 1;
     if (have_watcher) pthread_join(tw, NULL);
+    // 正常停止、重装或 ptrace 故障退出前释放本执行器成功接管的灯效。
+    // 仅改内存 prefs；不改系统持久配置，不触碰寄存器节点。
+    pthread_mutex_lock(&g_apply_lock);
+    int owned = g_may_own_light;
+    if (owned) {
+        pthread_mutex_lock(&g_lock);
+        mode_code = 11;
+        pthread_mutex_unlock(&g_lock);
+    }
+    pthread_mutex_unlock(&g_apply_lock);
+    if (owned) apply_effective("shutdown");
     if (g_fd >= 0) close(g_fd);
     if (g_lock_fd >= 0) close(g_lock_fd);
     return 0;

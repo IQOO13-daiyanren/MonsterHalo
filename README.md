@@ -4,7 +4,7 @@
 
 iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。App 写参数；root 执行器读 SharedPreferences，通过 `/dev/vlight` 控制四颗 RGB，并 ptrace `vlight-service` 拦截官方 STOP。
 
-当前版本：v24.1（versionCode 242），执行器 24.1。包名 `com.monsterhalo.pub`；v21.17 起更换包名和签名，旧版不能覆盖安装，旧配置也不会迁移。
+当前版本：v24.2（versionCode 243），执行器 24.2。包名 `com.monsterhalo.pub`；v21.17 起更换包名和签名，旧版不能覆盖安装，旧配置也不会迁移。
 
 v24.1 修复关闭后干扰官方灯效、配置与下发失败恢复、多段计时和界面问题。升级后请点一次「重装 / 重启执行器」。本版通过离线测试与签名构建，尚未真机验收；下表为历次兼容记录。
 

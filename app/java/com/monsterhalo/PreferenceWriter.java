@@ -15,6 +15,8 @@ final class PreferenceWriter {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static Map<String, Object> latest;
     private static long generation;
+    private static volatile boolean failed;
+    static boolean hasUnsavedChanges() { return failed; }
 
     static synchronized Map<String, Object> snapshot(SharedPreferences sp) {
         return latest == null ? new HashMap<String, Object>(sp.getAll())
@@ -52,7 +54,10 @@ final class PreferenceWriter {
                 }
                 final boolean ok = saved;
                 synchronized (PreferenceWriter.class) {
-                    if (ok && generation == ticket) latest = null;
+                    if (generation == ticket) {
+                        failed = !ok;
+                        if (ok) latest = null;
+                    }
                 }
                 MAIN.post(new Runnable() {
                     public void run() { completion.done(ok); }
