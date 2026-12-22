@@ -130,7 +130,7 @@ jobs:
           grep -q '^Verified using v3 scheme (APK Signature Scheme v3): true$' "$verify" || { echo "v3 签名验证失败" >&2; exit 1; }
           signers="$(sed -n 's/^Number of signers: //p' "$verify" | head -n 1)"
           [ "$signers" = "1" ] || { echo "签名者数量不是 1（$signers）" >&2; exit 1; }
-          cert="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$verify" | head -n 1 | tr -d ':' | tr 'A-F' 'a-f')"
+          cert="$(grep -E 'certificate SHA-256 digest:' "$verify" | head -n 1 | sed -E 's/.*certificate SHA-256 digest: *//' | tr -d '[:space:]:' | tr 'A-F' 'a-f')"
           expected_cert="deb3094b79778a51243189c79cd213187b9e3e7eae15741146877802033eb05f"
           if [ "$cert" != "$expected_cert" ]; then
             echo "APK 证书指纹不匹配：expected=$expected_cert actual=$cert" >&2

@@ -187,7 +187,7 @@ grep -q '^Verified using v3 scheme (APK Signature Scheme v3): true$' "$VERIFY_OU
 }
 SIGNERS="$(sed -n 's/^Number of signers: //p' "$VERIFY_OUT" | head -1)"
 [ "$SIGNERS" = "1" ] || { echo "错误：签名者数量不是 1（$SIGNERS）"; exit 1; }
-CERT_ACTUAL="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$VERIFY_OUT" | head -1 | tr -d ':' | tr 'A-F' 'a-f')"
+CERT_ACTUAL="$(grep -E 'certificate SHA-256 digest:' "$VERIFY_OUT" | head -1 | sed -E 's/.*certificate SHA-256 digest: *//' | tr -d '[:space:]:' | tr 'A-F' 'a-f')"
 CERT_EXPECTED="$(printf '%s' "$EXPECTED_CERT" | tr -d ' :' | tr 'A-F' 'a-f')"
 if [ "${#CERT_EXPECTED}" -ne 64 ] || printf '%s' "$CERT_EXPECTED" | grep -q '[^0-9a-f]'; then
   echo "错误：EXPECTED_CERT_SHA256 不是合法 SHA-256"; exit 1;
