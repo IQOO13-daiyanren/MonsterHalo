@@ -37,6 +37,12 @@ int __wrap_open(const char *path, int flags, ...) {
     return -1;
 }
 int __wrap_fstat(int fd, struct stat *st) {
+    if (fd == 123) {
+        memset(st, 0, sizeof(*st));
+        st->st_mode = S_IFCHR;
+        st->st_rdev = 7;
+        return 0;
+    }
     assert(fd == 101);
     memset(st, 0, sizeof(*st));
     st->st_mode = S_IFREG;
@@ -68,11 +74,58 @@ static void check_apply(int mode, int expected_sets, int expected_stops, int exp
 
 static void check_recovery(long long outage, int expected_stops) {
     g_stop = 0;
-    stops = attempts = 0;
+    sets = stops = attempts = 0;
     readable_after = ms + outage;
     end_time = ms + 10000;
     watcher(NULL);
     assert(attempts > 1 && mode_code == 1 && stops == expected_stops && g_apply_ok);
+    if (expected_stops > 0) assert(sets > 0);  // 超过宽限灭灯后，配置恢复必须重新点亮
+}
+
+static void check_fingerprint_normalized(void) {
+    // 常亮不看 period：改速度不应触发重复 SET。
+    mode_code = 0;
+    speed_ms = 2000;
+    sets = stops = 0;
+    apply_effective("init");
+    assert(sets == 1);
+    speed_ms = 5000;
+    sets = stops = 0;
+    apply_effective("retry");
+    assert(sets == 0);
+
+    // 心跳周期固定 1.2s，period 变化同样不应重发。
+    mode_code = 2;
+    sets = stops = 0;
+    apply_effective("init");
+    assert(sets == 1);
+    speed_ms = 4000;
+    sets = stops = 0;
+    apply_effective("retry");
+    assert(sets == 0);
+
+    // 显式 force 时，即使指纹相同也必须重发一次。
+    g_force_reapply = 1;
+    sets = stops = 0;
+    apply_effective("attach");
+    assert(sets == 1);
+    sets = stops = 0;
+    apply_effective("retry");
+    assert(sets == 0);
+}
+
+static void check_shutdown_release(void) {
+    g_may_own_light = 0;
+    mode_code = 1;
+    sets = stops = 0;
+    shutdown_release_light();
+    assert(sets == 0 && stops == 0);
+
+    g_may_own_light = 1;
+    mode_code = 1;
+    sets = stops = 0;
+    shutdown_release_light();
+    assert(sets == 1 && stops == 1 && !g_may_own_light && mode_code == 11);
 }
 
 int main(void) {
@@ -100,6 +153,8 @@ int main(void) {
     check_apply(1, 1, 0, 1);
     check_recovery(1000, 0);
     check_recovery(7000, 1);
+    check_fingerprint_normalized();
+    check_shutdown_release();
     puts("runtime: off / retry / recovery OK");
     return 0;
 }

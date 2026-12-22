@@ -113,7 +113,7 @@ public final class HealthReport {
         line(sb, "读取情况", in.statusNote);
         sb.append("原始状态 JSON：\n");
         if (in.rawStatus != null && in.rawStatus.length() > 0) {
-            appendLimited(sb, in.rawStatus, RAW_STATUS_LIMIT);
+            appendLimited(sb, in.rawStatus, RAW_STATUS_LIMIT, false);
         } else {
             sb.append("（无原始状态：").append(orUnknown(in.statusNote)).append("）\n");
         }
@@ -122,10 +122,10 @@ public final class HealthReport {
         sb.append("[root 只读内容]\n");
         line(sb, "状态", in.rootSummary);
         sb.append("filter（").append(ROOT_FILTER_PATH).append("）：\n");
-        appendSection(sb, in.filterText, in.filterNote, FILTER_LIMIT);
+        appendSection(sb, in.filterText, in.filterNote, FILTER_LIMIT, false);
         String lines = in.logLines == null || in.logLines.trim().length() == 0 ? "80" : in.logLines.trim();
         sb.append("日志尾部（").append(ROOT_LOG_PATH).append("，最多 ").append(lines).append(" 行）：\n");
-        appendSection(sb, in.logText, in.logNote, LOG_LIMIT);
+        appendSection(sb, in.logText, in.logNote, LOG_LIMIT, true);
         return sb.toString();
     }
 
@@ -140,7 +140,8 @@ public final class HealthReport {
     }
 
     /** 内容为 null 表示取不到，写明原因；空串表示取到但为空。 */
-    private static void appendSection(StringBuilder sb, String text, String note, int limit) {
+    private static void appendSection(StringBuilder sb, String text, String note, int limit,
+                                      boolean keepEnd) {
         if (text == null) {
             sb.append("取不到");
             if (note != null && note.trim().length() > 0) {
@@ -153,17 +154,32 @@ public final class HealthReport {
             sb.append("（空）\n");
             return;
         }
-        appendLimited(sb, text, limit);
+        appendLimited(sb, text, limit, keepEnd);
     }
 
-    private static void appendLimited(StringBuilder sb, String text, int limit) {
+    private static void appendLimited(StringBuilder sb, String text, int limit, boolean keepEnd) {
         String t = text;
         if (t.endsWith("\n")) t = t.substring(0, t.length() - 1);
-        if (t.length() > limit) {
-            sb.append(t, 0, limit).append('\n');
+        boolean truncated = t.length() > limit;
+        int start = 0;
+        int end = t.length();
+        if (truncated) {
+            if (keepEnd) start = t.length() - limit;
+            else end = limit;
+            if (start > 0 && start < t.length()
+                    && Character.isLowSurrogate(t.charAt(start))
+                    && Character.isHighSurrogate(t.charAt(start - 1))) {
+                start++;
+            }
+            if (end < t.length() && end > 0
+                    && Character.isHighSurrogate(t.charAt(end - 1))
+                    && Character.isLowSurrogate(t.charAt(end))) {
+                end--;
+            }
+        }
+        sb.append(t, start, end).append('\n');
+        if (truncated) {
             sb.append("（内容过长，已截断；原长 ").append(t.length()).append(" 字符）\n");
-        } else {
-            sb.append(t).append('\n');
         }
     }
 }

@@ -25,12 +25,9 @@ public class ColorPicker extends Dialog {
         curColor = initial;
         setTitle("调色盘");
 
-        float d = ctx.getResources().getDisplayMetrics().density;
-        int dp = (int) (d + 0.5f);
-
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp * 24, dp * 32, dp * 24, dp * 32);
+        root.setPadding(dp(24), dp(32), dp(24), dp(32));
         root.setBackgroundColor(Ui.DIALOG_BG);
 
         TextView title = new TextView(ctx);
@@ -42,8 +39,8 @@ public class ColorPicker extends Dialog {
 
         preview = new TextView(ctx);
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp * 54);
-        plp.topMargin = dp * 14;
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(54));
+        plp.topMargin = dp(14);
         root.addView(preview, plp);
         setPreview(initial);
 
@@ -54,7 +51,7 @@ public class ColorPicker extends Dialog {
         wheel = new HueWheel(ctx);
         LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        wlp.topMargin = dp * 12;
+        wlp.topMargin = dp(12);
         root.addView(wheel, wlp);
         wheel.setColor(initial);
         wheel.setOnHue(c -> {
@@ -71,7 +68,7 @@ public class ColorPicker extends Dialog {
         valLabel.setText("明度 " + currentVal[0] + "%");
         valLabel.setTextColor(Ui.SUB);
         valLabel.setTextSize(12);
-        valLabel.setPadding(0, dp * 12, 0, 0);
+        valLabel.setPadding(0, dp(12), 0, 0);
         root.addView(valLabel);
 
         SeekBar valBar = new SeekBar(ctx);
@@ -86,7 +83,6 @@ public class ColorPicker extends Dialog {
                 Color.colorToHSV(curColor, hsv);
                 hsv[2] = v / 100f;
                 curColor = Color.HSVToColor(hsv);
-                wheel.setColor(curColor);
                 setPreview(curColor);
             }
             public void onStartTrackingTouch(SeekBar s) {}
@@ -97,8 +93,8 @@ public class ColorPicker extends Dialog {
         LinearLayout btnRow = new LinearLayout(ctx);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp * 52);
-        blp.topMargin = dp * 16;
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
+        blp.topMargin = dp(16);
         root.addView(btnRow, blp);
 
         TextView cancel = new TextView(ctx);
@@ -106,8 +102,8 @@ public class ColorPicker extends Dialog {
         cancel.setTextColor(Ui.SUB);
         cancel.setTextSize(15);
         cancel.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, dp * 52, 1f);
-        clp.rightMargin = dp * 8;
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, dp(52), 1f);
+        clp.rightMargin = dp(8);
         btnRow.addView(cancel, clp);
         cancel.setOnClickListener(v -> dismiss());
 
@@ -117,9 +113,9 @@ public class ColorPicker extends Dialog {
         ok.setTextSize(15);
         ok.setTypeface(null, 1);
         ok.setGravity(Gravity.CENTER);
-        ok.setBackground(round(Ui.PINK, dp * 12));
-        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(0, dp * 52, 1f);
-        olp.leftMargin = dp * 8;
+        ok.setBackground(round(Ui.PINK, dp(12)));
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(0, dp(52), 1f);
+        olp.leftMargin = dp(8);
         btnRow.addView(ok, olp);
         ok.setOnClickListener(v -> {
             if (cb != null) cb.onPick(curColor);
@@ -130,7 +126,11 @@ public class ColorPicker extends Dialog {
     }
 
     private void setPreview(int c) {
-        preview.setBackground(round(c, 14));
+        preview.setBackground(round(c, dp(14)));
+    }
+
+    private int dp(float v) {
+        return Math.round(getContext().getResources().getDisplayMetrics().density * v);
     }
 
     private static android.graphics.drawable.GradientDrawable round(int color, int r) {

@@ -124,13 +124,21 @@ public final class HealthPack {
             in.statusNote = "未找到状态文件（执行器可能未运行）";
         } else {
             long age = System.currentTimeMillis() - sf.lastModified();
-            if (age < 0) age = 0;
-            statusFresh = age < FRESH_MS;
             rawStatus = readText(sf, STATUS_READ_LIMIT);
             if (rawStatus == null) {
                 in.statusNote = "状态文件存在但读取失败";
                 statusFresh = false;
+            } else if (rawStatus.trim().length() == 0) {
+                in.statusNote = "状态文件存在但为空";
+                statusFresh = false;
+            } else if (age < 0) {
+                in.statusNote = "状态文件时间戳异常（未来时间）";
+                statusFresh = false;
+            } else if (!HaloStatus.looksLikeStatus(rawStatus)) {
+                in.statusNote = "状态文件存在但内容无法识别";
+                statusFresh = false;
             } else {
+                statusFresh = age < FRESH_MS;
                 in.statusNote = "已读取（最近更新 " + (age / 1000) + " 秒前，"
                         + (statusFresh ? "状态新鲜" : "超过 8 秒未更新") + "）";
             }
@@ -224,8 +232,19 @@ public final class HealthPack {
         if (dir == null) throw new java.io.IOException("无法确定保存目录");
         if (!dir.exists() && !dir.mkdirs()) throw new java.io.IOException("无法创建保存目录");
         File f = new File(dir, name);
-        try (FileOutputStream out = new FileOutputStream(f)) {
+        File tmp = new File(dir, name + ".tmp");
+        try (FileOutputStream out = new FileOutputStream(tmp)) {
             out.write(data);
+            out.getFD().sync();
+        } catch (Exception e) {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+            throw e;
+        }
+        if (!tmp.renameTo(f)) {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+            throw new java.io.IOException("无法写入体检包");
         }
         return f.getAbsolutePath();
     }

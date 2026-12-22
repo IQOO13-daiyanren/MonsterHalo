@@ -2,6 +2,7 @@ package com.monsterhalo;
 
 import android.content.Context;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -90,17 +91,20 @@ public final class RootHook {
     }
 
     private static String readOutput(File file) {
-        StringBuilder sb = new StringBuilder();
         try (FileInputStream in = new FileInputStream(file)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] b = new byte[4096];
-            int n;
-            while ((n = in.read(b)) > 0) {
-                if (sb.length() > 65536) break;
-                sb.append(new String(b, 0, n, StandardCharsets.UTF_8));
+            int total = 0;
+            while (total < 65536) {
+                int n = in.read(b, 0, Math.min(b.length, 65536 - total));
+                if (n <= 0) break;
+                out.write(b, 0, n);
+                total += n;
             }
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
         } catch (Exception ignored) {
+            return "";
         }
-        return sb.toString();
     }
 
     /** 把 su 的 stdout/stderr 落盘，避免输出占满管道后卡到超时。 */
@@ -109,12 +113,15 @@ public final class RootHook {
         File outFile = File.createTempFile("halo-root-", ".log", c.getCacheDir());
         Process p = null;
         try {
-            ProcessBuilder pb = new ProcessBuilder(su, "-c", cmd);
+            long inner = Math.max(1, timeoutSec - 5);
+            String wrapped = "if command -v timeout >/dev/null 2>&1; then exec timeout " + inner
+                    + " sh -c " + sq(cmd) + "; else exec sh -c " + sq(cmd) + "; fi";
+            ProcessBuilder pb = new ProcessBuilder(su, "-c", wrapped);
             pb.redirectErrorStream(true);
             pb.redirectOutput(outFile);
             pb.redirectInput(new File("/dev/null"));
             p = pb.start();
-            if (!p.waitFor(timeoutSec, TimeUnit.SECONDS)) {
+            if (!p.waitFor(timeoutSec + 10, TimeUnit.SECONDS)) {
                 p.destroyForcibly();
                 p.waitFor(2, TimeUnit.SECONDS);
                 return new Result(true, -1, readOutput(outFile));
@@ -144,6 +151,15 @@ public final class RootHook {
             File bin = extract(c);
             String src = sq(bin.getAbsolutePath());
             StringBuilder sb = new StringBuilder();
+            sb.append("our_pids() { for p in $(pidof halo_hook_pub 2>/dev/null); do ");
+            sb.append("case \"$(readlink /proc/$p/exe 2>/dev/null)\" in ");
+            sb.append("/data/adb/monster_halo_pub/halo_hook_pub*) echo $p;; esac; done; }; ");
+            sb.append("restore_old() { ");
+            sb.append("if [ -f /data/adb/monster_halo_pub/halo_hook_pub.old ]; then ");
+            sb.append("rm -f /data/adb/monster_halo_pub/halo_hook_pub; ");
+            sb.append("mv -f /data/adb/monster_halo_pub/halo_hook_pub.old /data/adb/monster_halo_pub/halo_hook_pub || return 1; ");
+            sb.append("(cd /data/adb/monster_halo_pub && setsid ./halo_hook_pub >>halo_hook_pub.log 2>&1 </dev/null &); ");
+            sb.append("return 0; fi; return 1; }; ");
             sb.append("mkdir -p /data/adb/monster_halo_pub || { echo DEPLOY_FAIL; exit 0; }; ");
             sb.append("chmod 700 /data/adb/monster_halo_pub || { echo DEPLOY_FAIL; exit 0; }; ");
             sb.append("chown 0:0 /data/adb/monster_halo_pub 2>/dev/null; ");
@@ -154,25 +170,31 @@ public final class RootHook {
             sb.append("cmp -s ").append(src).append(" \"$TMP\" || { echo DEPLOY_FAIL; exit 0; }; ");
             sb.append("chmod 755 \"$TMP\" || { echo DEPLOY_FAIL; exit 0; }; ");
             sb.append("chown 0:0 \"$TMP\" 2>/dev/null; ");
-            sb.append("P=$(pidof halo_hook_pub 2>/dev/null); if [ -n \"$P\" ]; then for p in $P; do kill $p 2>/dev/null; done; fi; ");
-            sb.append("i=0; while [ $i -lt 5 ] && pidof halo_hook_pub >/dev/null 2>&1; do sleep 1; i=$((i+1)); done; ");
-            sb.append("if pidof halo_hook_pub >/dev/null 2>&1; then echo DEPLOY_BUSY; exit 0; fi; ");
-            sb.append("mv -f \"$TMP\" /data/adb/monster_halo_pub/halo_hook_pub || { echo DEPLOY_FAIL; exit 0; }; ");
-            sb.append("cd /data/adb/monster_halo_pub || { echo DEPLOY_FAIL; exit 0; }; ");
+            sb.append("P=$(our_pids); if [ -n \"$P\" ]; then for p in $P; do kill $p 2>/dev/null; done; fi; ");
+            sb.append("i=0; while [ $i -lt 5 ] && [ -n \"$(our_pids)\" ]; do sleep 1; i=$((i+1)); done; ");
+            sb.append("if [ -n \"$(our_pids)\" ]; then echo DEPLOY_BUSY; exit 0; fi; ");
+            sb.append("OLD=/data/adb/monster_halo_pub/halo_hook_pub.old; rm -f \"$OLD\"; ");
+            sb.append("if [ -f /data/adb/monster_halo_pub/halo_hook_pub ]; then mv -f /data/adb/monster_halo_pub/halo_hook_pub \"$OLD\" || { echo DEPLOY_FAIL; exit 0; }; fi; ");
+            sb.append("if ! mv -f \"$TMP\" /data/adb/monster_halo_pub/halo_hook_pub; then ");
+            sb.append("if restore_old; then echo DEPLOY_ROLLED_BACK; else echo DEPLOY_FAIL; fi; exit 0; fi; ");
+            sb.append("cd /data/adb/monster_halo_pub || { if restore_old; then echo DEPLOY_ROLLED_BACK; else echo DEPLOY_FAIL; fi; exit 0; }; ");
             sb.append("setsid ./halo_hook_pub >halo_hook_pub.log 2>&1 </dev/null & ");
-            sb.append("i=0; while [ $i -lt 12 ]; do P=$(pidof halo_hook_pub 2>/dev/null | awk '{print $1}'); ");
+            sb.append("i=0; while [ $i -lt 12 ]; do P=$(our_pids | awk '{print $1}'); ");
             sb.append("if [ -n \"$P\" ] ");
             sb.append("&& grep -q '\"attached\":1[,}]' ").append(STATUS_FILE).append(" 2>/dev/null ");
             sb.append("&& grep -q '\"intercept_ok\":1[,}]' ").append(STATUS_FILE).append(" 2>/dev/null ");
             sb.append("&& grep -q '\"pid\":'$P'[,}]' ").append(STATUS_FILE).append(" 2>/dev/null; ");
-            sb.append("then echo \"DEPLOY_OK pid=$P\"; exit 0; fi; ");
+            sb.append("then rm -f \"$OLD\"; echo \"DEPLOY_OK pid=$P\"; exit 0; fi; ");
             sb.append("sleep 1; i=$((i+1)); done; ");
-            sb.append("P=$(pidof halo_hook_pub 2>/dev/null | awk '{print $1}'); ");
-            sb.append("if [ -z \"$P\" ]; then echo DEPLOY_FAIL; tail -5 /data/adb/monster_halo_pub/halo_hook_pub.log 2>/dev/null; else echo \"DEPLOY_WARN pid=$P\"; fi");
+            sb.append("P=$(our_pids | awk '{print $1}'); ");
+            sb.append("if [ -z \"$P\" ]; then ");
+            sb.append("if restore_old; then echo DEPLOY_ROLLED_BACK; else echo DEPLOY_FAIL; tail -5 /data/adb/monster_halo_pub/halo_hook_pub.log 2>/dev/null; fi; ");
+            sb.append("else echo \"DEPLOY_WARN pid=$P\"; fi");
 
             Result r = runSu(c, su, sb.toString(), 60);
             String text = r.output.trim();
             if (r.timeout) return "启动超时：可能还在等 root 授权，或部署卡住";
+            if (text.contains("DEPLOY_ROLLED_BACK")) return "新执行器启动失败，已恢复旧执行器";
             if (text.contains("DEPLOY_OK")) return "已启动执行器并确认接管灯光服务";
             if (text.contains("DEPLOY_BUSY")) return "旧执行器 5 秒内没有退出，未替换；请先停止它再试";
             if (text.contains("DEPLOY_WARN")) return "执行器已启动，但还没确认接管灯光服务（可能未就绪）";
@@ -215,20 +237,31 @@ public final class RootHook {
             return new Diagnostics(false, null, null, null, null, "未找到 su（设备可能未 root 或未授权）");
         }
         try {
-            String cmd = "echo '@@HALO_DIAG_BEGIN@@'; "
-                    + "if [ -r /data/adb/monster_halo_pub/filter ]; then echo '@@FILTER_BEGIN@@'; "
-                    + "cat /data/adb/monster_halo_pub/filter 2>&1; echo; echo '@@FILTER_END@@'; "
-                    + "else echo '@@FILTER_MISSING@@'; fi; "
-                    + "if [ -r /data/adb/monster_halo_pub/halo_hook_pub.log ]; then echo '@@LOG_BEGIN@@'; "
-                    + "tail -n " + lines + " /data/adb/monster_halo_pub/halo_hook_pub.log 2>&1; echo; echo '@@LOG_END@@'; "
-                    + "else echo '@@LOG_MISSING@@'; fi; "
-                    + "echo '@@HALO_DIAG_END@@'";
+            String nonce = Long.toHexString(System.nanoTime()
+                    ^ System.currentTimeMillis() ^ ((long) lines << 24));
+            String begin = "@@HALO_" + nonce + "_BEGIN@@";
+            String end = "@@HALO_" + nonce + "_END@@";
+            String fBegin = "@@HALO_" + nonce + "_FILTER_BEGIN@@";
+            String fEnd = "@@HALO_" + nonce + "_FILTER_END@@";
+            String fMissing = "@@HALO_" + nonce + "_FILTER_MISSING@@";
+            String lBegin = "@@HALO_" + nonce + "_LOG_BEGIN@@";
+            String lEnd = "@@HALO_" + nonce + "_LOG_END@@";
+            String lMissing = "@@HALO_" + nonce + "_LOG_MISSING@@";
+            String cmd = "echo '" + begin + "'; "
+                    + "if [ -r /data/adb/monster_halo_pub/filter ]; then echo '" + fBegin + "'; "
+                    + "head -c 4096 /data/adb/monster_halo_pub/filter 2>&1; echo; echo '" + fEnd + "'; "
+                    + "else echo '" + fMissing + "'; fi; "
+                    + "if [ -r /data/adb/monster_halo_pub/halo_hook_pub.log ]; then echo '" + lBegin + "'; "
+                    + "tail -n " + lines + " /data/adb/monster_halo_pub/halo_hook_pub.log 2>&1"
+                    + " | head -c 32768; echo; echo '" + lEnd + "'; "
+                    + "else echo '" + lMissing + "'; fi; "
+                    + "echo '" + end + "'";
             Result r = runSu(c, su, cmd, 20);
             if (r.timeout) {
                 return new Diagnostics(false, null, null, null, null, "读取超时（可能还在等 root 授权）");
             }
             String out = r.output == null ? "" : r.output;
-            if (!out.contains("@@HALO_DIAG_BEGIN@@") || !out.contains("@@HALO_DIAG_END@@")) {
+            if (!out.contains(begin) || !out.contains(end)) {
                 if (r.exit != 0) {
                     return new Diagnostics(false, null, null, null, null, "未获取 root（su 退出码 " + r.exit + "）");
                 }
@@ -238,16 +271,16 @@ public final class RootHook {
             String filterNote = null;
             String log = null;
             String logNote = null;
-            if (out.contains("@@FILTER_MISSING@@")) {
+            if (out.contains(fMissing)) {
                 filterNote = "文件不存在或不可读";
             } else {
-                filter = section(out, "@@FILTER_BEGIN@@", "@@FILTER_END@@");
+                filter = section(out, fBegin, fEnd);
                 if (filter == null) filterNote = "读取结果不完整";
             }
-            if (out.contains("@@LOG_MISSING@@")) {
+            if (out.contains(lMissing)) {
                 logNote = "文件不存在或不可读";
             } else {
-                log = section(out, "@@LOG_BEGIN@@", "@@LOG_END@@");
+                log = section(out, lBegin, lEnd);
                 if (log == null) logNote = "读取结果不完整";
             }
             return new Diagnostics(true, filter, filterNote, log, logNote, null);
@@ -272,20 +305,42 @@ public final class RootHook {
             return "未授权：请在 root 管理器里给本应用授权后再点一次";
         }
         try {
-            String cmd = "P=$(pidof halo_hook_pub 2>/dev/null); "
+            String cmd = "our_pids() { for p in $(pidof halo_hook_pub 2>/dev/null); do "
+                    + "case \"$(readlink /proc/$p/exe 2>/dev/null)\" in "
+                    + "/data/adb/monster_halo_pub/halo_hook_pub*) echo $p;; esac; done; }; "
+                    + "P=$(our_pids); "
                     + "if [ -n \"$P\" ]; then for p in $P; do kill $p 2>/dev/null; done; fi; "
-                    + "i=0; while [ $i -lt 5 ] && pidof halo_hook_pub >/dev/null 2>&1; do sleep 1; i=$((i+1)); done; "
-                    + "if pidof halo_hook_pub >/dev/null 2>&1; then echo STOP_TIMEOUT; exit 0; fi; "
+                    + "i=0; while [ $i -lt 5 ] && [ -n \"$(our_pids)\" ]; do sleep 1; i=$((i+1)); done; "
+                    + "if [ -n \"$(our_pids)\" ]; then echo STOP_TIMEOUT; exit 0; fi; "
                     + "echo STOP_OK";
             Result r = runSu(c, su, cmd, 20);
             String text = r.output.trim();
             if (r.timeout) return "停止超时：可能还在等 root 授权";
             if (text.contains("STOP_TIMEOUT")) return "停止超时：执行器还在运行，请再试一次";
-            if (text.contains("STOP_OK")) return "已停止执行器，系统控制已归还";
+            if (text.contains("STOP_OK")) {
+                deleteStatusFile(c);
+                return "已停止执行器，系统控制已归还";
+            }
             if (r.exit != 0 && text.length() == 0) return "停止失败：su 退出码 " + r.exit;
             return "停止失败：" + (text.length() == 0 ? "无输出（可能未授权）" : text);
         } catch (Throwable t) {
             return "停止失败：" + t.getMessage();
+        }
+    }
+
+    private static void deleteStatusFile(Context c) {
+        try {
+            File f = new File(STATUS_FILE);
+            if (f.exists()) f.delete();
+        } catch (Throwable ignored) {
+        }
+        try {
+            File d = c.getExternalFilesDir(null);
+            if (d != null) {
+                File f = new File(d, "halo_status.json");
+                if (f.exists()) f.delete();
+            }
+        } catch (Throwable ignored) {
         }
     }
 

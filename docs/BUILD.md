@@ -1,6 +1,6 @@
 # 构建与测试
 
-当前版本 v24.2（versionCode 243），执行器 24.2。
+当前版本 v24.3（versionCode 244），执行器 24.3。
 
 ## 1. 环境要求
 
@@ -38,7 +38,7 @@ export KEY_ALIAS=halo
 
 产物：`HaloControlPub.apk`。两个二进制的 SHA-256 见根目录 `SHA256SUMS`；执行器哈希见 `src/halo_hook_pub.sha256`；APK 内置执行器版本见 `app/assets/halo_hook_pub.version`（由 `build-hook.sh` 从 C 源码 `HALO_VERSION` 生成）。
 
-`build-pub.sh` 校验执行器架构/路径/哈希、证书指纹、v2/v3 签名、zipalign、包名版本与 APK 内执行器哈希，全部通过后才替换正式 APK。默认版本由脚本常量给出：v24.2 对应 `VERSION_CODE=243`、`VERSION_NAME=24.2`，可用环境变量覆盖。
+`build-pub.sh` 校验执行器架构/路径/哈希、证书指纹、v2/v3 签名、zipalign、包名版本与 APK 内执行器哈希，全部通过后才替换正式 APK。默认版本由脚本常量给出：v24.3 对应 `VERSION_CODE=244`、`VERSION_NAME=24.3`，可用环境变量覆盖。
 
 可选环境变量：`BT_DIR`、`ANDROID_JAR`、`D8_JAR`、`APKSIGNER_JAR`、`HOOK_HASH_FILE`、`KEY_PASS`、`VERSION_CODE`、`VERSION_NAME`、`SOURCE_DATE_EPOCH`。
 
@@ -66,8 +66,9 @@ keystore alias 为 `halo`。`build-pub.sh` 默认固定校验该指纹，不匹�
 `build-hook.sh`：
 
 - 使用 `-static-pie`、stack protector、FORTIFY_SOURCE、RELRO/NOW 与 strip，以 `-Wall -Wextra` 编译；
+- 计算 `src/halo_hook_pub.c` 的 SHA-256 并编译进执行器（`HALO_SOURCE_SHA` / `HALO_BUILD_STAMP`）；
 - 从 `src/halo_hook_pub.c` 读取 `HALO_VERSION`，要求格式合法，生成 `app/assets/halo_hook_pub.version`；
-- 编译后用 `readelf` 校验 AArch64，并检查二进制内只有当前包名路径；结果不符时不替换现有资产；
+- 编译后用 `readelf` 校验 AArch64、PIE(DYN)、无 `PT_INTERP`、无 `NEEDED`，检查二进制内只有当前包名路径和源码版本/哈希标记；结果不符时不替换现有资产；
 - 成功后更新 `app/assets/halo_hook_pub`、`app/assets/halo_hook_pub.version` 与 `src/halo_hook_pub.sha256`。
 
 执行器只保留 `src/halo_hook_pub.c` 一个版本。
@@ -83,15 +84,16 @@ keystore alias 为 `halo`。`build-pub.sh` 默认固定校验该指纹，不匹�
 C 测试覆盖：
 
 - 多段计时、暂停与跨轮追赶，以及关闭态、失败重试和短暂/长时间读取异常恢复（GNU ld `--wrap` 模拟文件、时间与灯光操作）；
-- prefs 严格解析：模块名文本不能冒充 `mode`；截断 XML 或越界 mode 不覆盖上一次有效状态；FIFO 在 `O_NONBLOCK` 下不阻塞读取；
+- prefs 严格解析：模块名文本不能冒充 `mode`；截断/重复键/错误根元素/根后多余内容/越界 mode（含 7–10）不覆盖上一次有效状态；符号链接拒绝；旧 `stages` 非法段跳过；`stages2` 字段数、0/1 时序标志和空段规则；FIFO 在 `O_NONBLOCK` 下不阻塞读取；
+- 执行器退出释放（`shutdown_release_light()`）和效果指纹（常亮/固定周期模式忽略无用参数）；
 - 机型档位：V2505A 只走 312；V2408A 保持 SDK 35/36 优先 304；
 - 官方动作命令拦截名单：`0x7610` 查询必须放行；STOP 不误判。
 
 纯 Java 测试（`tests/HaloLogicTest.java`，v22.9 起加入；检查项数以脚本输出为准）覆盖：
 
-- `Stage` / `StageCodec`：单灯与四灯时序解析、时序滑块映射、旧 `stages` 与新 `stages2` 解析、阶段字符串、坏数据回退；
-- `HaloStatus`：状态 JSON 宽松读取、状态文案、版本比较与「执行器可更新」判断、版本/协议显示文案；
-- `HealthReport`：体检包文本渲染，含完整与缺失字段边界。
+- `Stage` / `StageCodec`：单灯与四灯时序解析、时序滑块映射、旧 `stages` 与新 `stages2` 解析、严格 timingOn/空段规则、阶段字符串、坏数据回退；
+- `HaloStatus`：状态 JSON 宽松读取（含冒号前空白）、状态有效性粗判、状态文案、版本比较与「执行器可更新」判断、版本/协议显示文案；
+- `HealthReport`：体检包文本渲染，含完整与缺失字段边界、日志尾部保留末尾。
 
 Java 部分需要 `javac` / `java`（JDK 17+；脚本优先使用 `JAVA_HOME`，否则用 PATH 中的 JDK），无第三方依赖。测试只依赖本机 C 编译器与 JDK，不需要 Android SDK、keystore 或真机。
 
@@ -99,11 +101,12 @@ Java 部分需要 `javac` / `java`（JDK 17+；脚本优先使用 `JAVA_HOME`，
 
 GitHub Actions 工作流（`.github/workflows/ci.yml`）在 push / pull_request 时运行：
 
-- 最小权限 `permissions: contents: read`；`ubuntu-latest`；安装 Java 17；
+- 最小权限 `permissions: contents: read`；`ubuntu-latest`；Actions 固定到 commit SHA；安装 Java 17；
 - 运行 `./tests/run-tests.sh`（C 测试与纯 Java 解析测试）；
 - 校验 `src/halo_hook_pub.sha256` 与 `app/assets/halo_hook_pub` 一致；
-- 校验 `app/assets/halo_hook_pub.version` 与 `src/halo_hook_pub.c` 的 `HALO_VERSION` 一致；
-- 校验 `SHA256SUMS` 与 `app/assets/halo_hook_pub`、`HaloControlPub.apk` 一致；
+- 校验 `app/assets/halo_hook_pub.version` 与 `src/halo_hook_pub.c` 的 `HALO_VERSION` 一致，执行器内嵌源码 SHA 与当前源码一致，且为 AArch64 静态 PIE（无 `INTERP`/`NEEDED`）；
+- 校验 `SHA256SUMS` **精确**覆盖 `app/assets/halo_hook_pub` 与 `HaloControlPub.apk` 两项并逐项校验；
+- 校验 `HaloControlPub.apk` 的固定证书指纹、单签名者、v2/v3 签名、包名、版本号（与 `build-pub.sh` 默认值一致）、仅 `VIBRATE` 权限、无 `INTERNET`、包内执行器与仓库资产一致；
 - 不配置签名密钥、token 或 secret；不发布产物；不接触用户设备。
 
 ## 7. 仓库结构
@@ -129,3 +132,10 @@ GitHub Actions 工作流（`.github/workflows/ci.yml`）在 push / pull_request 
 - `src/halo_hook_pub.c` 的 `HALO_VERSION` 与 `app/assets/halo_hook_pub.version` 一致；
 - `HaloControlPub.apk`、`SHA256SUMS`、`out-pub/build-info.txt` 与新版本一致；
 - README 的当前版本、CHANGELOG 顶部条目和 [KNOWN-ISSUES.md](KNOWN-ISSUES.md) 未验证项无遗漏。
+
+发布流程（当前手动）：
+
+1. 本地完成测试、`./build-hook.sh`（若改了 C）和 `./build-pub.sh`，确认 `SHA256SUMS`、`src/halo_hook_pub.sha256`、`out-pub/build-info.txt` 与仓库资产一致；
+2. 提交并推送 `main`，创建并推送 `vX.Y` 标签，等待 `main` 与标签两条 CI 成功；
+3. 通过 GitHub REST API 创建 Release，上传 `HaloControlPub.apk`、`SHA256SUMS`、`build-info.txt` 三份资产，再回读并从发布页重新下载核对 SHA-256；
+4. 把正式 APK 复制到 `/sdcard/Download/DSH-Go/` 留档；不自动改 tag/Release 资产。

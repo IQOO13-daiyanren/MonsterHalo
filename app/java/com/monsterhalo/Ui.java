@@ -231,17 +231,27 @@ public final class Ui {
 
     /** 把一段文字刷成粉→紫→青的横向渐变（view 布局完成后才量得到宽度）。 */
     public static void gradient(final TextView t, final int[] colors) {
+        t.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                                       int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                int w = right - left;
+                if (w > 0) {
+                    t.getPaint().setShader(new LinearGradient(
+                            0, 0, w, 0, colors, null, Shader.TileMode.CLAMP));
+                    t.invalidate();
+                }
+            }
+        });
         t.post(new Runnable() {
             @Override
             public void run() {
                 int w = t.getWidth();
-                if (w <= 0) {
-                    t.postDelayed(this, 60);
-                    return;
+                if (w > 0) {
+                    t.getPaint().setShader(new LinearGradient(
+                            0, 0, w, 0, colors, null, Shader.TileMode.CLAMP));
+                    t.invalidate();
                 }
-                t.getPaint().setShader(new LinearGradient(
-                        0, 0, w, 0, colors, null, Shader.TileMode.CLAMP));
-                t.invalidate();
             }
         });
     }
@@ -366,9 +376,17 @@ public final class Ui {
         v.setGravity(Gravity.CENTER);
         v.setTextSize(12f);
         v.setTypeface(MEDIUM);
-        v.setTextColor(0xCCFFFFFF);
+        v.setTextColor(lampTextColor(color));
         v.setBackground(lampBg(color, active));
         return v;
+    }
+
+    private static int lampTextColor(int color) {
+        int r = (color >> 16) & 0xff;
+        int g = (color >> 8) & 0xff;
+        int b = color & 0xff;
+        int luminance = (r * 299 + g * 587 + b * 114) / 1000;
+        return luminance > 150 ? 0xCC000000 : 0xCCFFFFFF;
     }
 
     public Drawable lampBg(int color, boolean active) {

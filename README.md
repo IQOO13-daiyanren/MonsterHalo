@@ -4,9 +4,9 @@
 
 iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。App 写参数；root 执行器读 SharedPreferences，通过 `/dev/vlight` 控制四颗 RGB，并 ptrace `vlight-service` 拦截官方 STOP。
 
-当前版本：v24.2（versionCode 243），执行器 24.2。包名 `com.monsterhalo.pub`；v21.17 起更换包名和签名，旧版不能覆盖安装，旧配置也不会迁移。
+当前版本：v24.3（versionCode 244），执行器 24.3。包名 `com.monsterhalo.pub`；v21.17 起更换包名和签名，旧版不能覆盖安装，旧配置也不会迁移。
 
-v24.1 修复关闭后干扰官方灯效、配置与下发失败恢复、多段计时和界面问题。升级后请点一次「重装 / 重启执行器」。本版通过离线测试与签名构建，尚未真机验收；下表为历次兼容记录。
+v24.3 集中修复配置解析、跟踪异常自动重连、部署失败回滚、UI 与执行器模式不一致、对话框/状态读取、色轮性能、CI 门禁与测试覆盖等问题。升级前先关闭光环并等灯灭，覆盖安装后点一次「重装 / 重启执行器」。本版通过离线测试与签名构建，尚未真机验收；下表为历次兼容记录。
 
 ## 支持情况
 
@@ -34,7 +34,7 @@ v24.1 修复关闭后干扰官方灯效、配置与下发失败恢复、多段�
 2. 打开 App，点击「一键启动」，在 root 管理器中授权。
 3. 在 App 里设置效果、颜色和亮度。效果区下方的“+”可选 Type 0–6；多段最多 8 段；长按模块可移动或删除。
 
-升级 APK 后点一次「重装 / 重启执行器」。临时 root 重启后失效。
+升级前先关闭光环并等灯灭；升级 APK 后点一次「重装 / 重启执行器」。临时 root 重启后失效。
 
 ## 深浅色
 
@@ -44,7 +44,7 @@ v24.1 修复关闭后干扰官方灯效、配置与下发失败恢复、多段�
 
 - 需要 root。当前验证环境是 KernelSU 临时内核 root。
 - 执行器只保留一个版本。
-- Type 7–10 未接入。iQOO 13 的 OOS7 上，官方 HAL 和 `leds-aw22xxx.ko` 没有可用的 FLASH、FLASH_CYCLE、LASER、LASER_CYCLE 路径；没有添加对应入口。见 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)。
+- Type 7–10 未接入，选择列表中置灰不可用。iQOO 13 的 OOS7 上，官方 HAL 和 `leds-aw22xxx.ko` 没有可用的 FLASH、FLASH_CYCLE、LASER、LASER_CYCLE 路径。见 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)。
 - v24.0 起移除独立的「实时动画」功能（主界面入口与页面、执行器逐帧动画引擎、`haloctl` 与 `halo_anim` 控制文件）：逐帧下发会触发 `led_init` 导致频闪，没有可用绕法。普通灯效（常亮、呼吸、心跳、闪烁、流光、跑马等）与后盖预览原有动态效果全部保留，不受影响；旧控制文件不再读取，详见 [CHANGELOG.md](CHANGELOG.md)。
 - App 里的光环预览是示意，不读取硬件状态。
 - 四灯相邻区域存在视觉混色，原因未确认，见 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)。
@@ -54,7 +54,7 @@ v24.1 修复关闭后干扰官方灯效、配置与下发失败恢复、多段�
 
 App 只申请 `VIBRATE`，没有 `INTERNET`。状态文件写在 App 的外部私有目录。高级参数里可以生成本地体检包，内容含设备信息、状态、`filter` 和日志；只在本机生成，由用户手动复制、保存或分享，不会自动上传。执行器不联网。
 
-执行器读 SharedPreferences、`/dev/vlight`、`/sys/class/leds/aw22xxx_led/effect`、`/data/adb/monster_halo_pub/filter`，写状态文件、日志和锁文件，并对 `vlight-service` 做 ptrace；也读 `ro.product.model`、`ro.build.display.id`。effect 节点为 `0x00` 时写 `1`。完整访问范围见 [docs/USAGE.md](docs/USAGE.md)。
+执行器读 SharedPreferences、`/dev/vlight`、`/sys/class/leds/aw22xxx_led/effect`、`/data/adb/monster_halo_pub/filter`，写状态文件、日志、锁文件和 root-only 的 owned 标记，并对 `vlight-service` 做 ptrace；也读 `ro.product.model`、`ro.build.display.id`、`ro.build.version.sdk`。effect 节点为 `0x00` 时写 `1`。完整访问范围见 [docs/USAGE.md](docs/USAGE.md)。
 
 它不访问 `/dev/block/*`、分区、`/system`、`/sys/class/leds/aw22xxx_led/reg` 和寄存器 `0x05`/`0x0E`，也不终止或重启 `vlight-service`。
 
@@ -70,4 +70,4 @@ App 只申请 `VIBRATE`，没有 `INTERNET`。状态文件写在 App 的外部�
 
 ## 许可证
 
-MITNC-1.0（MIT + NO CLAUDE，除 Anthropic 外全部按 MIT 条款授权），见 [LICENSE](LICENSE)。
+MIT License，见 [LICENSE](LICENSE)。

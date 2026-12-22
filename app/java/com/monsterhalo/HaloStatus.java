@@ -38,9 +38,9 @@ public final class HaloStatus {
 
     public static HaloStatus parse(String raw) {
         String s = raw;
-        boolean hasAttach = s != null && s.contains("\"attached\":");
-        boolean hasIntercept = s != null && s.contains("\"intercept_ok\":");
-        boolean hasApply = s != null && s.contains("\"apply_ok\":");
+        boolean hasAttach = hasKey(s, "attached");
+        boolean hasIntercept = hasKey(s, "intercept_ok");
+        boolean hasApply = hasKey(s, "apply_ok");
         return new HaloStatus(
                 hasAttach,
                 hasIntercept,
@@ -55,11 +55,8 @@ public final class HaloStatus {
     /** 与旧版 MainActivity.jsonInt 完全相同的宽松整数读取（只用于执行器状态）。 */
     public static int jsonInt(String s, String key, int def) {
         if (s == null || key == null) return def;
-        String needle = "\"" + key + "\":";
-        int i = s.indexOf(needle);
-        if (i < 0) return def;
-        int j = i + needle.length();
-        while (j < s.length() && Character.isWhitespace(s.charAt(j))) j++;
+        int j = valueStart(s, key);
+        if (j < 0) return def;
         int start = j;
         if (j < s.length() && s.charAt(j) == '-') j++;
         int digits = j;
@@ -75,11 +72,8 @@ public final class HaloStatus {
     /** 读取 JSON 字符串字段（支持常见转义）；缺失或格式不对返回 null。 */
     public static String jsonString(String s, String key) {
         if (s == null || key == null) return null;
-        String needle = "\"" + key + "\":";
-        int i = s.indexOf(needle);
-        if (i < 0) return null;
-        int j = i + needle.length();
-        while (j < s.length() && Character.isWhitespace(s.charAt(j))) j++;
+        int j = valueStart(s, key);
+        if (j < 0) return null;
         if (j >= s.length() || s.charAt(j) != '"') return null;
         j++;
         StringBuilder sb = new StringBuilder();
@@ -133,6 +127,38 @@ public final class HaloStatus {
             }
         }
         return null;
+    }
+
+    private static boolean hasKey(String s, String key) {
+        return valueStart(s, key) >= 0;
+    }
+
+    /** 找到 "key" 后面的 ':' 及其后的第一个非空白字符；容忍冒号前后的 JSON 空白。 */
+    private static int valueStart(String s, String key) {
+        if (s == null || key == null) return -1;
+        String needle = "\"" + key + "\"";
+        int from = 0;
+        while (true) {
+            int i = s.indexOf(needle, from);
+            if (i < 0) return -1;
+            int j = i + needle.length();
+            while (j < s.length() && Character.isWhitespace(s.charAt(j))) j++;
+            if (j < s.length() && s.charAt(j) == ':') {
+                j++;
+                while (j < s.length() && Character.isWhitespace(s.charAt(j))) j++;
+                return j;
+            }
+            from = i + needle.length();
+        }
+    }
+
+    /** 粗判一段文本是否像执行器状态 JSON，避免空/截断/乱码文件被当成“已连接”。 */
+    public static boolean looksLikeStatus(String raw) {
+        if (raw == null) return false;
+        String s = raw.trim();
+        if (s.length() < 2 || s.charAt(0) != '{' || s.charAt(s.length() - 1) != '}') return false;
+        return hasKey(s, "scene") || hasKey(s, "mode") || hasKey(s, "attached")
+                || hasKey(s, "hook_version") || hasKey(s, "ts");
     }
 
     /**

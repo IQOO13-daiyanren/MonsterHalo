@@ -35,6 +35,7 @@ public final class HaloLogicTest {
         testLegacyStages();
         testStageStrings();
         testStatusJson();
+        testStatusWhitespaceAndLooksValid();
         testStatusLabelsAndVersionHints();
         testVersionDisplay();
         testHealthReportFull();
@@ -180,6 +181,17 @@ public final class HaloLogicTest {
                 "29 个字段应非法");
         eq(StageCodec.parseStages2(stage2(0, 0, 1000, 0, COLORS, 0)
                 .replace(",FFAABBCC,", ",FFAABBCC")), null, "27 个字段应非法");
+        eq(StageCodec.parseStages2(stage2(0, 0, 1000, 2, COLORS, 0)), null,
+                "timingOn 只能为 0/1（2 应非法）");
+        eq(StageCodec.parseStages2(stage2(0, 0, 1000, -1, COLORS, 0)), null,
+                "timingOn 只能为 0/1（-1 应非法）");
+        check(StageCodec.parseStages2(stage2(0, 0, 1000, 0, COLORS, 0) + ";;") != null,
+                "末尾多余分号按 Java split 语义忽略");
+        eq(StageCodec.parseStages2(";").size(), 0, "只有分号视为空");
+        eq(StageCodec.parseStages2(";" + stage2(0, 0, 1000, 0, COLORS, 0)), null,
+                "开头空段应非法");
+        eq(StageCodec.parseStages2(stage2(0, 0, 1000, 0, COLORS, 0) + ";;"
+                + stage2(0, 0, 1000, 0, COLORS, 0)), null, "中间空段应非法");
 
         // 最多 8 段；9 段非法。
         StringBuilder many = new StringBuilder();
@@ -226,6 +238,10 @@ public final class HaloLogicTest {
         eq(mixed.size(), 1, "非法段跳过，只保留 4:ABCDEF:800");
         eq(mixed.get(0).value, 4, "保留段 value");
         eq(mixed.get(0).colors[0], 0xFFABCDEF, "保留段颜色");
+        eq(StageCodec.parseLegacyStages("2:1000000:1200").size(), 0,
+                "颜色超过 0xFFFFFF 的旧段应跳过");
+        eq(StageCodec.parseLegacyStages("2:00FF00:1200:").size(), 0,
+                "旧段末尾多余冒号应跳过");
 
         StringBuilder nine = new StringBuilder();
         for (int i = 0; i < 9; i++) {
@@ -356,6 +372,28 @@ public final class HaloLogicTest {
     }
 
     // ---------------- 状态文案 + 版本提示 ----------------
+
+    private static void testStatusWhitespaceAndLooksValid() {
+        HaloStatus spaced = HaloStatus.parse(
+                "{\"attached\" : 1, \"intercept_ok\" : 1, \"apply_ok\" : 0, "
+                        + "\"hook_version\" : \"24.3\", \"proto\" : \"312\", \"scene\" : \"idle\"}");
+        check(spaced.hasAttach && spaced.hasIntercept && spaced.hasApply,
+                "冒号前空白仍识别 has 标志");
+        eq(spaced.attached, 1, "冒号前空白 attached");
+        eq(spaced.interceptOk, 1, "冒号前空白 intercept_ok");
+        eq(spaced.applyOk, 0, "冒号前空白 apply_ok");
+        eq(spaced.hookVersion, "24.3", "冒号前空白 hook_version");
+        eq(spaced.proto, "312", "冒号前空白 proto");
+
+        check(HaloStatus.looksLikeStatus("{\"scene\":\"idle\"}"), "合法状态");
+        check(HaloStatus.looksLikeStatus("  {\"mode\":5}\n"), "带空白合法状态");
+        check(!HaloStatus.looksLikeStatus(null), "null 状态");
+        check(!HaloStatus.looksLikeStatus(""), "空状态");
+        check(!HaloStatus.looksLikeStatus("{}"), "空对象状态");
+        check(!HaloStatus.looksLikeStatus("{\"scene\":\"idle\""), "截断状态");
+        check(!HaloStatus.looksLikeStatus("<html>not json</html>"), "非 JSON 状态");
+        check(!HaloStatus.looksLikeStatus("{\"other\":1}"), "无已知字段状态");
+    }
 
     private static void testStatusLabelsAndVersionHints() {
         eq(HaloStatus.statusLabel(false, false, false, false, false), "未连接", "未连接");
@@ -581,6 +619,16 @@ public final class HaloLogicTest {
         contains(b, "（内容过长，已截断；原长 9000 字符）", "状态 JSON 截断提示");
         contains(b, "（内容过长，已截断；原长 17000 字符）", "日志截断提示");
         contains(b, "（内容过长，已截断；原长 1100 字符）", "filter 截断提示");
+
+        // 日志保留末尾（tail 的结果），不能把最新的错误留在截断外。
+        HealthReport.Input tail = fullReportInput();
+        StringBuilder logTail = new StringBuilder("HEAD-MARKER");
+        for (int i = 0; i < 17000; i++) logTail.append('x');
+        logTail.append("TAIL-MARKER");
+        tail.logText = logTail.toString();
+        String tailOut = HealthReport.render(tail);
+        check(tailOut.contains("TAIL-MARKER"), "日志截断应保留末尾");
+        check(!tailOut.contains("HEAD-MARKER"), "日志截断应去掉开头");
 
         // 传入 null 也不应崩。
         String n = HealthReport.render(null);

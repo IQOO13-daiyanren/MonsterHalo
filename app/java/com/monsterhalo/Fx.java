@@ -1,6 +1,7 @@
 package com.monsterhalo;
 
 import android.animation.ValueAnimator;
+import android.os.SystemClock;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
 
@@ -14,16 +15,36 @@ public final class Fx {
 
     private static final java.util.WeakHashMap<View, ValueAnimator> RUNNING = new java.util.WeakHashMap<>();
 
+    private static void cancelOnDetach(final View v, final ValueAnimator a) {
+        final View.OnAttachStateChangeListener l = new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View view) {
+            }
+            @Override public void onViewDetachedFromWindow(View view) {
+                a.cancel();
+                view.removeOnAttachStateChangeListener(this);
+            }
+        };
+        v.addOnAttachStateChangeListener(l);
+        a.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator animation) {
+                v.removeOnAttachStateChangeListener(l);
+            }
+        });
+    }
+
     /** 阻尼弹簧：把 view 的缩放从当前值弹到 to。同一个 view 的新动画会取消旧动画，绝不叠加。 */
     public static void springScale(final View v, float from, float to, float k, float c) {
         ValueAnimator old = RUNNING.get(v);
         if (old != null) old.cancel();
         final float[] pos = {v.getScaleX()};
         final float[] vel = {0f};
-        final float dt = 1f / 60f;
+        final long[] last = {0};
         final ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
         a.setDuration(700);
         a.addUpdateListener(an -> {
+            long now = SystemClock.uptimeMillis();
+            float dt = last[0] == 0 ? 1f / 60f : Math.min(0.05f, (now - last[0]) / 1000f);
+            last[0] = now;
             for (int i = 0; i < 2; i++) {
                 float acc = -k * (pos[0] - to) - c * vel[0];
                 vel[0] += acc * dt;
@@ -38,6 +59,7 @@ public final class Fx {
                 if (RUNNING.get(v) == a) RUNNING.remove(v);
             }
         });
+        cancelOnDetach(v, a);
         RUNNING.put(v, a);
         a.start();
     }
@@ -67,10 +89,13 @@ public final class Fx {
         v.postDelayed(() -> {
             final float[] pos = {rise};
             final float[] vel = {0f};
-            final float dt = 1f / 60f;
+            final long[] last = {0};
             ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
             a.setDuration(900);
             a.addUpdateListener(an -> {
+                long now = SystemClock.uptimeMillis();
+                float dt = last[0] == 0 ? 1f / 60f : Math.min(0.05f, (now - last[0]) / 1000f);
+                last[0] = now;
                 for (int i = 0; i < 2; i++) {
                     float acc = -260f * pos[0] - 26f * vel[0];
                     vel[0] += acc * dt;
@@ -78,6 +103,7 @@ public final class Fx {
                 }
                 v.setTranslationY(pos[0]);
             });
+            cancelOnDetach(v, a);
             a.start();
         }, delay);
     }
@@ -95,10 +121,13 @@ public final class Fx {
     public static void nudge(final View v, float dx) {
         final float[] pos = {dx};
         final float[] vel = {0f};
-        final float dt = 1f / 60f;
+        final long[] last = {0};
         ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
         a.setDuration(760);
         a.addUpdateListener(an -> {
+            long now = SystemClock.uptimeMillis();
+            float dt = last[0] == 0 ? 1f / 60f : Math.min(0.05f, (now - last[0]) / 1000f);
+            last[0] = now;
             for (int i = 0; i < 2; i++) {
                 float acc = -420f * pos[0] - 30f * vel[0];
                 vel[0] += acc * dt;
@@ -106,6 +135,7 @@ public final class Fx {
             }
             v.setTranslationX(pos[0]);
         });
+        cancelOnDetach(v, a);
         a.start();
     }
 }

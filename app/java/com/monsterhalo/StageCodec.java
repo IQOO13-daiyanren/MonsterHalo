@@ -142,7 +142,9 @@ public final class StageCodec {
                 int kind = Integer.parseInt(f[0]);
                 int value = Integer.parseInt(f[1]);
                 int ms = Integer.parseInt(f[2]);
-                boolean timingOn = Integer.parseInt(f[3]) != 0;
+                int timingFlag = Integer.parseInt(f[3]);
+                if (timingFlag != 0 && timingFlag != 1) return null;
+                boolean timingOn = timingFlag == 1;
                 if (kind != Stage.KIND_PRESET && kind != Stage.KIND_OFFICIAL) return null;
                 if (ms < STAGE_MS_MIN || ms > STAGE_MS_MAX) return null;
                 if (kind == Stage.KIND_PRESET) {
@@ -182,7 +184,7 @@ public final class StageCodec {
         List<Stage> out = new ArrayList<Stage>();
         if (s == null || s.length() == 0) return out;
         for (String part : s.split(";")) {
-            String[] f = part.split(":");
+            String[] f = part.split(":", -1);
             if (f.length != 3) continue;
             if (out.size() >= MAX_STAGES) break;
             try {
@@ -196,7 +198,9 @@ public final class StageCodec {
                 st.value = m;
                 st.ms = ms;
                 st.timingOn = false;
-                int color = (Integer.parseInt(f[1], 16) & 0xFFFFFF) | 0xFF000000;
+                long rawColor = Long.parseLong(f[1], 16);
+                if (rawColor < 0 || rawColor > 0xFFFFFFL) continue;
+                int color = (int) rawColor | 0xFF000000;
                 for (int i = 0; i < 4; i++) st.colors[i] = color;
                 fillDefaultTiming(st.timing);
                 out.add(st);

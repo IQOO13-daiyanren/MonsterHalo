@@ -4,7 +4,7 @@
 
 > 更新于 2026-12-19 · 文档主体对应 versionName 22.7 / versionCode 232（历史基线）
 > 配套执行器：halo_hook_pub（v22.5，312/304 字节双协议）
-> 当前版本 v24.2（versionCode 243）/ 执行器 24.2；v22.8 以来的变更（含 v24.0 移除「实时动画」功能、深浅色跟随系统）见 [CHANGELOG.md](../CHANGELOG.md)，本文未逐项覆盖
+> 当前版本 v24.3（versionCode 244）/ 执行器 24.3；v22.8 以来的变更（含 v24.0 移除「实时动画」功能、深浅色跟随系统，v24.3 的配置 fail-closed、跟踪重连、owned 标记、状态 `power` 字段等）见 [CHANGELOG.md](../CHANGELOG.md)、[USAGE.md](USAGE.md)，本文未逐项覆盖老旧细节
 > Android 15 / OriginOS 5：全量包静态核对 304 字节路径，尚未真机实测
 > 设备：iQOO 13（V2408A）
 > 驱动/HAL 静态核对记录：docs/OriginOS6-OOS7-vlight驱动逆向.md
@@ -250,7 +250,7 @@ SRC_W = 460, SRC_H = 434
 
 **保存**：`save()` 不直接写，250ms 防抖后 `doSave()` 一次性 `commit()`，避免拖动滑杆时频繁写文件。
 
-**加载**：`load()` 防御性 clamp——mode 不在表里就归 0；周期 <300 回默认、>10000 截断；亮度夹 1–100；amp 夹 0–100。加载时先填入测试时序（灯 1–4 的 `t1`–`t4` 为 250/500/750/1000，`u18=0`），再用 `work_timing_<type>` 覆盖；解析成功的 type 标记为有自定义模块。若当前选中的是 0–6 以外的旧 type，会停止使用该覆盖并保存；多段里的官方段如果用到 7–10，会在打开 App 时清理。多段优先读取 `stages2`；缺失、类型不对或结构非法时回退旧 `stages`。
+**加载**：`load()` 防御性 clamp——mode 不在表里就归 0，且修复会标记迁移并保存；周期 <300 回默认、>10000 截断；亮度夹 1–100；amp 夹 0–100。加载时先填入测试时序（灯 1–4 的 `t1`–`t4` 为 250/500/750/1000，`u18=0`），再用 `work_timing_<type>` 覆盖；解析成功的 type 标记为有自定义模块。若当前选中的是 0–6 以外的旧 type，会停止使用该覆盖并保存；多段里的官方段如果用到 7–10，会在打开 App 时清理。多段优先读取 `stages2`；缺失、类型不对或结构非法时回退旧 `stages`。
 
 **多段序列化**：
 
@@ -284,19 +284,19 @@ EFF_DESC = {"恒亮","明暗","双跳","闪光","频闪","相位","绕圈","全�
 
 ### 4.7 在线状态
 
-App 在前台时每 2 秒读 `getExternalFilesDir()/halo_status.json`（暂停/进入后台时停止轮询，恢复时重新开始）：
+App 在前台时每 2 秒在后台线程读 `getExternalFilesDir()/halo_status.json`（暂停/进入后台时停止轮询，恢复时重新开始）；空文件、损坏 JSON、未来时间戳都按不新鲜处理：
 
 - 文件 **mtime < 8 秒**、`"attached":1`、`"intercept_ok":1`：`"apply_ok":1` → 绿点「已连接」；`"apply_ok":0` → 琥珀点「已连接 · 未生效」
 - 文件 mtime 在 8 秒内但没有 `attached` 或 `intercept_ok` 字段（旧执行器）：琥珀点「旧执行器 · 未验证」，不再显示“已连接”
 - `"attached":1` 但 `"intercept_ok":0`：琥珀点「已连接 · 拦截异常」
 - 否则 → 灰点「未连接」
 
-执行器每 2 秒写这个文件；`attached` 表示 ptrace 关系是否建立，`intercept_ok` 表示 syscall 拦截链路是否健康，`apply_ok` 表示最近一次下发是否成功，`type` 是最近一次实际下发的 312/304 type，`threads` 是当前看到的 vlight-service 线程数。`intercept_ok` 变为 0 时主循环会尽快 DETACH，避免出现状态显示已连接而拦截只完成一半的情况。`errno` / `pid` / `fw` / `last_ok` 用于排查。App 只读一次状态文件并复用同一份快照，避免字段来自不同版本的文件。
+执行器每 2 秒写这个文件；`attached` 表示 ptrace 关系是否建立，`intercept_ok` 表示 syscall 拦截链路是否健康，`apply_ok` 表示最近一次下发是否成功，`power` 表示 effect 节点确认的通电状态（1/0/-1 未知），`type` 是最近一次**成功下发**的 312/304 type，`threads` 是当前看到的 vlight-service 线程数。跟踪出错后会尽量 DETACH 并重新查找服务；只有脱离失败或收到停止信号才退出。`errno` / `pid` / `fw` / `last_ok` / `ts` 用于排查，`last_ok` 与 `ts` 都是 epoch 毫秒。App 只读一次状态文件并复用同一份快照，避免字段来自不同版本的文件。
 
 状态文件内容：
 
 ```json
-{"scene":"idle","mode":6,"type":5,"stages":0,"attached":1,"intercept_ok":1,"threads":1,"apply_ok":1,"errno":0,"pid":12345,"fw":"PD2408D_A_17.2.13.3.W10","last_ok":181533200,"ts":181533231}
+{"scene":"idle","mode":6,"type":5,"stages":0,"attached":1,"intercept_ok":1,"threads":1,"apply_ok":1,"power":1,"errno":0,"pid":12345,"fw":"PD2408D_A_17.2.13.3.W10","last_ok":1797754779000,"ts":1797754782000}
 ```
 
 ---
@@ -316,7 +316,7 @@ setsid ./halo_hook_pub >halo_hook_pub.log 2>&1 </dev/null &
 
 启动时如果读不到 `halo.xml`，执行器保持关闭、不用默认颜色点灯；运行中连续 5 秒读不到 `halo.xml`，会灭灯并放行官方 STOP，等文件出现后重新读取。文件存在但类型、大小、XML 结构或 `mode` 非法时，立即关闭并放行，配置恢复合法后再继续；这样 App 被卸载、数据被清或 prefs 损坏后，不会留下继续拦截官方控制的残留执行器。
 
-`halo_hook_pub` 由 App 的「一键启动」自动部署到 `/data/adb/monster_halo_pub/` 并拉起（见 `RootHook.java`），不依赖自启模块。部署先写临时文件并用 `cmp` 校验字节一致，再停旧进程、原子 rename；失败时保留旧执行器。执行器只保留一个版本。
+`halo_hook_pub` 由 App 的「一键启动」自动部署到 `/data/adb/monster_halo_pub/` 并拉起（见 `RootHook.java`），不依赖自启模块。部署先写临时文件并用 `cmp` 校验字节一致，再停旧进程；旧二进制备份为 `.old`，换新后校验启动，失败时自动恢复旧二进制并重启旧执行器。执行器只保留一个版本。
 
 ### 5.2 轮询
 
@@ -325,11 +325,11 @@ watcher 线程：
 1. `usleep(150000)`（150ms 一轮）
 2. `stat(prefs)` 比对 `mtime + size + inode`，有变化就置 pending
 3. pending 后等 300ms 防抖
-4. **锁外**读文件：`O_NONBLOCK` + `O_NOFOLLOW`，要求大小受控的常规文件；读到 XML 后**只在锁内**解析和提交。`mode` 必须是合法的 `<int name="mode" value="N" />`，配置整体必须有 `<map>` 结构；数值键只在 `<int>` 元素里查找，不再全局搜 `name="..." value="..."`，避免模块名文本串值
-5. `apply_effective()` 算指纹（tag|mode|四色|period|b0-b3|amp|u18|wm=开关:type|wt=开关和四灯时序），和上次一样就直接 return（**绝不重复下发**）；配置快照在锁内取，sysfs/`/dev/vlight` 访问在锁外做，结果再锁内提交
+4. **锁外**读文件：`O_NONBLOCK` + `O_NOFOLLOW`，要求大小受控的常规文件；XML 结构校验根元素/配对/重复键，`mode` 只接受 0–6/11；读到 XML 后**只在锁内**解析和提交
+5. `apply_effective()` 按归一化后真正下发的字段（type、亮度后的四色、四段时序、totalTime、repeat）算指纹，和上次一样就直接 return（**绝不重复下发**）；配置快照在锁内取，sysfs/`/dev/vlight` 访问在锁外做，结果再锁内提交
 6. 多段：`stages2`（或回退的 `stages`）内容变化时复位索引/计时；`stage_on` 开且 `mode_code != 11` 时按每段 `ms` 到点切下一段；`stage_loop=0` 走完一轮停在最后一段。当前段有独立效果、四色和四灯快慢，底层灯效段还会覆盖全局灯效
 7. 文件缺失连续 5 秒才关闭并放行；XML/文件类型非法则立即关闭并放行，文件恢复合法后重新读取
-8. 每 2 秒检查目标线程数并 `write_status()`；线程数大于 1 时把 `intercept_ok` 置 0，主循环在下一次停点尽快 DETACH
+8. 每 2 秒检查目标线程数并 `write_status()`；线程数大于 1 时把 `intercept_ok` 置 0，主循环在下一次停点 DETACH 后重新查找服务；只有脱离失败或收到停止信号才退出
 
 **日志**：日志在 `/data/adb/monster_halo_pub/halo_hook_pub.log`。启动、attach、配置变化会记一条；正常多段切段不写；错误日志按 60 秒限速并封顶，避免 500ms 切段把 `/data/adb` 写满。
 
@@ -398,7 +398,7 @@ App 的“效果”卡片里有“+”方框。点开后列出 Type 0–10：0�
 
 选中模块后 App 写 `work_mode_on`、`work_mode` 和对应的 `work_timing_<type>`。执行器使用该 type 和四灯时序，`totalTime=0x7FFFFFFF`、`repeat=-1`，速度滑杆和全局 `u18` 不参与实际下发。颜色、亮度仍按当前选择。旧版可能遗留“选了 type 但没有保存模块”的状态，此时执行器仍按旧逻辑只替换 type、沿用基础效果时间模板；新界面不再产生这种状态。覆盖期间执行器忽略多段；App 在选中 type/模块时会暂停多段，选择原有效果或启用多段会退出覆盖。预览仍然按基础效果模式播放，不代表底层灯效的真实动画。
 
-旧数据兼容：v22.2 及更早版本把 Type 7–10 当可用项保存过。v22.3 加载时会把正在使用的 7–10 停用并保存，把这些 type 的自定义模块从效果区移除；多段里 `kind=1` 且值为 7–10 的段会清理。执行器为了兼容旧 App 仍能解析 0–10，但新 App 只会写入 0–6。
+旧数据兼容：v22.2 及更早版本把 Type 7–10 当可用项保存过。v22.3 加载时会把正在使用的 7–10 停用并保存，把这些 type 的自定义模块从效果区移除；多段里 `kind=1` 且值为 7–10 的段会清理。执行器对 stages2 里的官方段仍能解析 0–10（兼容旧数据），但顶层 mode 只接受 0–6/11；新 App 只写 0–6。
 
 ### 5.4 亮度与颜色
 
@@ -417,11 +417,11 @@ App 的“效果”卡片里有“+”方框。点开后列出 Type 0–10：0�
 4. 每条 syscall 进出都停：用 `PTRACE_GET_SYSCALL_INFO` 读取 `op`，只有 `PTRACE_SYSCALL_INFO_ENTRY` 才处理，退出停点直接跳过。**进入/退出不能用停点次数的奇偶判断**：attach 时目标可能正阻塞在 binder ioctl，第一个停点就是退出，奇偶关系反转，导致 `attached=1` 但拦截静默失效
 5. `syscall_info.entry.nr` 是 syscall 号，**ioctl = 29**
 6. `syscall_info.entry.args[1]` 是 ioctl 的 request（cmd）；命中后读回 `user_pt_regs`，把 `regs[1]` 改成 0，再 `PTRACE_SETREGSET` 写回 → 这次 ioctl 参数非法，直接失败（不是改 fd）
-7. 命中前还会看 `args[0]` 对应的 `/proc/<pid>/fd/<fd>`，用 `st_rdev` 确认它和 `/dev/vlight` 是同一个字符设备；不是同一设备就放行。若读 `/proc` 失败则回退旧行为，避免权限问题把正常拦截关掉
-8. `GET_SYSCALL_INFO` 或 `SETREGSET` 关键失败、`PTRACE_SYSCALL` 失败、waitpid 失败都会立刻退出本次跟踪并把 `attached` / `intercept_ok` 置 0；DETACH 会重试 3 次
+7. 命中前还会看 `args[0]` 对应的 `/proc/<pid>/fd/<fd>`，用 `st_rdev` 确认它和 `/dev/vlight` 是同一个字符设备；不是同一设备或无法确认设备号就不拦截（fail-closed），避免误伤 `/dev/blight` 等其它设备
+8. `GET_SYSCALL_INFO` 或 `SETREGSET` 关键失败、`PTRACE_SYSCALL` 失败、waitpid 失败时会尽量 DETACH 并把 `attached` / `intercept_ok` 置 0，然后重新查找服务；只有 DETACH 失败或收到停止信号才退出
 9. watcher 每 2 秒检查目标线程数；如果接管后目标新开线程，先把 `intercept_ok` 置 0，主循环在下一次 syscall 停点脱离并重新查找
 
-效果下发在 attach **之前**完成（目标此时还在运行）；attach 成功后会清空效果指纹，让 watcher 在目标恢复运行后重新下发一次。主线程在 ptrace-stop 期间不调用任何会做文件/驱动 I/O 的 apply 路径。
+效果下发在 attach **之前**完成（目标此时还在运行）；attach 成功后通过 `g_force_reapply` 让 watcher 在目标恢复运行后重新下发一次。主线程在 ptrace-stop 期间不调用任何会做文件/驱动 I/O 的 apply 路径。
 
 要吞的命令（按当前有效 mode 判断：mode=11 包括多段里的“关闭”阶段；底层灯效覆盖时不取多段 stage）：
 
@@ -460,7 +460,7 @@ cd /data/adb/monster_halo_pub && setsid ./halo_hook_pub >halo_hook_pub.log 2>&1 
 每 2 秒写 `/storage/emulated/0/Android/data/com.monsterhalo.pub/files/halo_status.json`：
 
 ```json
-{"scene":"idle","mode":6,"type":5,"stages":0,"attached":1,"intercept_ok":1,"threads":1,"apply_ok":1,"errno":0,"pid":12345,"fw":"PD2408D_A_17.2.13.3.W10","last_ok":181533200,"ts":181533231}
+{"scene":"idle","mode":6,"type":5,"stages":0,"attached":1,"intercept_ok":1,"threads":1,"apply_ok":1,"power":1,"errno":0,"pid":12345,"fw":"PD2408D_A_17.2.13.3.W10","last_ok":1797754779000,"ts":1797754782000}
 ```
 
 先写 `.tmp` 再 `rename`，避免 App 读到半个文件。

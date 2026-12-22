@@ -1,8 +1,8 @@
 # 使用说明
 
-当前版本 v24.2（versionCode 243），执行器 24.2。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，常见问题见 [FAQ.md](FAQ.md)。
+当前版本 v24.3（versionCode 244），执行器 24.3。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，常见问题见 [FAQ.md](FAQ.md)。
 
-v24.1：后台保存设置，失败会重试并提示；启动前必须保存成功。速度与周期微调同步，后台暂停预览刷新。多段按计划时间切换，仍可能有单次轮询误差。关闭成功后改参数或重连不会再重复灭灯。
+v24.3：修复配置解析、跟踪异常自动重连、部署失败回滚、UI 与执行器 mode 不一致、对话框/状态读取、色轮性能、CI 门禁与测试覆盖等问题。正常停止会先释放自己点亮的灯效；异常退出仍不保证灭灯。
 
 iQOO 15（V2505A）未在任何真机测试；相关结论仅来自海外版 OOS6 全量包（`PD2505F_A_16.0.22.3.W20`）的静态反推。机型识别、312 字节命令、四灯映射、单线程服务、亮度处理与官方命令拦截均可能不同。iQOO 15 不在已验证支持范围内。
 
@@ -30,7 +30,7 @@ v24.0 起不再提供独立的「实时动画」入口与页面；普通灯效�
 
 ## 2. 安装
 
-- 仓库根目录提供 `HaloControlPub.apk`（v24.2，versionCode 243）。哈希见根目录 `SHA256SUMS`。
+- 仓库根目录提供 `HaloControlPub.apk`（v24.3，versionCode 244）。哈希见根目录 `SHA256SUMS`。
 - APK 先复制到 `/data/local/tmp` 再安装。从 `/sdcard` 直接 `pm install` 可能因 system_server 对 FUSE 无权限而失败：
 
   ```bash
@@ -40,7 +40,7 @@ v24.0 起不再提供独立的「实时动画」入口与页面；普通灯效�
 
   电脑安装：先 `adb push HaloControlPub.apk /data/local/tmp/h.apk`，再执行 `adb shell pm install -r -t /data/local/tmp/h.apk`。
 - v21.17 起包名为 `com.monsterhalo.pub`，签名证书同时更换。旧包名版本不能覆盖升级，需安装新包；旧版模块与配置不迁移。同包名后续版本可直接覆盖安装。
-- 升级 App 后，在 App 内点一次「重装 / 重启执行器」，部署新 APK 内置的执行器。旧执行器进程不随 APK 替换。
+- 升级前先关闭光环并等灯灭；升级 App 后，在 App 内点一次「重装 / 重启执行器」，部署新 APK 内置的执行器。旧执行器进程不随 APK 替换。
 
 ## 3. 首次启动
 
@@ -120,7 +120,7 @@ App 的 Type 为 `/dev/vlight` 直接接收的底层灯效类型，编号与官�
 1. 「多段编排」中点「+ 添加一段」。每段可选预设灯效或可用官方灯效（Type 0–6）。
 2. 每段四颗灯颜色可分别修改；能生效的每颗灯快慢可分别调节，往右调大更慢、往左调小更快；每段亮多久单独设置。不适用当前灯效的项目置灰并在界面写明。
 3. 最多 8 段。每段四灯参数的使用范围同第 4 节。
-4. 新格式写 `stages2`，并写旧 `stages`。旧配置或旧执行器仍可读取；`stages2` 损坏时回退旧格式。
+4. 新格式写 `stages2`，并写旧 `stages`。旧配置或旧执行器仍可读取；`stages2` 损坏时回退旧格式。旧 `stages` 只写预设段（官方灯效段只在 `stages2` 中），避免旧执行器把官方 Type 当预设 mode 播放。
 5. 保存、最多 8 段、长按管理与恢复默认行为不变。
 
 「试听全部效果」按原有 8 个预设工作。手动选择效果或开始试听后，多段自动暂停。
@@ -134,10 +134,10 @@ App 的 Type 为 `/dev/vlight` 直接接收的底层灯效类型，编号与官�
 ## 7. 状态文件、日志与版本提示
 
 - 状态文件：`/storage/emulated/0/Android/data/com.monsterhalo.pub/files/halo_status.json`。
-- 字段：`scene`、`mode`、`type`、`stages`、`attached`、`intercept_ok`、`threads`、`apply_ok`、`errno`、`pid`、`fw`、`last_ok`、`ts`；v22.9 新增 `hook_version`（运行中执行器版本）与 `proto`（`312` / `304` / `unknown`）。v24.0 起不再产生 v23.0 的 `anim_*` 字段。
+- 字段：`scene`、`mode`、`type`、`stages`、`attached`、`intercept_ok`、`threads`、`apply_ok`、`power`、`errno`、`pid`、`fw`、`last_ok`、`ts`、`hook_version`（运行中执行器版本）与 `proto`（`312` / `304` / `unknown`）。`power`：1=确认通电，0=断电，-1=未知；`last_ok` 与 `ts` 均为 epoch 毫秒。v24.0 起不再产生 v23.0 的 `anim_*` 字段。
 - 旧执行器缺少 `attached` 或 `intercept_ok` 时显示「旧执行器 · 未验证」；新状态包含 `intercept_ok` 与 `threads`。
 - 状态文案：
-  - 状态文件不存在、过期，或 `attached=0`：「未连接」。
+  - 状态文件不存在、过期、为空/损坏/不是状态 JSON、时间戳在未来，或 `attached=0`：「未连接」。
   - 缺少 `attached` 或 `intercept_ok`：「旧执行器 · 未验证」。
   - `attached=1`、`intercept_ok=0`：「已连接 · 拦截异常」。
   - 拦截健康但最近一次下发失败（`apply_ok=0`）：「已连接 · 未生效」。
@@ -151,7 +151,7 @@ App 的 Type 为 `/dev/vlight` 直接接收的底层灯效类型，编号与官�
 
 「高级参数」为折叠面板，包含：
 
-- 版本与协议（v22.9 起，小字）：第一行显示 App 版本与内置执行器版本（如 `App 24.2（243） · 内置执行器 24.2`），第二行显示运行中执行器版本与协议（如 `运行执行器 24.2 · 协议 312B`）；运行版本与内置版本不一致时，运行版本后追加「（可更新）」；未连接时显示 `运行执行器 未连接 · 协议 —`。运行版本与协议来自执行器状态（`hook_version` / `proto`），内置版本来自 APK 内的 `assets/halo_hook_pub.version`。
+- 版本与协议（v22.9 起，小字）：第一行显示 App 版本与内置执行器版本（如 `App 24.3（244） · 内置执行器 24.3`），第二行显示运行中执行器版本与协议（如 `运行执行器 24.3 · 协议 312B`）；运行版本与内置版本不一致时，运行版本后追加「（可更新）」；未连接时显示 `运行执行器 未连接 · 协议 —`。运行版本与协议来自执行器状态（`hook_version` / `proto`），内置版本来自 APK 内的 `assets/halo_hook_pub.version`。
 - 体检包（v22.9）：「高级参数」底部按钮「生成本地体检包」。按钮下方两行提示：「仅本机生成，不上传；含设备/系统、状态 JSON、filter 与日志尾部。」「root 项会只读读取，取不到会注明。」点击后后台采集（su 只读 filter 与日志，可能等待 root 授权），弹出标题为「本地体检包」的预览对话框，文本可选中，按钮为「复制」「保存」「分享」和系统「关闭」。
   - 内容：设备与系统信息（厂商、型号、设备代号、主板、硬件、产品、Android 版本与 SDK、安全补丁、系统构建号、显示构建、构建指纹、内核等）、App 版本、内置与运行执行器版本、协议、版本检查、状态 JSON 原文、root 读取状态、filter、日志尾部；root 字段取不到时标注「未获取」或「取不到」及原因；状态 JSON、filter、日志尾部有长度上限。
   - 保存：优先写「下载/MonsterHalo/halo_report_<日期-时间-毫秒>.txt」（Android 10+ 使用 MediaStore，不需要存储权限）；失败时写 App 外部私有目录。
@@ -167,15 +167,15 @@ App 的 Type 为 `/dev/vlight` 直接接收的底层灯效类型，编号与官�
 ## 9. 停止执行器与卸载
 
 - 在 App「高级参数」点「停止执行器（归还系统控制）」，或在顶部关闭光环（`mode=11`，含多段的关闭阶段）。
-  - 停止前先关闭光环；停止后系统灯光服务接管，灯可能停在当前状态。
+  - 停止前建议先关闭光环；v24.3 执行器正常停止时会先尝试释放自己点亮的灯效，异常退出不保证灭灯。停止后系统灯光服务接管。
   - 仅关闭光环时，官方状态命令与 STOP 全部放行，官方氛围灯可正常关闭；执行器进程仍在运行。
 - 执行器只维护一个版本。
-- 执行器是 `/data/adb/monster_halo_pub` 下的独立 root 进程。卸载 App 不停止、不删除执行器。卸载前在「高级参数」停止执行器，或关闭光环。
+- 执行器是 `/data/adb/monster_halo_pub` 下的独立 root 进程，并维护 root-only 的 owned 标记。卸载 App 不停止、不删除执行器。卸载前在「高级参数」停止执行器**并**关闭光环。
 - 清理部署文件（root shell）：
 
   ```bash
   for p in $(pidof halo_hook_pub); do kill $p; done
-  rm -f /data/adb/monster_halo_pub/halo_hook_pub /data/adb/monster_halo_pub/filter /data/adb/monster_halo_pub/halo_hook_pub.log /data/adb/monster_halo.lock /data/local/tmp/monster_halo.lock
+  rm -f /data/adb/monster_halo_pub/halo_hook_pub /data/adb/monster_halo_pub/halo_hook_pub.old /data/adb/monster_halo_pub/light_owned /data/adb/monster_halo_pub/filter /data/adb/monster_halo_pub/halo_hook_pub.log /data/adb/monster_halo.lock /data/local/tmp/monster_halo.lock
   rmdir /data/adb/monster_halo_pub 2>/dev/null
   ```
 
@@ -186,11 +186,12 @@ App 的 Type 为 `/dev/vlight` 直接接收的底层灯效类型，编号与官�
 访问项：
 
 - `SharedPreferences`（`/data/user/0/com.monsterhalo.pub/shared_prefs/halo.xml`）
-- `ro.product.model`、`ro.build.display.id`（`getprop`）
+- `ro.product.model`、`ro.build.display.id`、`ro.build.version.sdk`（`getprop`）
 - `/dev/vlight`：`V2505A` 固定 `ioctl(0xC1387612, 312 字节)`；`V2408A` 按 Android SDK 优先 312/304，失败回退；`ioctl(0x760F)` 停止
 - `vlight-service`：ptrace attach，匹配并修改需要拦截的 ioctl 参数。光环开启时修改 STOP；`filter=block` 且光环开启时也修改官方状态命令（SET/参数/预烘焙/常亮/亮度/拾音），查询周期放行；关闭光环后完全放行
 - `/sys/class/leds/aw22xxx_led/effect`：读取状态，值为 `0x00` 时写入 `1`
 - `/data/adb/monster_halo_pub/filter`：只读
+- `/data/adb/monster_halo_pub/light_owned`：root-only owned 标记（启动/退出清理遗留灯效）
 - 状态文件 `/storage/emulated/0/Android/data/com.monsterhalo.pub/files/halo_status.json`
 - 单实例锁 `/data/adb/monster_halo.lock`
 
@@ -208,5 +209,5 @@ App 的 Type 为 `/dev/vlight` 直接接收的底层灯效类型，编号与官�
 ## 11. 问题反馈
 
 - 先查 [FAQ.md](FAQ.md) 与 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)。
-- 反馈附：App 版本、执行器版本、协议、机型、系统构建号、内核版本，以及「高级参数」导出的体检包文本。分享前删除隐私内容；不要贴账号、序列号、IMEI 或密钥。
+- 反馈附：App 版本、执行器版本、协议、机型、系统构建号、内核版本，以及「高级参数」生成的本地体检包文本。分享前删除隐私内容；不要贴账号、序列号、IMEI 或密钥。
 - Issue 表单见 `.github/ISSUE_TEMPLATE/`；贡献流程见 [CONTRIBUTING.md](../CONTRIBUTING.md)。

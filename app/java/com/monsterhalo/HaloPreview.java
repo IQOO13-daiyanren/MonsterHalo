@@ -14,6 +14,7 @@ import android.graphics.RectF;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.animation.LinearInterpolator;
+import java.io.InputStream;
 
 /**
  * iQOO 13 后盖示意预览（不是硬件回读）；iQOO 15 理论适配版暂时沿用同一示意。
@@ -62,6 +63,7 @@ public class HaloPreview extends View {
 
     private ValueAnimator anim;
     private boolean hostResumed;
+    private boolean loaded;
     private long t0 = System.nanoTime();
 
     private OnLamp cb;
@@ -75,18 +77,37 @@ public class HaloPreview extends View {
     }
 
     private void load(Context c) {
+        releaseBitmaps();
         try {
             AssetManager am = c.getAssets();
-            phone = BitmapFactory.decodeStream(am.open(
-                    Ui.isDark() ? "halo_phone.png" : "halo_phone_light.png"));
+            try (InputStream in = am.open(Ui.isDark() ? "halo_phone.png" : "halo_phone_light.png")) {
+                phone = BitmapFactory.decodeStream(in);
+            }
             for (int corner = 0; corner < 4; corner++) {
                 int lamp = LAMP_AT_CORNER[corner];
-                rings[lamp] = BitmapFactory.decodeStream(
-                        am.open("halo_ring" + corner + ".png"));
+                try (InputStream in = am.open("halo_ring" + corner + ".png")) {
+                    rings[lamp] = BitmapFactory.decodeStream(in);
+                }
             }
+            loaded = true;
         } catch (Exception e) {
             phone = null;
+            loaded = false;
         }
+    }
+
+    private void releaseBitmaps() {
+        if (phone != null) {
+            phone.recycle();
+            phone = null;
+        }
+        for (int i = 0; i < rings.length; i++) {
+            if (rings[i] != null) {
+                rings[i].recycle();
+                rings[i] = null;
+            }
+        }
+        loaded = false;
     }
 
     public void setOnLamp(OnLamp c) {
@@ -128,6 +149,7 @@ public class HaloPreview extends View {
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        if (!loaded) load(getContext());
         updateAnimation();
     }
 
@@ -162,6 +184,7 @@ public class HaloPreview extends View {
     @Override
     protected void onDetachedFromWindow() {
         stopAnim();
+        releaseBitmaps();
         super.onDetachedFromWindow();
     }
 

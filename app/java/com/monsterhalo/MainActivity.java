@@ -11,7 +11,9 @@ package com.monsterhalo;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.ClipData;
+import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
@@ -24,6 +26,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PersistableBundle;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
@@ -43,10 +46,13 @@ import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.HashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Monster Halo 控制台。
@@ -105,6 +111,7 @@ public class MainActivity extends Activity {
     private boolean stagesOn = true;
     private boolean savePending = false;
     private TextView retrySave;
+    private final List<Dialog> activeDialogs = new ArrayList<Dialog>();
     private Map<String, Object> loadedPrefs;
     private SeekBar speedSlider, advancedSpeedSlider;
     private TextView advancedPeriodValue;
@@ -112,7 +119,18 @@ public class MainActivity extends Activity {
     private final List<Stage> stages = new ArrayList<Stage>();
     private String appVersionLabel;
     private String builtinHookVersion;
-    private boolean reportGenerating = false;
+    private RootOps.Observer rootObserver;
+    private ExecutorService statusExec;
+    private int statusRequest;
+    private boolean statusReading;
+    private String healthClipboardReport;
+
+    private static boolean startPendingAfterSave;
+    private static boolean healthReportGenerating;
+    private static String pendingHealthReport;
+    private static String pendingHealthError;
+    private static WeakReference<MainActivity> activeHealthActivity;
+    private static final Handler HEALTH_UI = new Handler(Looper.getMainLooper());
 
     // ---- 控件 ----
     private HaloPreview preview;
@@ -135,7 +153,6 @@ public class MainActivity extends Activity {
     private LinearLayout connectRow;
     private TextView connectBtn;
     private AlertDialog typeDevDialog;
-    private boolean starting = false;
     private Runnable tourNext;
 
     private final Handler uiThread = new Handler(Looper.getMainLooper());
@@ -157,6 +174,7 @@ public class MainActivity extends Activity {
         loadedPrefs = PreferenceWriter.snapshot(sp);
         appVersionLabel = HealthPack.appVersionLabel(this);
         builtinHookVersion = HealthPack.builtinHookVersion(this);
+        statusExec = Executors.newSingleThreadExecutor();
         load();
         buildUi();
         refreshAll();
@@ -166,6 +184,16 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (preview != null) preview.setHostResumed(true);
+        rootObserver = new RootOps.Observer() {
+            @Override public void onRootOpFinished(String result, boolean stop) {
+                syncRootBusyUi();
+                updateStatusUi();
+            }
+        };
+        RootOps.setObserver(rootObserver);
+        activeHealthActivity = new WeakReference<MainActivity>(this);
+        syncRootBusyUi();
+        consumeHealthReport();
         uiThread.removeCallbacks(statusTick);
         uiThread.postDelayed(statusTick, 200);
     }
@@ -175,6 +203,9 @@ public class MainActivity extends Activity {
         if (preview != null) preview.setHostResumed(false);
         stopTour();
         uiThread.removeCallbacks(statusTick);
+        RootOps.clearObserver(rootObserver);
+        rootObserver = null;
+        activeHealthActivity = null;
         super.onPause();
     }
 
@@ -189,8 +220,73 @@ public class MainActivity extends Activity {
         stopTour();
         if (tourNext != null) { uiThread.removeCallbacks(tourNext); tourNext = null; }
         flushSave();
+        dismissActiveDialogs();
+        RootOps.clearObserver(rootObserver);
+        rootObserver = null;
+        activeHealthActivity = null;
+        if (statusExec != null) {
+            statusExec.shutdownNow();
+            statusExec = null;
+        }
+        clearHealthClipboardIfOurs();
         uiThread.removeCallbacksAndMessages(null);
         super.onDestroy();
+    }
+
+    private AlertDialog showDialog(AlertDialog.Builder b) {
+        AlertDialog d = b.create();
+        activeDialogs.add(d);
+        d.show();
+        return d;
+    }
+
+    private ColorPicker showPicker(ColorPicker p) {
+        activeDialogs.add(p);
+        p.show();
+        return p;
+    }
+
+    private void dismissActiveDialogs() {
+        for (Dialog d : new ArrayList<Dialog>(activeDialogs)) {
+            try {
+                if (d.isShowing()) d.dismiss();
+            } catch (Throwable ignored) {
+            }
+        }
+        activeDialogs.clear();
+    }
+
+    private void consumeHealthReport() {
+        if (pendingHealthError != null) {
+            String err = pendingHealthError;
+            pendingHealthError = null;
+            if (!isFinishing() && !isDestroyed()) {
+                Toast.makeText(this, "生成体检包失败：" + err, Toast.LENGTH_SHORT).show();
+            }
+        }
+        if (pendingHealthReport != null) {
+            String report = pendingHealthReport;
+            pendingHealthReport = null;
+            if (!isFinishing() && !isDestroyed()) showHealthPackDialog(report);
+        }
+    }
+
+    private void clearHealthClipboardIfOurs() {
+        if (healthClipboardReport == null) return;
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null && cm.hasPrimaryClip()) {
+                ClipData clip = cm.getPrimaryClip();
+                String text = clip != null && clip.getItemCount() > 0
+                        ? String.valueOf(clip.getItemAt(0).coerceToText(this)) : null;
+                if (healthClipboardReport.equals(text)) {
+                    if (Build.VERSION.SDK_INT >= 28) cm.clearPrimaryClip();
+                    else cm.setPrimaryClip(ClipData.newPlainText("", ""));
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        healthClipboardReport = null;
     }
 
     // ---------------- 界面搭建 ----------------
@@ -254,20 +350,19 @@ public class MainActivity extends Activity {
 
     /** 一键启动前检查机型和系统版本；不支持的机型直接拒绝，未验证的 Android 版本弹窗确认后仍可尝试。 */
     private void startHook() {
-        if (starting) return;
+        if (RootOps.isBusy()) return;
         String model = Build.MODEL == null ? "" : Build.MODEL;
         String upperModel = model.toUpperCase();
         boolean isIqoo15 = upperModel.contains("V2505A");
         if (!upperModel.contains("V2408A") && !isIqoo15) {
-            new AlertDialog.Builder(this)
+            showDialog(new AlertDialog.Builder(this)
                     .setTitle("不支持的机型")
                     .setMessage("只支持 iQOO 13（V2408A）/ iQOO 15（V2505A，理论适配）。\n当前机型：" + model + "\n已取消启动。")
-                    .setPositiveButton("知道了", null)
-                    .show();
+                    .setPositiveButton("知道了", null));
             return;
         }
         if (isIqoo15) {
-            new AlertDialog.Builder(this)
+            showDialog(new AlertDialog.Builder(this)
                     .setTitle("iQOO 15 理论适配，未真机测试")
                     .setMessage("这版对 iQOO 15（V2505A）的支持仅通过海外版 OOS6 全量包反推，"
                             + "没有在任何一台 iQOO 15 真机上测试过。\n\n"
@@ -279,8 +374,7 @@ public class MainActivity extends Activity {
                             checkSystemAndStart();
                         }
                     })
-                    .setNegativeButton("取消", null)
-                    .show();
+                    .setNegativeButton("取消", null));
             return;
         }
         checkSystemAndStart();
@@ -291,7 +385,7 @@ public class MainActivity extends Activity {
         String release = Build.VERSION.RELEASE == null ? "?" : Build.VERSION.RELEASE;
         int sdk = Build.VERSION.SDK_INT;
         if (sdk != 35 && sdk != 36 && sdk != 37) {
-            new AlertDialog.Builder(this)
+            showDialog(new AlertDialog.Builder(this)
                     .setTitle("未验证的系统版本")
                     .setMessage("当前是 Android " + release + "（SDK " + sdk + "）。\n"
                             + "当前版本支持 Android 15（OOS5）/ 16（OOS6）/ 17（OOS7）；其它版本未验证，继续可能不会成功。\n仍要尝试吗？")
@@ -301,8 +395,7 @@ public class MainActivity extends Activity {
                             reallyStartHook();
                         }
                     })
-                    .setNegativeButton("取消", null)
-                    .show();
+                    .setNegativeButton("取消", null));
             return;
         }
         reallyStartHook();
@@ -310,77 +403,22 @@ public class MainActivity extends Activity {
 
     /** 机型/版本检查通过后，真正用 root 部署并启动执行器。 */
     private void reallyStartHook() {
-        if (starting) return;
+        if (!RootOps.acquire(false)) return;
         // 执行器只认 SharedPreferences。首次使用（还没改过任何设置）时
         // halo.xml 可能还不存在，启动前先把当前界面状态落盘，避免被当成无配置。
-        starting = true;
-        connectBtn.setText("启动中…");
         uiThread.removeCallbacks(saveTask);
-        persist(new PreferenceWriter.Completion() {
-            @Override public void done(boolean ok) {
-                if (isFinishing() || isDestroyed()) return;
-                if (!ok) {
-                    starting = false;
-                    connectBtn.setText("一键启动");
-                    return;
-                }
-                startSavedHook();
-            }
-        });
-    }
-
-    private void startSavedHook() {
-        final Context app = getApplicationContext();
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                final String r = RootHook.start(app);
-                uiThread.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (isFinishing() || isDestroyed()) return;
-                        starting = false;
-                        connectBtn.setText("一键启动");
-                        Toast.makeText(MainActivity.this, r, Toast.LENGTH_SHORT).show();
-                        uiThread.postDelayed(new Runnable() {
-                            @Override
-                            public void run() {
-                                if (isFinishing() || isDestroyed()) return;
-                                updateStatusUi();
-                            }
-                        }, 1500);
-                    }
-                });
-            }
-        }).start();
+        startPendingAfterSave = true;
+        syncRootBusyUi();
+        persist();
     }
 
     private void stopHook() {
-        if (starting) return;
-        starting = true;
+        if (!RootOps.acquire(true)) return;
         Toast.makeText(this, "正在停止执行器…", Toast.LENGTH_SHORT).show();
         stopTour();
         flushSave();
-        final Context app = getApplicationContext();
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                final String r = RootHook.stop(app);
-                uiThread.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (isFinishing() || isDestroyed()) return;
-                        starting = false;
-                        Toast.makeText(MainActivity.this, r, Toast.LENGTH_SHORT).show();
-                        if (r.startsWith("已停止")) {
-                            File f = statusFile();
-                            if (f != null) f.delete();
-                            updateStatusUi();
-                        }
-                    }
-                });
-            }
-        }).start();
+        syncRootBusyUi();
+        RootOps.launchStop(getApplicationContext());
     }
 
     private void buildUi() {
@@ -569,6 +607,7 @@ public class MainActivity extends Activity {
             @Override
             public void on(boolean on) {
                 if (on) {
+                    stopTour();
                     if (workModeOn) {
                         // 官方 Type 模块仍然有效时，mode 只需离开 11；基础预设丢失也不影响它。
                         int base = usableLastMode();
@@ -747,7 +786,7 @@ public class MainActivity extends Activity {
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(ui.dp(12), ui.dp(9), ui.dp(8), ui.dp(9));
-            row.setBackground(cellBg(usable && workModeOn && workMode == type));
+            row.setBackground(cellBg(usable && mode != 11 && workModeOn && workMode == type));
             if (!usable) row.setAlpha(0.45f);
 
             TextView num = ui.text(String.valueOf(type), 13f, usable ? Ui.SUB : Ui.FAINT);
@@ -789,6 +828,7 @@ public class MainActivity extends Activity {
                 .setNeutralButton("恢复默认模块", null)
                 .create();
         typeDevDialog = dev;
+        activeDialogs.add(dev);
         dev.show();
         dev.setOnDismissListener(new DialogInterface.OnDismissListener() {
             @Override
@@ -999,6 +1039,7 @@ public class MainActivity extends Activity {
                 .setNegativeButton("取消", null);
         if (hadModule) b.setNeutralButton("移除模块", null);
         final AlertDialog d = b.create();
+        activeDialogs.add(d);
         d.show();
         // 名称框默认聚焦但不弹键盘，先让用户看到四灯滑块。
         d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
@@ -1079,6 +1120,10 @@ public class MainActivity extends Activity {
                 }
                 stagesOn = turningOn;
                 if (stagesOn) stopTour();
+                if (stagesOn && mode == 11 && !stages.isEmpty()) {
+                    int base = usableLastMode();
+                    mode = base == 11 ? 0 : base;
+                }
                 save();
                 refreshAll();
             }
@@ -1120,11 +1165,18 @@ public class MainActivity extends Activity {
         add.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (stages.size() >= 8) return;
+                if (stages.size() >= 8) {
+                    Toast.makeText(MainActivity.this, "最多 8 段", Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 stopTour();
                 stages.add(newPresetStage(1, 2000));
                 stagesOn = true;
                 workModeOn = false;
+                if (mode == 11) {
+                    int base = usableLastMode();
+                    mode = base == 11 ? 0 : base;
+                }
                 save();
                 refreshAll();
             }
@@ -1195,17 +1247,16 @@ public class MainActivity extends Activity {
         stopBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                new AlertDialog.Builder(MainActivity.this)
+                showDialog(new AlertDialog.Builder(MainActivity.this)
                         .setTitle("停止执行器")
-                        .setMessage("停止后系统灯光服务接管；灯可能停在当前状态，建议先关闭光环。\n再次使用请点「一键启动」。\n继续？")
+                        .setMessage("停止后系统灯光服务接管；本版会先释放自己点亮的灯效。\n再次使用请点「一键启动」。\n继续？")
                         .setPositiveButton("停止", new DialogInterface.OnClickListener() {
                             @Override
                             public void onClick(DialogInterface d, int w) {
                                 stopHook();
                             }
                         })
-                        .setNegativeButton("取消", null)
-                        .show();
+                        .setNegativeButton("取消", null));
             }
         });
         attachTap(stopBtn, Haptics.MEDIUM);
@@ -1241,8 +1292,8 @@ public class MainActivity extends Activity {
 
     /** 后台采集（root 只读读取可能等待授权），完成后弹预览；不自动上传、不自动分享。 */
     private void generateHealthPack() {
-        if (reportGenerating) return;
-        reportGenerating = true;
+        if (healthReportGenerating) return;
+        healthReportGenerating = true;
         Toast.makeText(this, "正在生成本地体检包…", Toast.LENGTH_SHORT).show();
         final Context app = getApplicationContext();
         new Thread(new Runnable() {
@@ -1254,17 +1305,20 @@ public class MainActivity extends Activity {
                 } catch (Throwable t) {
                     result[1] = t.getClass().getSimpleName();
                 }
-                uiThread.post(new Runnable() {
+                HEALTH_UI.post(new Runnable() {
                     @Override
                     public void run() {
-                        reportGenerating = false;
-                        if (isFinishing() || isDestroyed()) return;
+                        healthReportGenerating = false;
                         if (result[0] == null) {
-                            Toast.makeText(MainActivity.this,
-                                    "生成体检包失败：" + result[1], Toast.LENGTH_SHORT).show();
-                            return;
+                            pendingHealthError = result[1] == null ? "未知错误" : result[1];
+                        } else {
+                            pendingHealthReport = result[0];
                         }
-                        showHealthPackDialog(result[0]);
+                        MainActivity active = activeHealthActivity == null
+                                ? null : activeHealthActivity.get();
+                        if (active != null && !active.isFinishing() && !active.isDestroyed()) {
+                            active.consumeHealthReport();
+                        }
                     }
                 });
             }
@@ -1335,11 +1389,10 @@ public class MainActivity extends Activity {
         attachTap(share, Haptics.LIGHT);
         box.addView(actions);
 
-        new AlertDialog.Builder(this)
+        showDialog(new AlertDialog.Builder(this)
                 .setTitle("本地体检包")
                 .setView(box)
-                .setNegativeButton("关闭", null)
-                .show();
+                .setNegativeButton("关闭", null));
     }
 
     private void copyHealthPack(String report) {
@@ -1349,7 +1402,14 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "剪贴板不可用", Toast.LENGTH_SHORT).show();
                 return;
             }
-            cm.setPrimaryClip(ClipData.newPlainText("Monster Halo 本地体检包", report));
+            ClipData clip = ClipData.newPlainText("Monster Halo 本地体检包", report);
+            if (Build.VERSION.SDK_INT >= 33) {
+                PersistableBundle extras = new PersistableBundle();
+                extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
+                clip.getDescription().setExtras(extras);
+            }
+            cm.setPrimaryClip(clip);
+            healthClipboardReport = report;
             Toast.makeText(this, "已复制体检包文本", Toast.LENGTH_SHORT).show();
         } catch (Throwable t) {
             Toast.makeText(this, "复制失败：" + t.getClass().getSimpleName(), Toast.LENGTH_SHORT).show();
@@ -1357,12 +1417,30 @@ public class MainActivity extends Activity {
     }
 
     private void saveHealthPack(String report) {
-        try {
-            String where = HealthPack.saveReport(this, report);
-            Toast.makeText(this, "已保存：" + where, Toast.LENGTH_LONG).show();
-        } catch (Throwable t) {
-            Toast.makeText(this, "保存失败：" + t.getClass().getSimpleName(), Toast.LENGTH_SHORT).show();
-        }
+        final Context app = getApplicationContext();
+        final String text = report;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                String where = null;
+                String error = null;
+                try {
+                    where = HealthPack.saveReport(app, text);
+                } catch (Throwable t) {
+                    error = t.getClass().getSimpleName();
+                }
+                final String savedWhere = where;
+                final String savedError = error;
+                HEALTH_UI.post(new Runnable() {
+                    @Override public void run() {
+                        if (savedWhere != null) {
+                            Toast.makeText(app, "已保存：" + savedWhere, Toast.LENGTH_LONG).show();
+                        } else {
+                            Toast.makeText(app, "保存失败：" + savedError, Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
+            }
+        }).start();
     }
 
     private void shareHealthPack(String report) {
@@ -1384,6 +1462,7 @@ public class MainActivity extends Activity {
         if (token == null || token.length() < 2 || token.charAt(0) != 'p') return -1;
         try {
             int m = Integer.parseInt(token.substring(1));
+            if (!("p" + m).equals(token)) return -1;
             for (int v : EFF_MODE) if (v == m) return m;
         } catch (Exception ignored) {
         }
@@ -1394,6 +1473,7 @@ public class MainActivity extends Activity {
         if (token == null || token.length() < 2 || token.charAt(0) != 'w') return -1;
         try {
             int t = Integer.parseInt(token.substring(1));
+            if (!("w" + t).equals(token)) return -1;
             if (t >= 0 && t <= WORK_MODE_USABLE_MAX) return t;
         } catch (Exception ignored) {
         }
@@ -1412,27 +1492,44 @@ public class MainActivity extends Activity {
         return "";
     }
 
-    private void loadModuleOrder() {
+    private boolean loadModuleOrder() {
         moduleOrder.clear();
+        boolean changed = false;
         if (loadedPrefs.containsKey("module_order")) {
+            if (!(loadedPrefs.get("module_order") instanceof String)) changed = true;
             String order = readString("module_order", "");
+            StringBuilder normalized = new StringBuilder();
             if (order != null && order.length() > 0) {
                 for (String token : order.split(",")) {
                     token = token.trim();
-                    if (!isValidModuleToken(token) || moduleOrder.contains(token)) continue;
+                    if (!isValidModuleToken(token) || moduleOrder.contains(token)) {
+                        changed = true;
+                        continue;
+                    }
                     moduleOrder.add(token);
+                    if (normalized.length() > 0) normalized.append(',');
+                    normalized.append(token);
                 }
             }
+            if (!normalized.toString().equals(order == null ? "" : order)) changed = true;
         } else {
             for (int m : EFF_MODE) moduleOrder.add("p" + m);
+            changed = true;
         }
         for (int i = moduleOrder.size() - 1; i >= 0; i--) {
             int t = customTypeOf(moduleOrder.get(i));
-            if (t >= 0 && !workTimingOn[t]) moduleOrder.remove(i);
+            if (t >= 0 && !workTimingOn[t]) {
+                moduleOrder.remove(i);
+                changed = true;
+            }
         }
         for (int t = 0; t <= WORK_MODE_USABLE_MAX; t++) {
-            if (workTimingOn[t] && !moduleOrder.contains("w" + t)) moduleOrder.add("w" + t);
+            if (workTimingOn[t] && !moduleOrder.contains("w" + t)) {
+                moduleOrder.add("w" + t);
+                changed = true;
+            }
         }
+        return changed;
     }
 
     private void restoreDefaultModules() {
@@ -1447,7 +1544,7 @@ public class MainActivity extends Activity {
     }
 
     private void confirmRestoreModules() {
-        new AlertDialog.Builder(this)
+        showDialog(new AlertDialog.Builder(this)
                 .setTitle("恢复默认模块")
                 .setMessage("恢复 8 个预设模块并重置模块顺序？自定义模块会保留。")
                 .setPositiveButton("恢复", new DialogInterface.OnClickListener() {
@@ -1461,8 +1558,7 @@ public class MainActivity extends Activity {
                         }
                     }
                 })
-                .setNegativeButton("取消", null)
-                .show();
+                .setNegativeButton("取消", null));
     }
 
     private boolean isPresetModeValue(int m) {
@@ -1492,14 +1588,29 @@ public class MainActivity extends Activity {
         return 11;
     }
 
-    private void repairLastMode() {
+    private boolean repairLastMode() {
+        boolean changed = false;
         if (!isPresetAvailable(lastMode)) {
             int m = firstAvailablePreset();
-            lastMode = m >= 0 ? m : 0;
+            int next = m >= 0 ? m : 0;
+            if (next != lastMode) {
+                lastMode = next;
+                changed = true;
+            }
         }
+        return changed;
+    }
+
+    /** 让基础 mode 始终指向仍存在的预设；workModeOn 时允许 0 作为占位。 */
+    private void normalizeBaseMode() {
+        if (mode == 11) return;
+        if (isPresetAvailable(mode)) return;
+        int fb = firstAvailablePreset();
+        mode = fb >= 0 ? fb : (workModeOn ? 0 : 11);
     }
 
     private boolean isModuleActive(String token) {
+        if (mode == 11) return false;
         int t = customTypeOf(token);
         if (t >= 0) return workModeOn && workMode == t;
         int m = presetModeOf(token);
@@ -1525,6 +1636,7 @@ public class MainActivity extends Activity {
             if (t >= 0) {
                 workModeOn = true;
                 workMode = t;
+                normalizeBaseMode();
                 return;
             }
         }
@@ -1536,15 +1648,18 @@ public class MainActivity extends Activity {
         if (!moduleOrder.remove(token)) return;
         int t = customTypeOf(token);
         boolean active = isModuleActive(token);
+        boolean wasWorkMode = t >= 0 && workModeOn && workMode == t;
         if (t >= 0) workTimingOn[t] = false;
         if (active) selectFallbackModule();
+        else if (wasWorkMode) workModeOn = false;
+        normalizeBaseMode();
         repairLastMode();
         save();
         refreshAll();
     }
 
     private void confirmDeleteModule(final String token, final String name) {
-        new AlertDialog.Builder(this)
+        showDialog(new AlertDialog.Builder(this)
                 .setTitle("删除模块")
                 .setMessage("确定删除「" + name + "」？")
                 .setPositiveButton("删除", new DialogInterface.OnClickListener() {
@@ -1554,14 +1669,13 @@ public class MainActivity extends Activity {
                         Toast.makeText(MainActivity.this, "已删除模块", Toast.LENGTH_SHORT).show();
                     }
                 })
-                .setNegativeButton("取消", null)
-                .show();
+                .setNegativeButton("取消", null));
     }
 
     private void showModuleActions(final String token) {
         final String name = moduleName(token);
         final String[] items = {"上移", "下移", "移到最前", "移到最后", "删除"};
-        new AlertDialog.Builder(this)
+        showDialog(new AlertDialog.Builder(this)
                 .setTitle(name)
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override
@@ -1583,11 +1697,17 @@ public class MainActivity extends Activity {
                             moduleOrder.set(idx, moduleOrder.get(idx + 1));
                             moduleOrder.set(idx + 1, token);
                         } else if (which == 2) {
-                            if (idx == 0) return;
+                            if (idx == 0) {
+                                Toast.makeText(MainActivity.this, "已经在最前", Toast.LENGTH_SHORT).show();
+                                return;
+                            }
                             moduleOrder.remove(idx);
                             moduleOrder.add(0, token);
                         } else if (which == 3) {
-                            if (idx >= moduleOrder.size() - 1) return;
+                            if (idx >= moduleOrder.size() - 1) {
+                                Toast.makeText(MainActivity.this, "已经在最后", Toast.LENGTH_SHORT).show();
+                                return;
+                            }
                             moduleOrder.remove(idx);
                             moduleOrder.add(token);
                         } else if (which == 4) {
@@ -1598,8 +1718,7 @@ public class MainActivity extends Activity {
                         refreshAll();
                     }
                 })
-                .setNegativeButton("取消", null)
-                .show();
+                .setNegativeButton("取消", null));
     }
 
     // ---------------- 效果网格 ----------------
@@ -1780,14 +1899,14 @@ public class MainActivity extends Activity {
     }
 
     private void pickColor(final int i) {
-        new ColorPicker(this, cols[i], new ColorPicker.OnPick() {
+        showPicker(new ColorPicker(this, cols[i], new ColorPicker.OnPick() {
             @Override
             public void onPick(int c) {
                 cols[i] = c;
                 refreshAll();
                 save();
             }
-        }).show();
+        }));
     }
 
     // ---------------- 多段 ----------------
@@ -1876,26 +1995,26 @@ public class MainActivity extends Activity {
 
     private void fillStageColorRow(final LinearLayout row, final int[] colors) {
         row.removeAllViews();
-        for (int i = 0; i < 4; i++) {
-            final int li = i;
+        for (int pos = 0; pos < 4; pos++) {
+            final int li = LAMP_DISPLAY_ORDER[pos];
             LinearLayout wrap = new LinearLayout(this);
             wrap.setOrientation(LinearLayout.VERTICAL);
             wrap.setGravity(Gravity.CENTER);
-            final TextView dot = ui.lampDot(i, colors[i], false);
+            final TextView dot = ui.lampDot(pos, colors[li], false);
             dot.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    new ColorPicker(MainActivity.this, colors[li], new ColorPicker.OnPick() {
+                    showPicker(new ColorPicker(MainActivity.this, colors[li], new ColorPicker.OnPick() {
                         @Override
                         public void onPick(int c) {
                             colors[li] = c;
                             fillStageColorRow(row, colors);
                         }
-                    }).show();
+                    }));
                 }
             });
             wrap.addView(dot, new LinearLayout.LayoutParams(ui.dp(38), ui.dp(38)));
-            wrap.addView(ui.text("灯 " + (i + 1), 10f, Ui.FAINT));
+            wrap.addView(ui.text("灯 " + (pos + 1), 10f, Ui.FAINT));
             row.addView(wrap, new LinearLayout.LayoutParams(0, ui.dp(58), 1f));
         }
     }
@@ -1909,10 +2028,9 @@ public class MainActivity extends Activity {
         final boolean[] presetTimingOn = {st.kind == STAGE_PRESET && st.timingOn};
         final int[] pickedColors = st.colors.clone();
         final int[] lampMs = new int[4];
+        final boolean[] lampChanged = new boolean[4];
         for (int lamp = 0; lamp < 4; lamp++) {
-            int t = st.timing[lamp][0];
-            if (t < 50 || t > 10000) t = WORK_TIMING_DEFAULT[lamp];
-            lampMs[lamp] = t;
+            lampMs[lamp] = st.timing[lamp][0];
         }
         final int[] duration = {Math.max(500, Math.min(30000, st.ms))};
         final boolean[] updatingEffect = {false};
@@ -1982,6 +2100,7 @@ public class MainActivity extends Activity {
                 public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
                     int ms = StageCodec.timingSliderMs(progress);
                     lampMs[li] = ms;
+                    lampChanged[li] = true;
                     value.setText(timingSeconds(ms));
                     if (fromUser) tick();
                 }
@@ -2015,6 +2134,7 @@ public class MainActivity extends Activity {
                 .setPositiveButton("保存", null)
                 .setNegativeButton("取消", null);
         final AlertDialog d = b.create();
+        activeDialogs.add(d);
         d.show();
 
         final Runnable updateEffectLabel = new Runnable() {
@@ -2149,8 +2269,10 @@ public class MainActivity extends Activity {
                         st.timingOn = kind[0] == STAGE_OFFICIAL || timingOn[0];
                         System.arraycopy(pickedColors, 0, st.colors, 0, 4);
                         for (int lamp = 0; lamp < 4; lamp++) {
-                            for (int j = 0; j < 4; j++) st.timing[lamp][j] = lampMs[lamp];
-                            st.timing[lamp][4] = 0;
+                            if (lampChanged[lamp]) {
+                                for (int j = 0; j < 4; j++) st.timing[lamp][j] = lampMs[lamp];
+                                st.timing[lamp][4] = 0;
+                            }
                         }
                         save();
                         buildStages();
@@ -2164,6 +2286,10 @@ public class MainActivity extends Activity {
     private void toggleTour() {
         if (tourRunning) {
             stopTour();
+            return;
+        }
+        if (availablePresetModes().isEmpty()) {
+            Toast.makeText(this, "当前没有可试听的预设模块", Toast.LENGTH_SHORT).show();
             return;
         }
         tourRunning = true;
@@ -2186,6 +2312,15 @@ public class MainActivity extends Activity {
             tourBtn.setText("试听全部效果");
             styleChip(tourBtn, false);
         }
+    }
+
+    private List<Integer> availablePresetModes() {
+        List<Integer> modes = new ArrayList<Integer>();
+        for (int i = 0; i < moduleOrder.size(); i++) {
+            int m = presetModeOf(moduleOrder.get(i));
+            if (m >= 0) modes.add(m);
+        }
+        return modes;
     }
 
     /** 手动选效果或开始试听时，先暂停多段，避免界面选了但灯被多段盖住。 */
@@ -2220,7 +2355,13 @@ public class MainActivity extends Activity {
 
     private void tourStep(final int n) {
         if (!tourRunning) return;
-        mode = EFF_MODE[n % EFF_MODE.length];
+        List<Integer> modes = availablePresetModes();
+        if (modes.isEmpty()) {
+            stopTour();
+            Toast.makeText(this, "当前没有可试听的预设模块", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        mode = modes.get(n % modes.size());
         if (mode != 11) lastMode = mode;
         save();
         refreshAll();
@@ -2263,14 +2404,38 @@ public class MainActivity extends Activity {
     /** 状态点：未连接灰；旧执行器/拦截异常/未生效为琥珀；新执行器健康且成功为绿。 */
     private void updateStatusUi() {
         updateSaveWarning();
-        File f = statusFile();
-        boolean fresh = f != null && f.exists()
-                && System.currentTimeMillis() - f.lastModified() < 8000;
-        String s = fresh ? readStatusText(f) : null;
+        syncRootBusyUi();
+        final ExecutorService exec = statusExec;
+        if (exec == null || statusReading) return;
+        statusReading = true;
+        final int request = ++statusRequest;
+        final File f = statusFile();
+        exec.execute(new Runnable() {
+            @Override public void run() {
+                boolean exists = f != null && f.exists();
+                long mtime = f != null ? f.lastModified() : 0;
+                long now = System.currentTimeMillis();
+                boolean fresh = exists && mtime > 0 && now - mtime >= 0 && now - mtime < 8000;
+                String text = fresh ? readStatusText(f) : null;
+                final boolean freshFinal = fresh;
+                final String textFinal = text;
+                uiThread.post(new Runnable() {
+                    @Override public void run() {
+                        statusReading = false;
+                        if (isFinishing() || isDestroyed()) return;
+                        if (request != statusRequest) return;
+                        applyStatusUi(freshFinal, textFinal);
+                    }
+                });
+            }
+        });
+    }
+
+    private void applyStatusUi(boolean fresh, String s) {
         // 状态 JSON 的宽松读取在 HaloStatus（纯 Java，有单测）；这里只保留显示语义。
         HaloStatus st = HaloStatus.parse(fresh ? s : null);
         boolean attached = st.attached == 1;
-        boolean live = fresh && s != null && (!st.hasAttach || attached);
+        boolean live = fresh && HaloStatus.looksLikeStatus(s) && (!st.hasAttach || attached);
         boolean interceptOk = st.hasIntercept && st.interceptOk == 1;
         boolean verified = live && st.hasAttach && attached && interceptOk;
         boolean applied = verified && (!st.hasApply || st.applyOk == 1);
@@ -2355,43 +2520,71 @@ public class MainActivity extends Activity {
     }
 
     private void load() {
+        boolean migrated = false;
         initWorkTimingDefaults();
-        mode = readInt("mode", 0);
+        int loadedMode = readInt("mode", 0);
+        mode = loadedMode;
         boolean ok = false;
         for (int m : EFF_MODE) if (m == mode) ok = true;
-        if (!ok) mode = 0;
-        lastMode = readInt("last_mode", 0);
-        if (lastMode == 11) lastMode = 0;
+        if (!ok) {
+            mode = 0;
+            migrated = true;
+        }
+        int loadedLast = readInt("last_mode", 0);
+        if (loadedLast == 11) {
+            lastMode = 0;
+            migrated = true;
+        } else {
+            lastMode = loadedLast;
+        }
 
-        periodMs = readInt("speed_ms", 2000);
-        if (periodMs < 300) periodMs = 2000;
-        if (periodMs > 10000) periodMs = 10000;
+        int loadedPeriod = readInt("speed_ms", 2000);
+        periodMs = loadedPeriod;
+        if (periodMs < 300) {
+            periodMs = 2000;
+            migrated = true;
+        }
+        if (periodMs > 10000) {
+            periodMs = 10000;
+            migrated = true;
+        }
 
-        amp = Math.max(0, Math.min(100, readInt("amp", 100)));
-        brightAll = readInt("bright", 100);
-        brightAll = Math.max(1, Math.min(100, brightAll));
-        u18ms = Math.max(0, Math.min(3000, readInt("u18", 0)));
+        int loadedAmp = readInt("amp", 100);
+        amp = Math.max(0, Math.min(100, loadedAmp));
+        if (amp != loadedAmp) migrated = true;
+        int loadedBright = readInt("bright", 100);
+        brightAll = Math.max(1, Math.min(100, loadedBright));
+        if (brightAll != loadedBright) migrated = true;
+        int loadedU18 = readInt("u18", 0);
+        u18ms = Math.max(0, Math.min(3000, loadedU18));
+        if (u18ms != loadedU18) migrated = true;
 
         workModeOn = readInt("work_mode_on", 0) != 0;
-        workMode = Math.max(0, Math.min(10, readInt("work_mode", 0)));
+        int loadedWorkMode = readInt("work_mode", 0);
+        workMode = Math.max(0, Math.min(10, loadedWorkMode));
+        if (workMode != loadedWorkMode) migrated = true;
         for (int i = 0; i <= 10; i++) {
             String n = readString("work_mode_name_" + i, "");
             if (n == null) continue;
+            String originalName = n;
             n = n.trim();
-            if (n.length() == 0) continue;
             if (n.length() > 20) n = n.substring(0, 20);
-            workModeNames[i] = n;
+            if (n.length() > 0) workModeNames[i] = n;
+            if (!n.equals(originalName)) migrated = true;
         }
         int[][] parsedTiming = new int[4][5];
         for (int i = 0; i <= 10; i++) {
-            if (!StageCodec.parseWorkTiming(readString("work_timing_" + i, ""), parsedTiming)) continue;
-            for (int lamp = 0; lamp < 4; lamp++) {
-                System.arraycopy(parsedTiming[lamp], 0, workTiming[i][lamp], 0, 5);
+            String ts = readString("work_timing_" + i, "");
+            if (StageCodec.parseWorkTiming(ts, parsedTiming)) {
+                for (int lamp = 0; lamp < 4; lamp++) {
+                    System.arraycopy(parsedTiming[lamp], 0, workTiming[i][lamp], 0, 5);
+                }
+                workTimingOn[i] = true;
+            } else if (ts != null && ts.length() > 0) {
+                migrated = true;
             }
-            workTimingOn[i] = true;
         }
-        loadModuleOrder();
-        boolean migrated = false;
+        if (loadModuleOrder()) migrated = true;
         if (workModeOn && (!isWorkModeUsable(workMode) || !workTimingOn[workMode])) {
             workModeOn = false;
             migrated = true;
@@ -2399,16 +2592,28 @@ public class MainActivity extends Activity {
         if (mode != 11 && !isPresetAvailable(mode)) {
             int fb = firstAvailablePreset();
             mode = fb >= 0 ? fb : (workModeOn ? 0 : 11);
+            migrated = true;
         }
-        repairLastMode();
+        if (repairLastMode()) migrated = true;
 
         for (int i = 0; i < 4; i++) {
-            cols[i] = readInt("p" + i, cols[i]);
-            bright[i] = Math.max(1, Math.min(100, readInt("b" + i, brightAll)));
+            int color = readInt("p" + i, cols[i]);
+            if (color != cols[i]) {
+                cols[i] = color;
+                migrated = true;
+            }
+            int b = readInt("b" + i, brightAll);
+            int nb = Math.max(1, Math.min(100, b));
+            if (nb != b) migrated = true;
+            bright[i] = nb;
         }
 
-        stageLoop = readInt("stage_loop", 1) != 0;
-        stagesOn = readInt("stage_on", 1) != 0;
+        int loadedLoop = readInt("stage_loop", 1);
+        int loadedStagesOn = readInt("stage_on", 1);
+        stageLoop = loadedLoop != 0;
+        stagesOn = loadedStagesOn != 0;
+        if (loadedLoop != 0 && loadedLoop != 1) migrated = true;
+        if (loadedStagesOn != 0 && loadedStagesOn != 1) migrated = true;
 
         stages.clear();
         boolean loadedV2 = false;
@@ -2422,6 +2627,8 @@ public class MainActivity extends Activity {
             if (parsed != null) {
                 stages.addAll(parsed);
                 loadedV2 = true;
+            } else if (s2.length() > 0) {
+                migrated = true;
             }
         }
         if (!loadedV2) {
@@ -2458,7 +2665,7 @@ public class MainActivity extends Activity {
     }
 
     private void doSave() {
-        persist(null);
+        persist();
     }
 
     private void updateSaveWarning() {
@@ -2466,8 +2673,10 @@ public class MainActivity extends Activity {
                 PreferenceWriter.hasUnsavedChanges() ? View.VISIBLE : View.GONE);
     }
 
-    private void persist(final PreferenceWriter.Completion after) {
+    private void persist() {
         savePending = false;
+        final Context app = getApplicationContext();
+        normalizeBaseMode();
         final Map<String, Object> values = new HashMap<String, Object>();
         values.put("mode", mode);
         values.put("last_mode", lastMode);
@@ -2496,10 +2705,15 @@ public class MainActivity extends Activity {
 
         StringBuilder sb = new StringBuilder();
         StringBuilder sb2 = new StringBuilder();
+        boolean firstLegacy = true;
         for (int i = 0; i < stages.size(); i++) {
             Stage st = stages.get(i);
-            if (i > 0) sb.append(';');
-            sb.append(StageCodec.stageLegacyString(st, cols[0]));
+            // 旧 stages 只能表达预设段；官方灯效段只写 stages2，避免旧执行器按错误预设播放。
+            if (st.kind == STAGE_PRESET) {
+                if (!firstLegacy) sb.append(';');
+                sb.append(StageCodec.stageLegacyString(st, cols[0]));
+                firstLegacy = false;
+            }
             if (i > 0) sb2.append(';');
             sb2.append(StageCodec.stage2String(st));
         }
@@ -2509,15 +2723,38 @@ public class MainActivity extends Activity {
         values.put("stage_on", stagesOn ? 1 : 0);
         loadedPrefs = values;
         PreferenceWriter.save(sp, values, new PreferenceWriter.Completion() {
-            @Override public void done(boolean ok) {
+            @Override public void done(boolean ok, boolean current) {
+                if (!current) return;
                 if (!isDestroyed()) updateSaveWarning();
                 if (!ok) {
-                    Toast.makeText(getApplicationContext(),
+                    Toast.makeText(app,
                             "保存失败，灯光可能仍用旧设置；请检查存储空间后重新操作", Toast.LENGTH_LONG).show();
                 }
-                if (after != null) after.done(ok);
+                if (startPendingAfterSave) {
+                    startPendingAfterSave = false;
+                    if (ok) {
+                        RootOps.launchStart(app);
+                    } else {
+                        RootOps.cancel();
+                        if (!isDestroyed()) {
+                            syncRootBusyUi();
+                            updateStatusUi();
+                        }
+                    }
+                } else if (!isDestroyed()) {
+                    syncRootBusyUi();
+                }
             }
         });
+    }
+
+    private void syncRootBusyUi() {
+        if (connectBtn == null) return;
+        if (RootOps.isBusy()) {
+            connectBtn.setText(RootOps.isStopping() ? "停止中…" : "启动中…");
+        } else {
+            connectBtn.setText("一键启动");
+        }
     }
 
     private void syncPeriodControls() {
@@ -2561,6 +2798,7 @@ public class MainActivity extends Activity {
     }
 
     private String speedText() {
+        if (mode == 11) return "已关闭";
         if (workModeOn) {
             int support = workModeTimingSupport(workMode);
             if (support == 0) return "不看快慢";
@@ -2580,6 +2818,7 @@ public class MainActivity extends Activity {
     }
 
     private String speedLabel() {
+        if (mode == 11) return "已关闭";
         if (workModeOn) {
             int support = workModeTimingSupport(workMode);
             if (support == 0) return "不看快慢";
@@ -2590,7 +2829,8 @@ public class MainActivity extends Activity {
         if (mode == 3) return "0.9 秒（定速）";
         if (mode == 4) return "0.5 秒（定速）";
         if (mode == 0) return "恒亮";
-        return "一圈 " + fmtSec(periodMs);
+        if (mode == 5 || mode == 6) return "一圈 " + fmtSec(periodMs);
+        return "一轮 " + fmtSec(periodMs);
     }
 
     private int idxOf(int m) {

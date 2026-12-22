@@ -25,10 +25,12 @@ public class HueWheel extends View {
 
     private final Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF oval = new RectF();
+    private final RectF dst = new RectF();
     private Bitmap bmp;
     private OnHue cb;
     private int cur = 0xFFFF0000;
     private int wheelSize = 0;
+    private volatile int buildGeneration = 0;
     private float sat = 1f;
     private float curHue = 0f;
 
@@ -54,6 +56,10 @@ public class HueWheel extends View {
 
     public void setColor(int c) {
         cur = c;
+        float[] hsv = new float[3];
+        Color.colorToHSV(c, hsv);
+        curHue = hsv[0];
+        sat = Math.max(CORE_SAT, Math.min(1f, hsv[1]));
         invalidate();
     }
 
@@ -64,36 +70,55 @@ public class HueWheel extends View {
     @Override
     protected void onSizeChanged(int w, int h, int ow, int oh) {
         super.onSizeChanged(w, h, ow, oh);
-        buildWheel(Math.min(w, h));
-    }
-
-    private void buildWheel(int size) {
+        final int size = Math.min(w, h);
         if (size <= 8) return;
         wheelSize = size;
-        try {
-            bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
-        } catch (Throwable t) {
-            return;
-        }
-        int[] px = new int[size * size];
-        float c = size / 2f;
-        float r = size * 0.46f;
-        for (int y = 0; y < size; y++) {
-            float dy = y - c;
-            for (int x = 0; x < size; x++) {
-                float dx = x - c;
-                float d = (float) Math.hypot(dx, dy);
-                int idx = y * size + x;
-                if (d > r) { px[idx] = 0; continue; }
-                float ang = (float) Math.toDegrees(Math.atan2(dy, dx));
-                if (ang < 0) ang += 360;
-                float t = d / r;
-                // 让浓淡在中段就拉开，避免只有圆心附近才有变化
-                float sat = CORE_SAT + (1f - CORE_SAT) * t;
-                px[idx] = ColorMap.hue(ang, sat);
+        final int generation = ++buildGeneration;
+        final int target = Math.min(size, 512);
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final int[] px = new int[target * target];
+                float c = target / 2f;
+                float r = target * 0.46f;
+                for (int y = 0; y < target; y++) {
+                    float dy = y - c;
+                    for (int x = 0; x < target; x++) {
+                        float dx = x - c;
+                        float d = (float) Math.hypot(dx, dy);
+                        int idx = y * target + x;
+                        if (d > r) { px[idx] = 0; continue; }
+                        float ang = (float) Math.toDegrees(Math.atan2(dy, dx));
+                        if (ang < 0) ang += 360;
+                        float t = d / r;
+                        float s = CORE_SAT + (1f - CORE_SAT) * t;
+                        px[idx] = ColorMap.hue(ang, s);
+                    }
+                }
+                final Bitmap b;
+                try {
+                    b = Bitmap.createBitmap(target, target, Bitmap.Config.ARGB_8888);
+                    b.setPixels(px, 0, target, 0, 0, target, target);
+                } catch (Throwable ignored) {
+                    return;
+                }
+                if (generation != buildGeneration) {
+                    b.recycle();
+                    return;
+                }
+                post(new Runnable() {
+                    @Override public void run() {
+                        if (generation != buildGeneration) {
+                            b.recycle();
+                            return;
+                        }
+                        Bitmap old = bmp;
+                        bmp = b;
+                        if (old != null && old != b) old.recycle();
+                        invalidate();
+                    }
+                });
             }
-        }
-        bmp.setPixels(px, 0, size, 0, 0, size, size);
+        }, "hue-wheel").start();
     }
 
     @Override
@@ -101,16 +126,15 @@ public class HueWheel extends View {
         int w = getWidth(), h = getHeight();
         float cx = w / 2f, cy = h / 2f;
         if (bmp != null) {
-            cv.drawBitmap(bmp, cx - wheelSize / 2f, cy - wheelSize / 2f, null);
+            float half = wheelSize / 2f;
+            dst.set(cx - half, cy - half, cx + half, cy + half);
+            cv.drawBitmap(bmp, null, dst, null);
         }
 
-        float[] hsv = new float[3];
-        Color.colorToHSV(cur, hsv);
         float r = wheelSize * 0.46f;
-        double rad = Math.toRadians(hsv[0]);
+        double rad = Math.toRadians(curHue);
         // 色轮内部饱和度是 0.45..1.0，光标必须按同一映射算半径。
-        float sat = Math.max(CORE_SAT, Math.min(1f, hsv[1]));
-        float rr = r * (sat - CORE_SAT) / (1f - CORE_SAT);
+        float rr = r * Math.max(0f, Math.min(1f, (sat - CORE_SAT) / (1f - CORE_SAT)));
         float px = (float) (cx + Math.cos(rad) * rr);
         float py = (float) (cy + Math.sin(rad) * rr);
 

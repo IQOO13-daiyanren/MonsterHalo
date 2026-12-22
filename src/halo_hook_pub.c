@@ -47,6 +47,7 @@
 #include <sys/file.h>
 #include <elf.h>
 #include <limits.h>
+#include <stdatomic.h>
 #if defined(__aarch64__)
 #include <asm/ptrace.h>
 #else
@@ -57,11 +58,12 @@ struct user_pt_regs {
 #endif
 #include <dirent.h>
 
-static volatile sig_atomic_t g_stop = 0;
+static _Atomic int g_stop = 0;
 static volatile int g_attached = 0;   // 是否真的接管了 vlight-service（写进状态文件）
 static int g_intercept_ok = 0;        // 已 attach 且拦截链路健康；状态和 App 用这个判断
 static int g_apply_ok = 1;            // 最近一次效果下发是否成功
 static int g_apply_errno = 0;
+static int g_power_state = -1;        // -1=未知，0=effect 读到 0x00，1=确认已通电
 static long long g_last_ok_ts = 0;
 static char g_fw[64] = "";            // ro.build.display.id，写进状态文件方便诊断
 static void on_sig(int s) { (void)s; g_stop = 1; }
@@ -70,7 +72,11 @@ static void on_sig(int s) { (void)s; g_stop = 1; }
 #define CMD_SET_V6 0xc1307612UL   /* Android 15/16 / OriginOS 5/6：304 字节包 */
 #define CMD_STOP   0x0000760fUL
 #define SZ 312
-#define HALO_VERSION "24.2"
+#define HALO_VERSION "24.3"
+#ifndef HALO_SOURCE_SHA
+#define HALO_SOURCE_SHA "unknown"
+#endif
+#define HALO_BUILD_STAMP "MonsterHalo-Hook-" HALO_VERSION "-src-" HALO_SOURCE_SHA
 
 /* 协议选择：-1=未探测，0=312 字节(Android 17)，1=304 字节(Android 15/16)。
  * 反汇编确认这些驱动只认各自编译出的结构大小；首次下发先按机型和 SDK 的偏好试，
@@ -86,6 +92,10 @@ static int g_proto_strict_312 = 0;  // 1=V2505A：只接受 312，不回退 304
 #define ST_PATH ST_DIR "/halo_status.json"
 /* 锁放在 root-only 的 /data/adb，避免 shell 预建文件或符号链接干扰启动。 */
 #define LOCK_PATH "/data/adb/monster_halo.lock"
+/* 本执行器上次成功点亮后留下的标记；启动时 mode=11 也要据此补一次 STOP。 */
+#ifndef OWNED_PATH
+#define OWNED_PATH "/data/adb/monster_halo_pub/light_owned"
+#endif
 #define PREFS_LOST_GRACE_MS 5000
 #define PREFS_MAX 65536
 #define VLIGHT_EXE "/vendor/bin/hw/vendor.vivo.hardware.vlight-service"
@@ -124,8 +134,8 @@ static int g_seen_n = 0;
 static volatile int g_threads = 0;     // vlight-service 当前线程数；只支持单线程服务
 static int g_target_pid = 0;           // 已接管的 vlight-service（只在 g_lock 内读写）
 static int g_trace_bad = 0;            // watcher 发现主线程之外还有线程时置位，主循环尽快放行
-static int g_vlight_ref_ok = 0;       // 是否拿到了 /dev/vlight 的设备号用于校验 fd
-static dev_t g_vlight_rdev = 0;
+static _Atomic int g_vlight_ref_ok = 0;       // 是否拿到了 /dev/vlight 的设备号用于校验 fd
+static _Atomic dev_t g_vlight_rdev = 0;
 static long long g_last_apply_log = 0;
 static void note_cmd(unsigned int cmd) {
     for (int i = 0; i < g_seen_n; i++) if (g_seen_cmds[i] == cmd) return;
@@ -239,6 +249,27 @@ static int enc(int ms, int q8) {
 }
 
 // ---------- 发包 ----------
+static void remember_vlight_rdev(int fd) {
+    struct stat st;
+    if (fd < 0 || fstat(fd, &st) != 0 || !S_ISCHR(st.st_mode)) return;
+    g_vlight_rdev = st.st_rdev;
+    g_vlight_ref_ok = 1;
+}
+
+// 发 SET；fd 失效时关闭，下一次重试重新 open，不永久复用坏 fd。
+static int vlight_ioctl(unsigned long cmd) {
+    int r = ioctl(g_fd, cmd, P);
+    if (r != 0) {
+        int e = errno;
+        if (e == EBADF || e == ENODEV || e == ENXIO) {
+            close(g_fd);
+            g_fd = -1;
+        }
+        errno = e;
+    }
+    return r;
+}
+
 static int send_packet(int type, uint32_t c[4], int q8,
                        const int tl[4][4], const int ul[4], int tt, int repeat) {
     if (g_fd < 0) g_fd = open("/dev/vlight", O_RDWR | O_CLOEXEC);
@@ -252,6 +283,7 @@ static int send_packet(int type, uint32_t c[4], int q8,
         errno = e;
         return -1;
     }
+    if (!g_vlight_ref_ok) remember_vlight_rdev(g_fd);
     memset(P, 0, sizeof(P));
     put_u32(P + 0x00, (uint32_t)type);
     put_u32(P + 0x04, 4);
@@ -272,19 +304,19 @@ static int send_packet(int type, uint32_t c[4], int q8,
         // 第一次下发。V2505A 按官方 312 路径只试一次，失败就报错，
         // 不再拿已知不兼容的 304 去碰。iQOO 13 继续按 SDK 偏好试并回退。
         if (g_proto_strict_312) {
-            r = ioctl(g_fd, CMD_SET, P);
+            r = vlight_ioctl(CMD_SET);
             if (r == 0) {
                 g_proto_v6 = 0;
                 fprintf(stderr, "[hook] proto=312B (iQOO 15 static profile, no 304 fallback)\n");
             }
         } else if (g_proto_prefer_v6) {
-            r = ioctl(g_fd, CMD_SET_V6, P);
+            r = vlight_ioctl(CMD_SET_V6);
             if (r == 0) {
                 g_proto_v6 = 1;
                 fprintf(stderr, "[hook] proto=OOS5/OOS6 304B (sdk-preferred)\n");
             } else {
                 int e1 = errno;
-                r = ioctl(g_fd, CMD_SET, P);
+                r = vlight_ioctl(CMD_SET);
                 if (r == 0) {
                     g_proto_v6 = 0;
                     fprintf(stderr, "[hook] proto=OOS7 312B (prefer 304 failed errno=%d, 0xc1387612 ok)\n", e1);
@@ -293,10 +325,10 @@ static int send_packet(int type, uint32_t c[4], int q8,
                 }
             }
         } else {
-            r = ioctl(g_fd, CMD_SET, P);
+            r = vlight_ioctl(CMD_SET);
             if (r != 0) {
                 int e1 = errno;
-                r = ioctl(g_fd, CMD_SET_V6, P);
+                r = vlight_ioctl(CMD_SET_V6);
                 if (r == 0) {
                     g_proto_v6 = 1;
                     fprintf(stderr, "[hook] proto=OOS5/OOS6 304B (0xc1387612 errno=%d, 0xc1307612 ok)\n", e1);
@@ -308,9 +340,9 @@ static int send_packet(int type, uint32_t c[4], int q8,
             }
         }
     } else if (g_proto_v6 == 0) {
-        r = ioctl(g_fd, CMD_SET, P);
+        r = vlight_ioctl(CMD_SET);
     } else {
-        r = ioctl(g_fd, CMD_SET_V6, P);
+        r = vlight_ioctl(CMD_SET_V6);
     }
     if (r != 0) {
         int e = errno;
@@ -327,19 +359,45 @@ static int send_packet(int type, uint32_t c[4], int q8,
 
 static int read_small(const char *path, char *buf, int n);
 
-// 确保灯电源已打开。effect=0 时芯片不通电，发什么效果都不亮。
-// 写 1 = 开电源 + led_init，只在检测到 0x00 时写一次。
-static int ensure_power(void) {
+// 读 effect 节点：-1=读不到/无法判断，0=读到 0x00（未通电），1=确认已通电。
+static int power_state_read(void) {
     char b[32];
-    if (read_small("/sys/class/leds/aw22xxx_led/effect", b, sizeof(b)) < 0) return 1;  // 判断不了就不阻断
-    if (!strstr(b, "0x00")) return 1;   // 已经通电
+    if (read_small("/sys/class/leds/aw22xxx_led/effect", b, sizeof(b)) < 0) return -1;
+    if (strstr(b, "0x00")) return 0;
+    if (strstr(b, "0x01")) return 1;
+    return -1;
+}
+
+// 确保灯电源已打开。effect=0 时芯片不通电，发什么效果都不亮。
+// 写 1 = 开电源 + led_init，只在检测到 0x00 时写一次；读不到时保留“未知”状态，
+// 不把发送成功等同于已确认通电。
+static int ensure_power(void) {
+    int st = power_state_read();
+    if (st == 1) {
+        g_power_state = 1;
+        return 1;
+    }
+    if (st < 0) {
+        static long long last_read_log = 0;
+        long long t = now_ms();
+        if (t - last_read_log >= 60000) {
+            last_read_log = t;
+            fprintf(stderr, "[power] effect read failed; power state unknown\n");
+        }
+        g_power_state = -1;
+        errno = EIO;
+        return 1;  // 判断不了就不阻断发送；状态里会显示 power_unknown
+    }
+    g_power_state = 0;
     int fd = open("/sys/class/leds/aw22xxx_led/effect", O_WRONLY | O_CLOEXEC | O_NOFOLLOW);
     if (fd < 0) {
+        int e = errno;
         static int power_err_log = 0;
         if (power_err_log < 8) {
             power_err_log++;
-            fprintf(stderr, "[power] open effect failed errno=%d (%s)\n", errno, strerror(errno));
+            fprintf(stderr, "[power] open effect failed errno=%d (%s)\n", e, strerror(e));
         }
+        errno = e;
         return 0;
     }
     ssize_t w = write(fd, "1", 1);
@@ -351,11 +409,13 @@ static int ensure_power(void) {
             power_write_log++;
             fprintf(stderr, "[power] write effect failed errno=%d (%s)\n", e, strerror(e));
         }
+        errno = e ? e : EIO;
         return 0;
     }
     usleep(120000);
-    char b2[32] = "";
-    if (read_small("/sys/class/leds/aw22xxx_led/effect", b2, sizeof(b2)) == 0 && strstr(b2, "0x01")) {
+    int st2 = power_state_read();
+    if (st2 == 1) {
+        g_power_state = 1;
         static int power_ok_log = 0;
         if (power_ok_log < 8) {
             power_ok_log++;
@@ -363,12 +423,58 @@ static int ensure_power(void) {
         }
         return 1;
     }
+    g_power_state = st2;
     static int power_verify_log = 0;
     if (power_verify_log < 8) {
         power_verify_log++;
-        fprintf(stderr, "[power] effect write failed (read back: %s)\n", b2);
+        fprintf(stderr, "[power] effect write not confirmed (state=%d)\n", st2);
     }
+    errno = EIO;
     return 0;
+}
+
+// 执行器自有的“上次点亮过”标记，放在 root-only 目录，避免 App 数据丢失后灯还亮着。
+static int owned_marker_present(void) {
+    int fd = open(OWNED_PATH, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) return 0;
+    close(fd);
+    return 1;
+}
+
+static void owned_marker_set(int owned) {
+    if (owned) {
+        int fd = open(OWNED_PATH, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+        if (fd < 0) {
+            static int mark_err_log = 0;
+            if (mark_err_log < 8) {
+                mark_err_log++;
+                fprintf(stderr, "[owned] open %s failed errno=%d (%s)\n",
+                        OWNED_PATH, errno, strerror(errno));
+            }
+            return;
+        }
+        const char m[] = "1\n";
+        ssize_t w = write(fd, m, sizeof(m) - 1);
+        if (w != (ssize_t)(sizeof(m) - 1)) {
+            static int mark_write_log = 0;
+            if (mark_write_log < 8) {
+                mark_write_log++;
+                fprintf(stderr, "[owned] write %s failed errno=%d (%s)\n",
+                        OWNED_PATH, errno, strerror(errno));
+            }
+        }
+        (void)fsync(fd);
+        close(fd);
+    } else {
+        if (unlink(OWNED_PATH) != 0 && errno != ENOENT) {
+            static int mark_unlink_log = 0;
+            if (mark_unlink_log < 8) {
+                mark_unlink_log++;
+                fprintf(stderr, "[owned] unlink %s failed errno=%d (%s)\n",
+                        OWNED_PATH, errno, strerror(errno));
+            }
+        }
+    }
 }
 
 
@@ -444,6 +550,7 @@ static void json_escape(const char *in, char *out, size_t cap) {
 
 static void write_status(void) {
     int nstages, mode, last_type, attached, threads, apply_ok, err, intercept_ok, stages_on_local;
+    int work_on;
     long long last_ok_ts;
     pthread_mutex_lock(&g_lock);
     nstages = stages_n;
@@ -455,35 +562,63 @@ static void write_status(void) {
     err = g_apply_errno;
     intercept_ok = g_intercept_ok ? 1 : 0;
     stages_on_local = stages_on;
+    work_on = work_mode_on;
     last_ok_ts = g_last_ok_ts;
     pthread_mutex_unlock(&g_lock);
-    // 当前协议：-1=还没成功下发过，0=312 字节，1=304 字节；g_proto_v6 只在 g_apply_lock 内改写。
-    int proto_v6;
+    // 当前协议：-1=还没成功下发过，0=312 字节，1=304 字节；只在 g_apply_lock 内改写。
+    int proto_v6, power;
     pthread_mutex_lock(&g_apply_lock);
     proto_v6 = g_proto_v6;
+    power = g_power_state;
     pthread_mutex_unlock(&g_apply_lock);
     const char *proto = proto_v6 < 0 ? "unknown" : (proto_v6 == 0 ? "312" : "304");
-    const char *sc = mode == 11 ? "off" : ((nstages > 0 && stages_on_local) ? "stages" : "idle");
+    const char *sc = mode == 11 ? "off" : ((!work_on && nstages > 0 && stages_on_local) ? "stages" : "idle");
     char fw_esc[256];
     json_escape(g_fw, fw_esc, sizeof(fw_esc));
-    char path[512], tmp[512];
-    snprintf(path, sizeof(path), "%s/.halo_status.tmp", ST_DIR);
-    snprintf(tmp, sizeof(tmp), "%s", path);
-    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0644);
-    if (fd < 0) return;
+    char tmp[512];
+    snprintf(tmp, sizeof(tmp), "%s/.halo_status.tmp", ST_DIR);
+    long long now_epoch = (long long)time(NULL) * 1000LL;
     char buf[1024];
     int n = snprintf(buf, sizeof(buf),
-                     "{\"scene\":\"%s\",\"mode\":%d,\"type\":%d,\"stages\":%d,\"attached\":%d,\"intercept_ok\":%d,\"threads\":%d,\"apply_ok\":%d,\"errno\":%d,\"pid\":%d,\"fw\":\"%s\",\"last_ok\":%lld,\"ts\":%lld,\"hook_version\":\"%s\",\"proto\":\"%s\"}\n",
+                     "{\"scene\":\"%s\",\"mode\":%d,\"type\":%d,\"stages\":%d,\"attached\":%d,\"intercept_ok\":%d,\"threads\":%d,\"apply_ok\":%d,\"power\":%d,\"errno\":%d,\"pid\":%d,\"fw\":\"%s\",\"last_ok\":%lld,\"ts\":%lld,\"hook_version\":\"%s\",\"proto\":\"%s\"}\n",
                      sc, mode, last_type, nstages, attached, intercept_ok, threads,
-                     apply_ok, err, (int)getpid(), fw_esc, last_ok_ts, now_ms(),
+                     apply_ok, power, err, (int)getpid(), fw_esc, last_ok_ts, now_epoch,
                      HALO_VERSION, proto);
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0644);
+    if (fd < 0) goto fail;
     if (n <= 0 || n >= (int)sizeof(buf) || write_all(fd, buf, (size_t)n) != 0) {
         close(fd);
         unlink(tmp);
-        return;
+        goto fail;
     }
-    close(fd);
-    rename(tmp, ST_PATH);
+    if (fsync(fd) != 0) {
+        close(fd);
+        unlink(tmp);
+        goto fail;
+    }
+    if (close(fd) != 0) {
+        unlink(tmp);
+        goto fail;
+    }
+    if (rename(tmp, ST_PATH) != 0) {
+        unlink(tmp);
+        goto fail;
+    }
+    return;
+fail:
+    {
+        int e = errno;
+        static long long last_status_err = 0;
+        static int status_err_count = 0;
+        long long t = now_ms();
+        if (status_err_count < 8 || t - last_status_err >= 60000) {
+            status_err_count++;
+            last_status_err = t;
+            fprintf(stderr, "[status] write %s failed errno=%d (%s)\n",
+                    ST_PATH, e, strerror(e));
+        }
+        errno = e;
+    }
 }
 
 // ---------- 生效效果 ----------
@@ -500,18 +635,19 @@ typedef struct {
     int work_timing[4][5];
 } effect_cfg;
 
-static int apply_light(const effect_cfg *cfg, int *last_type) {
-    if (cfg->mode == 11) {
-        uint32_t z[4] = { 0, 0, 0, 0 };
-        int tl[4][4] = {{0}};
-        int ul[4] = { 0, 0, 0, 0 };
-        *last_type = 0;
-        int r = send_packet(0, z, 0, tl, ul, 0, -1);
-        int s = -1;
-        if (g_fd >= 0) s = ioctl(g_fd, CMD_STOP, NULL);
-        if (r == 0 || s == 0) return 0;
-        return -1;
-    }
+typedef struct {
+    int type;
+    uint32_t colors[4];
+    int q8;
+    int tl[4][4];
+    int ul[4];
+    int tt;
+    int repeat;
+} effect_packet;
+
+// 把配置归一化成真正会进入 312/304 包的字段；指纹也用它，避免无关参数触发重复 SET。
+static void prepare_effect(const effect_cfg *cfg, effect_packet *out) {
+    memset(out, 0, sizeof(*out));
     // 应用 App 亮度/幅度（0 表示不缩放，沿用 v14 语义）
     uint32_t c[4];
     memcpy(c, cfg->colors, sizeof(c));
@@ -553,21 +689,63 @@ static int apply_light(const effect_cfg *cfg, int *last_type) {
         type = 3;
         tz[0] = p / 4; tz[1] = p / 4; tz[2] = p / 4; tz[3] = p / 4;
     }
-
     // 只选底层灯效类型时沿用原时间模板；该类型或分段配了逐灯时序则用它，
     // totalTime 按实验值固定为 0x7FFFFFFF。
     int custom = cfg->work_timing_on;
-    int tl[4][4];
-    int ul[4];
     for (int i = 0; i < 4; i++) {
         for (int j = 0; j < 4; j++)
-            tl[i][j] = custom ? cfg->work_timing[i][j] : tz[j];
-        ul[i] = custom ? cfg->work_timing[i][4] : cfg->u18_ms;
+            out->tl[i][j] = custom ? cfg->work_timing[i][j] : tz[j];
+        out->ul[i] = custom ? cfg->work_timing[i][4] : cfg->u18_ms;
     }
     if (cfg->work_mode_on) type = cfg->work_mode;
     if (custom) tt = 0x7FFFFFFF;
-    *last_type = type;
-    return send_packet(type, cc, 0, tl, ul, tt, -1);
+    out->type = type;
+    out->q8 = 0;
+    out->tt = tt;
+    out->repeat = -1;
+    memcpy(out->colors, cc, sizeof(cc));
+}
+
+static int apply_light(const effect_cfg *cfg, int *last_type) {
+    if (cfg->mode == 11) {
+        uint32_t z[4] = { 0, 0, 0, 0 };
+        int tl[4][4] = {{0}};
+        int ul[4] = { 0, 0, 0, 0 };
+        *last_type = 0;
+        int r = send_packet(0, z, 0, tl, ul, 0, -1);
+        int s = -1;
+        if (g_fd >= 0) {
+            s = ioctl(g_fd, CMD_STOP, NULL);
+            if (s != 0) {
+                int e = errno;
+                if (e == EBADF || e == ENODEV || e == ENXIO) {
+                    close(g_fd);
+                    g_fd = -1;
+                }
+                errno = e;
+            }
+        }
+        if (r == 0 || s == 0) return 0;
+        return -1;
+    }
+    effect_packet pkt;
+    prepare_effect(cfg, &pkt);
+    *last_type = pkt.type;
+    return send_packet(pkt.type, pkt.colors, pkt.q8, pkt.tl, pkt.ul, pkt.tt, pkt.repeat);
+}
+
+static void effect_fingerprint(const effect_cfg *cfg, char *buf, size_t cap) {
+    effect_packet pkt;
+    prepare_effect(cfg, &pkt);
+    int off = snprintf(buf, cap, "t=%d|q=%d|c=%08X%08X%08X%08X|tt=%d|r=%d",
+                       pkt.type, pkt.q8, pkt.colors[0], pkt.colors[1],
+                       pkt.colors[2], pkt.colors[3], pkt.tt, pkt.repeat);
+    for (int i = 0; i < 4 && off > 0 && off < (int)cap; i++) {
+        int n = snprintf(buf + off, cap - (size_t)off, "|%d,%d,%d,%d,%d",
+                         pkt.tl[i][0], pkt.tl[i][1], pkt.tl[i][2], pkt.tl[i][3], pkt.ul[i]);
+        if (n < 0) break;
+        off += n;
+    }
 }
 
 static void apply_effective(const char *why) {
@@ -625,72 +803,68 @@ static void apply_effective(const char *why) {
     pthread_mutex_unlock(&g_lock);
 
     char fp[512];
-    int off;
     if (cfg.mode == 11) {
         // 关闭态不受颜色、亮度、时序等参数影响；关闭后只下发一次 STOP，
         // 后续改设置或重新 attach 不得反复打断系统官方灯效。
-        off = snprintf(fp, sizeof(fp), "off");
+        snprintf(fp, sizeof(fp), "off");
     } else {
-        off = snprintf(fp, sizeof(fp),
-                       "%s|%d|%08X%08X%08X%08X|%d|%d,%d,%d,%d|%d,%d|wm=%d:%d|wt=%d",
-                       tag, cfg.mode, cfg.colors[0], cfg.colors[1],
-                       cfg.colors[2], cfg.colors[3], cfg.period,
-                       cfg.bright[0], cfg.bright[1], cfg.bright[2], cfg.bright[3],
-                       cfg.amp, cfg.u18_ms, cfg.work_mode_on, cfg.work_mode,
-                       cfg.work_timing_on);
-    }
-    if (off > 0 && cfg.mode != 11 && cfg.work_timing_on) {
-        for (int i = 0; i < 4 && off < (int)sizeof(fp); i++) {
-            int n = snprintf(fp + off, sizeof(fp) - (size_t)off,
-                             "|%d,%d,%d,%d,%d",
-                             cfg.work_timing[i][0], cfg.work_timing[i][1],
-                             cfg.work_timing[i][2], cfg.work_timing[i][3],
-                             cfg.work_timing[i][4]);
-            if (n < 0) break;
-            off += n;
-        }
+        effect_fingerprint(&cfg, fp, sizeof(fp));
     }
     // 指纹相同也可能被外部断电；读取 effect 是安全的（绝不碰 reg）。
-    int same = !force && previous_apply_ok && strcmp(fp, g_eff_fp) == 0;
-    if (same && cfg.mode != 11) {
-        char eff[32];
-        if (read_small("/sys/class/leds/aw22xxx_led/effect", eff, sizeof(eff)) == 0 &&
-            strstr(eff, "0x00") != NULL) {
-            same = 0;
-        }
+    int power = -1;
+    if (cfg.mode != 11) {
+        power = power_state_read();
+        g_power_state = power;
     }
+    int same = !force && previous_apply_ok && strcmp(fp, g_eff_fp) == 0;
+    if (same && cfg.mode != 11 && power == 0) same = 0;
     if (same) {
         pthread_mutex_unlock(&g_apply_lock);
         return;
     }
 
     // 用最终生效的 mode 判断电源（关闭优先；只有多段真正接管时才用 stage）
-    if (cfg.mode != 11 && !ensure_power()) {
-        static long long last_power_log = 0;
-        long long t = now_ms();
-        if (t - last_power_log >= 60000) {
-            last_power_log = t;
-            fprintf(stderr, "[apply] power not ready why=%s (will retry)\n", why);
+    if (cfg.mode != 11) {
+        if (!g_may_own_light) {
+            owned_marker_set(1);
+            g_may_own_light = 1;
         }
-        pthread_mutex_lock(&g_lock);
-        g_apply_ok = 0;
-        g_apply_errno = EIO;
-        pthread_mutex_unlock(&g_lock);
-        pthread_mutex_unlock(&g_apply_lock);
-        return;
+        if (!ensure_power()) {
+            int e = errno ? errno : EIO;
+            static long long last_power_log = 0;
+            long long t = now_ms();
+            if (t - last_power_log >= 60000) {
+                last_power_log = t;
+                fprintf(stderr, "[apply] power not ready why=%s (will retry)\n", why);
+            }
+            pthread_mutex_lock(&g_lock);
+            g_apply_ok = 0;
+            g_apply_errno = e;
+            pthread_mutex_unlock(&g_lock);
+            pthread_mutex_unlock(&g_apply_lock);
+            return;
+        }
     }
 
     int last_type = 0;
     int ok = (apply_light(&cfg, &last_type) == 0);
-    if (ok && cfg.mode != 11) g_may_own_light = 1;
-    if (ok && cfg.mode == 11) g_may_own_light = 0;
     int apply_errno = ok ? 0 : (errno ? errno : EIO);
+    int post_power = power_state_read();
+    g_power_state = post_power;
+    if (cfg.mode != 11 && ok && post_power == 0) {
+        ok = 0;
+        apply_errno = EIO;
+    }
+    if (cfg.mode == 11 && ok) {
+        g_may_own_light = 0;
+        owned_marker_set(0);
+    }
     pthread_mutex_lock(&g_lock);
-    g_last_type = last_type;
     if (ok) {
+        g_last_type = last_type;
         g_apply_ok = 1;
         g_apply_errno = 0;
-        g_last_ok_ts = (long long)time(NULL);
+        g_last_ok_ts = (long long)time(NULL) * 1000LL;
         // 只有真正下发成功才提交指纹；失败时不提交，watcher 每 2 秒重试
         snprintf(g_eff_fp, sizeof(g_eff_fp), "%s", fp);
     } else {
@@ -724,6 +898,7 @@ static void apply_effective(const char *why) {
 
 // ---------- prefs ----------
 static int load_prefs_once(void);
+static int parse_num_field(const char *s, int base, long min, long max, long *out);
 static const char *str_in(const char *xml, const char *name, char *out, int n) {
     char key[80];
     // SharedPreferences 的字符串是 <string name="x">value</string>
@@ -733,8 +908,8 @@ static const char *str_in(const char *xml, const char *name, char *out, int n) {
         p += strlen(key);
         const char *e = strstr(p, "</string>");
         if (!e) return NULL;
-        int len = (int)(e - p);
-        if (len >= n) len = n - 1;
+        size_t len = (size_t)(e - p);
+        if (len >= (size_t)n) return NULL;
         memcpy(out, p, len);
         out[len] = 0;
         return out;
@@ -771,15 +946,32 @@ static int parse_int_opt(const char *xml, const char *name, int *out) {
     return parse_int_elem(xml, name, out);
 }
 
-// 一灯五个数：t1,t2,t3,t4,u18，单位毫秒；越界钳到 0–60000。
+// 严格切分：连续/尾部空字段都保留为空串，由调用方决定是否拒绝。
+static int strict_fields(char *buf, char sep, char **out, int max) {
+    int n = 0;
+    char *p = buf;
+    for (;;) {
+        if (n >= max) return -1;
+        out[n++] = p;
+        char *q = strchr(p, sep);
+        if (!q) break;
+        *q = 0;
+        p = q + 1;
+    }
+    return n;
+}
+
+// 一灯五个数：t1,t2,t3,t4,u18，单位毫秒；字段必须完整且都在 0–60000。
 static int parse_lamp_timing(const char *s, int out[5]) {
-    int a[5];
-    if (!s || sscanf(s, "%d,%d,%d,%d,%d",
-                     &a[0], &a[1], &a[2], &a[3], &a[4]) != 5) return 0;
+    if (!s || strlen(s) >= 128) return 0;
+    char buf[128];
+    snprintf(buf, sizeof(buf), "%s", s);
+    char *f[6];
+    if (strict_fields(buf, ',', f, 6) != 5) return 0;
     for (int i = 0; i < 5; i++) {
-        if (a[i] < 0) a[i] = 0;
-        if (a[i] > 60000) a[i] = 60000;
-        out[i] = a[i];
+        long v;
+        if (parse_num_field(f[i], 10, 0, 60000, &v) != 0) return 0;
+        out[i] = (int)v;
     }
     return 1;
 }
@@ -787,18 +979,16 @@ static int parse_lamp_timing(const char *s, int out[5]) {
 // App 写 work_timing_<type>：四灯用分号分隔，每灯 t1,t2,t3,t4,u18。
 static int parse_work_timing(const char *s, int out[4][5]) {
     char buf[512];
-    if (!s || !*s) return 0;
+    if (!s || !*s || strlen(s) >= sizeof(buf)) return 0;
     snprintf(buf, sizeof(buf), "%s", s);
-    char *save = NULL;
-    char *tok = strtok_r(buf, ";", &save);
-    int lamp = 0;
-    while (tok) {
-        if (lamp >= 4) return 0;
-        if (!parse_lamp_timing(tok, out[lamp])) return 0;
-        lamp++;
-        tok = strtok_r(NULL, ";", &save);
+    size_t len = strlen(buf);
+    while (len > 0 && buf[len - 1] == ';') buf[--len] = 0;
+    char *f[5];
+    if (strict_fields(buf, ';', f, 5) != 4) return 0;
+    for (int lamp = 0; lamp < 4; lamp++) {
+        if (!parse_lamp_timing(f[lamp], out[lamp])) return 0;
     }
-    return lamp == 4;
+    return 1;
 }
 
 static int is_preset_mode_value(int m) {
@@ -821,24 +1011,32 @@ static void parse_stages(const char *s) {
     memset(g_stages, 0, sizeof(g_stages));
     if (!s || !*s) return;
     char buf[1024];
+    if (strlen(s) >= sizeof(buf)) return;
     snprintf(buf, sizeof(buf), "%s", s);
     char *save = NULL;
     char *tok = strtok_r(buf, ";", &save);
     while (tok && stages_n < MAX_STAGES) {
-        int m = 0, ms = 0;
-        unsigned long c = 0;
-        if (sscanf(tok, "%d:%lx:%d", &m, &c, &ms) == 3) {
-            if (ms < 500) ms = 500;
-            if (ms > 30000) ms = 30000;
-            int m2 = (m >= 0 && m <= 11) ? m : 0;
-            stage_item *si = &g_stages[stages_n];
-            si->kind = STAGE_PRESET;
-            si->value = m2;
-            si->colors[0] = si->colors[1] = si->colors[2] = si->colors[3] =
-                    0xFF000000u | ((uint32_t)c & 0xFFFFFFu);
-            si->ms = ms;
-            si->timing_on = 0;
-            stages_n++;
+        char *p1 = strchr(tok, ':');
+        char *p2 = p1 ? strchr(p1 + 1, ':') : NULL;
+        if (p1 && p2 && !strchr(p2 + 1, ':')) {
+            *p1 = 0;
+            *p2 = 0;
+            long m = 0, c = 0, ms = 0;
+            if (parse_num_field(tok, 10, -2147483647L, 2147483647L, &m) == 0 &&
+                parse_num_field(p1 + 1, 16, 0, 0xFFFFFFL, &c) == 0 &&
+                parse_num_field(p2 + 1, 10, -2147483647L, 2147483647L, &ms) == 0 &&
+                is_preset_mode_value((int)m)) {
+                if (ms < 500) ms = 500;
+                if (ms > 30000) ms = 30000;
+                stage_item *si = &g_stages[stages_n];
+                si->kind = STAGE_PRESET;
+                si->value = (int)m;
+                si->colors[0] = si->colors[1] = si->colors[2] = si->colors[3] =
+                        0xFF000000u | ((uint32_t)c & 0xFFFFFFu);
+                si->ms = (int)ms;
+                si->timing_on = 0;
+                stages_n++;
+            }
         }
         tok = strtok_r(NULL, ";", &save);
     }
@@ -857,19 +1055,29 @@ static int parse_stages2(const char *s) {
     if (strlen(s) >= 4096) return -1;
     char buf[4096];
     snprintf(buf, sizeof(buf), "%s", s);
+    size_t blen = strlen(buf);
+    while (blen > 0 && buf[blen - 1] == ';') buf[--blen] = 0;
+    if (blen == 0) {
+        stages_n = 0;
+        memset(g_stages, 0, sizeof(g_stages));
+        return 0;
+    }
     stage_item out[MAX_STAGES];
     memset(out, 0, sizeof(out));
     int n = 0;
-    char *save1 = NULL;
-    char *tok = strtok_r(buf, ";", &save1);
+    char *tok = buf;
     while (tok) {
         if (n >= MAX_STAGES) return -1;
-        char *f[28];
+        char *seg = strsep(&tok, ";");
+        if (!seg || !*seg) return -1;
+        char *f[29];
         int nf = 0;
-        char *save2 = NULL;
-        for (char *p = strtok_r(tok, ",", &save2); p; p = strtok_r(NULL, ",", &save2)) {
-            if (nf >= 28) return -1;
-            f[nf++] = p;
+        char *q = seg;
+        while (q != NULL) {
+            if (nf >= 29) return -1;
+            f[nf] = strsep(&q, ",");
+            if (f[nf][0] == 0) return -1;
+            nf++;
         }
         if (nf != 28) return -1;
         long kind, value, ms, timing_on;
@@ -903,7 +1111,6 @@ static int parse_stages2(const char *s) {
             si->timing[i / 5][i % 5] = (int)t;
         }
         n++;
-        tok = strtok_r(NULL, ";", &save1);
     }
     if (n == 0) return -1;
     memcpy(g_stages, out, sizeof(out));
@@ -911,10 +1118,171 @@ static int parse_stages2(const char *s) {
     return 0;
 }
 
+#define PREFS_MAX_KEYS 128
+
+static int xml_is_ws(char c) {
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+}
+
+static int xml_name_char(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+           (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.';
+}
+
+static int xml_skip_ws_comments(const char **pp) {
+    const char *p = *pp;
+    for (;;) {
+        while (xml_is_ws(*p)) p++;
+        if (strncmp(p, "<!--", 4) == 0) {
+            const char *e = strstr(p + 4, "-->");
+            if (!e) return -1;
+            p = e + 3;
+            continue;
+        }
+        break;
+    }
+    *pp = p;
+    return 0;
+}
+
+// 从 '<' 开始找到本标签的 '>'，跳过引号内的 '>'。
+static int xml_find_tag_end(const char *p, const char **endp) {
+    char quote = 0;
+    for (; *p; p++) {
+        if (quote) {
+            if (*p == quote) quote = 0;
+        } else if (*p == '"' || *p == '\'') {
+            quote = *p;
+        } else if (*p == '>') {
+            *endp = p;
+            return 0;
+        }
+    }
+    return -1;
+}
+
+// 解析标签内属性，只提取 name="..."；返回 1=找到，0=没有，-1=格式错。
+static int xml_name_attr(const char *p, const char *end, char *out, size_t cap) {
+    int found = 0;
+    while (p < end) {
+        while (p < end && xml_is_ws(*p)) p++;
+        if (p >= end) break;
+        if (*p == '/') { p++; continue; }
+        const char *ns = p;
+        while (p < end && xml_name_char(*p)) p++;
+        if (p == ns) return -1;
+        size_t nl = (size_t)(p - ns);
+        while (p < end && xml_is_ws(*p)) p++;
+        if (p >= end || *p != '=') return -1;
+        p++;
+        while (p < end && xml_is_ws(*p)) p++;
+        if (p >= end || (*p != '"' && *p != '\'')) return -1;
+        char quote = *p++;
+        const char *vs = p;
+        while (p < end && *p != quote) {
+            if (*p == '<') return -1;
+            p++;
+        }
+        if (p >= end) return -1;
+        if (nl == 4 && strncmp(ns, "name", 4) == 0) {
+            if (found) return -1;
+            size_t vl = (size_t)(p - vs);
+            if (vl >= cap) return -1;
+            memcpy(out, vs, vl);
+            out[vl] = 0;
+            found = 1;
+        }
+        p++;
+    }
+    return found ? 1 : 0;
+}
+
+// 轻量 XML 结构校验：必须只有一个 <map> 根、子元素成对、键不重复。
+static int validate_prefs_xml(const char *s) {
+    const char *p = s;
+    if ((unsigned char)p[0] == 0xEF && (unsigned char)p[1] == 0xBB &&
+        (unsigned char)p[2] == 0xBF) {
+        p += 3;
+    }
+    while (xml_is_ws(*p)) p++;
+    if (strncmp(p, "<?xml", 5) == 0) {
+        const char *e = strstr(p, "?>");
+        if (!e) return -1;
+        p = e + 2;
+    }
+    if (xml_skip_ws_comments(&p) != 0) return -1;
+    if (strncmp(p, "<map", 4) != 0) return -1;
+    if (!(p[4] == '>' || xml_is_ws(p[4]))) return -1;
+    const char *tagEnd;
+    if (xml_find_tag_end(p, &tagEnd) != 0) return -1;
+    const char *r = tagEnd;
+    while (r > p && xml_is_ws(r[-1])) r--;
+    int rootSelf = (r > p && r[-1] == '/');
+    p = tagEnd + 1;
+    if (rootSelf) {
+        if (xml_skip_ws_comments(&p) != 0) return -1;
+        return *p == 0 ? 0 : -1;
+    }
+
+    char seen[PREFS_MAX_KEYS][64];
+    int nseen = 0;
+    for (;;) {
+        if (xml_skip_ws_comments(&p) != 0) return -1;
+        if (strncmp(p, "</map", 5) == 0) {
+            if (!(p[5] == '>' || xml_is_ws(p[5]))) return -1;
+            if (xml_find_tag_end(p, &tagEnd) != 0) return -1;
+            p = tagEnd + 1;
+            if (xml_skip_ws_comments(&p) != 0) return -1;
+            return *p == 0 ? 0 : -1;
+        }
+        if (*p != '<') return -1;
+        if (p[1] == '/' || p[1] == '!' || p[1] == '?') return -1;
+        const char *tagNameStart = p + 1;
+        const char *q = tagNameStart;
+        while (xml_name_char(*q)) q++;
+        if (q == tagNameStart || (size_t)(q - tagNameStart) >= 32) return -1;
+        char tagName[32];
+        size_t tn = (size_t)(q - tagNameStart);
+        memcpy(tagName, tagNameStart, tn);
+        tagName[tn] = 0;
+
+        if (xml_find_tag_end(p, &tagEnd) != 0) return -1;
+        char key[64];
+        if (xml_name_attr(q, tagEnd, key, sizeof(key)) != 1) return -1;
+        if (nseen >= PREFS_MAX_KEYS) return -1;
+        for (int i = 0; i < nseen; i++) {
+            if (strcmp(seen[i], key) == 0) return -1;
+        }
+        snprintf(seen[nseen], sizeof(seen[nseen]), "%s", key);
+        nseen++;
+
+        const char *rr = tagEnd;
+        while (rr > q && xml_is_ws(rr[-1])) rr--;
+        int selfClose = (rr > q && rr[-1] == '/');
+        p = tagEnd + 1;
+        if (!selfClose) {
+            char close[40];
+            snprintf(close, sizeof(close), "</%s", tagName);
+            const char *lt = strchr(p, '<');
+            if (!lt) return -1;
+            size_t clen = strlen(close);
+            if (strncmp(lt, close, clen) != 0) return -1;
+            const char *z = lt + clen;
+            while (xml_is_ws(*z)) z++;
+            if (*z != '>') return -1;
+            p = z + 1;
+        }
+    }
+}
+
 // 锁外读取 prefs。0=成功；-1=文件不存在/打不开；-2=类型、大小或 XML 结构非法。
 static int read_prefs_buf(char *buf, size_t cap) {
     int fd = open(PREFS, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
-    if (fd < 0) return -1;
+    if (fd < 0) {
+        int e = errno;
+        if (e == ELOOP || e == ENOTDIR) return -2;
+        return -1;
+    }
     struct stat st;
     if (fstat(fd, &st) != 0) {
         close(fd);
@@ -940,14 +1308,15 @@ static int read_prefs_buf(char *buf, size_t cap) {
     if (total == 0 || total >= cap - 1) return -2;
     if (memchr(buf, 0, total) != NULL) return -2;
     buf[total] = 0;
-    if (strstr(buf, "<map") == NULL || strstr(buf, "</map>") == NULL) return -2;
+    if (validate_prefs_xml(buf) != 0) return -2;
     return 0;
 }
 
-// 解析在内存中完成，调用者必须持有 g_lock。
-static int parse_prefs_buf(const char *buf) {
+// 解析在内存中完成，调用者必须持有 g_lock。stages2_fallback 由调用方在锁外记录日志。
+static int parse_prefs_buf(const char *buf, int *stages2_fallback) {
+    if (stages2_fallback) *stages2_fallback = 0;
     int m;
-    if (parse_int_elem(buf, "mode", &m) != 1 || m < 0 || m > 11) return -1;
+    if (parse_int_elem(buf, "mode", &m) != 1 || !is_preset_mode_value(m)) return -1;
 
     int changed = 0;
     if (mode_code != m) changed = 1;
@@ -1003,7 +1372,7 @@ static int parse_prefs_buf(const char *buf) {
         if (parse_stages2(st2) == 0) {
             used2 = 1;
         } else {
-            fprintf(stderr, "[hook] stages2 malformed, falling back to legacy stages\n");
+            if (stages2_fallback) *stages2_fallback = 1;
         }
     }
     if (!used2) parse_stages(st);
@@ -1034,8 +1403,12 @@ static int load_prefs_once(void) {
         return rr;
     }
     pthread_mutex_lock(&g_lock);
-    int changed = parse_prefs_buf(buf);
+    int fallback = 0;
+    int changed = parse_prefs_buf(buf, &fallback);
     pthread_mutex_unlock(&g_lock);
+    if (fallback) {
+        fprintf(stderr, "[hook] stages2 malformed, falling back to legacy stages\n");
+    }
     free(buf);
     return changed;
 }
@@ -1075,6 +1448,7 @@ static void *watcher(void *arg) {
     if (!pbuf) {
         fprintf(stderr, "[hook] watcher malloc failed\n");
         g_stop = 1;
+        (void)kill(getpid(), SIGTERM);
         return NULL;
     }
     long last_sec = 0, last_nsec = -1, last_size = -1;
@@ -1091,6 +1465,8 @@ static void *watcher(void *arg) {
         if (g_stop) break;
         int stat_ok = (stat(PREFS, &st) == 0);
         if (stat_ok) {
+            // 文件重新出现时重新给 5 秒宽限，避免在宽限最后一刻被读前防抖误关灯。
+            if (!stat_was_ok) prefs_lost_at = 0;
             int changed = !stat_was_ok;
             if (st.st_mtim.tv_sec != last_sec ||
                 st.st_mtim.tv_nsec != last_nsec ||
@@ -1115,9 +1491,13 @@ static void *watcher(void *arg) {
             pending_at = 0;
             int rr = read_prefs_buf(pbuf, PREFS_MAX);
             if (rr == 0) {
+                int fallback = 0;
                 pthread_mutex_lock(&g_lock);
-                int parsed = parse_prefs_buf(pbuf);
+                int parsed = parse_prefs_buf(pbuf, &fallback);
                 pthread_mutex_unlock(&g_lock);
+                if (fallback) {
+                    fprintf(stderr, "[hook] stages2 malformed, falling back to legacy stages\n");
+                }
                 if (parsed >= 0) {
                     prefs_lost_at = 0;
                     prefs_forced_off = 0;
@@ -1254,22 +1634,29 @@ static pid_t find_vlight_pid(void) {
 }
 
 // 确认 ioctl 的 fd 指向 /dev/vlight，避免只凭 cmd 误拦同进程的其它设备。
-// 读不到 /proc/<pid>/fd 时返回 1，保持原行为，不让权限/SELinux 问题导致拦截失效。
+// 无法确认设备号时 fail-closed（不拦截），避免把 /dev/blight 的 STOP 误当 vlight。
 static int fd_is_vlight(pid_t pid, unsigned long fd) {
-    if (!g_vlight_ref_ok) return 1;
+    if (!g_vlight_ref_ok) {
+        static int no_ref_log = 0;
+        if (no_ref_log < 8) {
+            no_ref_log++;
+            fprintf(stderr, "[hook] no /dev/vlight rdev; fd check disabled\n");
+        }
+        return 0;
+    }
     if (fd > 0x7fffffffUL) return 0;
     char path[64];
     int n = snprintf(path, sizeof(path), "/proc/%d/fd/%lu", (int)pid, fd);
-    if (n <= 0 || n >= (int)sizeof(path)) return 1;
+    if (n <= 0 || n >= (int)sizeof(path)) return 0;
     struct stat st;
     if (stat(path, &st) != 0) {
         static int verify_err_log = 0;
         if (verify_err_log < 8) {
             verify_err_log++;
-            fprintf(stderr, "[hook] stat %s failed errno=%d (%s); keeping old behavior\n",
+            fprintf(stderr, "[hook] stat %s failed errno=%d (%s); not intercepting\n",
                     path, errno, strerror(errno));
         }
-        return 1;
+        return 0;
     }
     return S_ISCHR(st.st_mode) && st.st_rdev == g_vlight_rdev;
 }
@@ -1392,6 +1779,19 @@ static int halo_model_strict_312(halo_model_kind kind) {
     return kind == HALO_MODEL_IQOO15;
 }
 
+// 正常停止/重装/异常退出前的统一收尾；测试也直接调用这一路径。
+static void shutdown_release_light(void) {
+    pthread_mutex_lock(&g_apply_lock);
+    int owned = g_may_own_light;
+    if (owned) {
+        pthread_mutex_lock(&g_lock);
+        mode_code = 11;
+        pthread_mutex_unlock(&g_lock);
+    }
+    pthread_mutex_unlock(&g_apply_lock);
+    if (owned) apply_effective("shutdown");
+}
+
 int main(int argc, char **argv) {
     if (argc >= 2 && strcmp(argv[1], "--check-device") == 0) {
         char m[64] = "";
@@ -1403,9 +1803,9 @@ int main(int argc, char **argv) {
         halo_model_kind kind = (r == 0) ? halo_model_kind_from(m) : HALO_MODEL_UNSUPPORTED;
         const char *pref = (kind == HALO_MODEL_UNSUPPORTED)
                 ? "n/a" : (halo_model_prefers_304(kind, sdkv) ? "304B" : "312B");
-        printf("model=%s rc=%d kind=%s sdk=%d preferred=%s experimental_iqoo15=%d\n",
+        printf("model=%s rc=%d kind=%s sdk=%d preferred=%s experimental_iqoo15=%d stamp=%s\n",
                m, r, halo_model_kind_name(kind), sdkv, pref,
-               kind == HALO_MODEL_IQOO15 ? 1 : 0);
+               kind == HALO_MODEL_IQOO15 ? 1 : 0, HALO_BUILD_STAMP);
         return kind != HALO_MODEL_UNSUPPORTED ? 0 : 1;
     }
 
@@ -1430,6 +1830,7 @@ int main(int argc, char **argv) {
             sdkv = atoi(sdk);
         g_proto_prefer_v6 = halo_model_prefers_304(kind, sdkv);
         g_proto_strict_312 = halo_model_strict_312(kind);
+        fprintf(stderr, "[hook] %s\n", HALO_BUILD_STAMP);
         fprintf(stderr, "[hook] model=%s profile=%s sdk=%d prefer=%s%s\n",
                 model, halo_model_kind_name(kind), sdkv,
                 g_proto_prefer_v6 ? "304B" : "312B",
@@ -1479,14 +1880,14 @@ int main(int argc, char **argv) {
         mode_code = 11;
         fprintf(stderr, "[hook] prefs unavailable at startup, staying off\n");
     }
+    g_may_own_light = owned_marker_present();
+    if (g_may_own_light) fprintf(stderr, "[hook] previous owned light marker present\n");
     g_fd = open("/dev/vlight", O_RDWR | O_CLOEXEC);
     fprintf(stderr, "[hook] halo_hook %s vlight fd=%d\n", HALO_VERSION, g_fd);
     {
         struct stat vst;
-        if (g_fd >= 0 && fstat(g_fd, &vst) == 0 && S_ISCHR(vst.st_mode)) {
-            g_vlight_rdev = vst.st_rdev;
-            g_vlight_ref_ok = 1;
-        } else if (stat("/dev/vlight", &vst) == 0 && S_ISCHR(vst.st_mode)) {
+        if (g_fd >= 0) remember_vlight_rdev(g_fd);
+        if (!g_vlight_ref_ok && stat("/dev/vlight", &vst) == 0 && S_ISCHR(vst.st_mode)) {
             g_vlight_rdev = vst.st_rdev;
             g_vlight_ref_ok = 1;
         }
@@ -1509,8 +1910,8 @@ int main(int argc, char **argv) {
     }
     pthread_sigmask(SIG_UNBLOCK, &sigs, NULL);
 
-    // 启动先按基础效果点一次
-    apply_effective("boot");
+    // 启动先按基础效果点一次；启动期间收到停止信号则不再点亮。
+    if (!g_stop) apply_effective("boot");
 
     pid_t pid = (argc >= 2 && atoi(argv[1]) > 0) ? (pid_t)atoi(argv[1]) : find_vlight_pid();
 
@@ -1550,7 +1951,9 @@ int main(int argc, char **argv) {
         g_force_reapply = 1;
         pthread_mutex_unlock(&g_lock);
         // 目标仍在运行时先下发；绝不在 PTRACE_ATTACH 停住目标之后等待 I/O 锁。
+        if (g_stop) break;
         apply_effective("attach");
+        if (g_stop) break;
 
         if (ptrace(PTRACE_ATTACH, pid, NULL, NULL) != 0) {
             usleep(1000000);
@@ -1563,9 +1966,21 @@ int main(int argc, char **argv) {
         if (w < 0) {
             fprintf(stderr, "[hook] attach waitpid failed pid=%d errno=%d (%s)\n",
                     pid, errno, strerror(errno));
-            break;
+            if (g_stop) {
+                (void)ptrace(PTRACE_DETACH, pid, NULL, NULL);
+                break;
+            }
+            (void)ptrace(PTRACE_DETACH, pid, NULL, NULL);
+            pid = -1;
+            usleep(500000);
+            continue;
         }
-        if (!WIFSTOPPED(st)) break;
+        if (!WIFSTOPPED(st)) {
+            fprintf(stderr, "[hook] target changed before attach settled; reconnecting\n");
+            pid = -1;
+            usleep(500000);
+            continue;
+        }
         if (!process_identity_ok(pid) || count_threads(pid) != 1) {
             fprintf(stderr, "[hook] target identity/thread count changed before attach settled; detaching\n");
             if (ptrace(PTRACE_DETACH, pid, NULL, NULL) != 0) _exit(5);
@@ -1579,13 +1994,17 @@ int main(int argc, char **argv) {
             fprintf(stderr, "[hook] SETOPTIONS pid=%d failed errno=%d (%s)\n",
                     pid, errno, strerror(errno));
             if (ptrace(PTRACE_DETACH, pid, NULL, NULL) != 0) _exit(5);
-            break;
+            pid = -1;
+            usleep(500000);
+            continue;
         }
         if (ptrace(PTRACE_SYSCALL, pid, NULL, NULL) != 0) {
             fprintf(stderr, "[hook] PTRACE_SYSCALL(init) pid=%d failed errno=%d (%s)\n",
                     pid, errno, strerror(errno));
             if (ptrace(PTRACE_DETACH, pid, NULL, NULL) != 0) _exit(5);
-            break;
+            pid = -1;
+            usleep(500000);
+            continue;
         }
         pthread_mutex_lock(&g_lock);
         g_attached = 1;
@@ -1600,6 +2019,7 @@ int main(int argc, char **argv) {
         int dead = 0;   // 目标已经退出并被 waitpid 收走
         int fatal_trace = 0;
         int stopped = 0;
+        int detach_sig = 0;
         while (!g_stop && !gone) {
             pid_t t = waitpid(pid, &st, __WALL);
             if (t < 0) {
@@ -1612,6 +2032,7 @@ int main(int argc, char **argv) {
                 }
                 if (errno == EINTR) continue;
                 if (errno == ECHILD) dead = 1;
+                else fatal_trace = 1;
                 fprintf(stderr, "[hook] waitpid pid=%d failed errno=%d (%s)\n",
                         pid, errno, strerror(errno));
                 gone = 1;
@@ -1632,6 +2053,8 @@ int main(int argc, char **argv) {
             }
 
             int sig = WSTOPSIG(st);
+            int deliver = 0;
+            if (sig != (SIGTRAP | 0x80) && sig != SIGSTOP && sig != SIGTRAP) deliver = sig;
             if (sig == (SIGTRAP | 0x80)) {
                 // attach 时目标可能正阻塞在 binder ioctl，第一个 syscall-stop 是
                 // “退出”而不是“进入”。不能靠奇偶翻转猜，必须问内核这次停点类型。
@@ -1704,10 +2127,10 @@ int main(int argc, char **argv) {
             if (gone || g_stop) {
                 fatal_trace = 1;
                 gone = 1;
+                if (deliver) detach_sig = deliver;
                 break;
             }
-            int deliver = 0;
-            if (sig != (SIGTRAP | 0x80) && sig != SIGSTOP && sig != SIGTRAP) deliver = sig;
+            detach_sig = deliver;
             if (ptrace(PTRACE_SYSCALL, pid, NULL, (void *)(long)deliver) != 0) {
                 fprintf(stderr, "[hook] PTRACE_SYSCALL pid=%d failed errno=%d (%s)\n",
                         pid, errno, strerror(errno));
@@ -1715,19 +2138,29 @@ int main(int argc, char **argv) {
                 gone = 1;
                 break;
             }
+            detach_sig = 0;
             stopped = 0;
         }
         if (fatal_trace || g_stop || !dead) {
-            // 先放行服务再等待清理；无法脱离时直接退出，由内核解除跟踪。
-            if (stopped && ptrace(PTRACE_DETACH, pid, NULL, NULL) != 0) _exit(5);
+            // 先尝试放行服务：成功则清状态后重连；无法脱离时直接退出，由内核解除跟踪。
+            if (stopped) {
+                if (ptrace(PTRACE_DETACH, pid, NULL, (void *)(long)detach_sig) != 0) _exit(5);
+            } else if (!dead && !g_stop) {
+                // 无法确认已脱离时不要二次 ATTACH；退出进程让内核解除跟踪。
+                fprintf(stderr, "[hook] tracing failed while target running; exiting\n");
+                g_stop = 1;
+            }
             pthread_mutex_lock(&g_lock);
             g_attached = 0;
             g_intercept_ok = 0;
             g_target_pid = 0;
             g_trace_bad = 0;
             pthread_mutex_unlock(&g_lock);
-            g_stop = 1;
-            break;  // 不再对可能仍处于 ptrace-stop 的服务盲目 DETACH/二次 ATTACH。
+            if (g_stop) break;
+            fprintf(stderr, "[hook] tracing interrupted, reconnecting...\n");
+            pid = -1;
+            usleep(1000000);
+            continue;
         }
         pthread_mutex_lock(&g_lock);
         g_attached = 0;
@@ -1745,15 +2178,7 @@ int main(int argc, char **argv) {
     if (have_watcher) pthread_join(tw, NULL);
     // 正常停止、重装或 ptrace 故障退出前释放本执行器成功接管的灯效。
     // 仅改内存 prefs；不改系统持久配置，不触碰寄存器节点。
-    pthread_mutex_lock(&g_apply_lock);
-    int owned = g_may_own_light;
-    if (owned) {
-        pthread_mutex_lock(&g_lock);
-        mode_code = 11;
-        pthread_mutex_unlock(&g_lock);
-    }
-    pthread_mutex_unlock(&g_apply_lock);
-    if (owned) apply_effective("shutdown");
+    shutdown_release_light();
     if (g_fd >= 0) close(g_fd);
     if (g_lock_fd >= 0) close(g_lock_fd);
     return 0;

@@ -10,7 +10,7 @@ import java.util.concurrent.Executors;
 
 /** 进程内串行保存，避免主线程磁盘 I/O；失败保留快照供重试和界面重建。 */
 final class PreferenceWriter {
-    interface Completion { void done(boolean ok); }
+    interface Completion { void done(boolean ok, boolean current); }
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static Map<String, Object> latest;
@@ -34,7 +34,8 @@ final class PreferenceWriter {
         WORKER.execute(new Runnable() {
             public void run() {
                 boolean saved = false;
-                for (int attempt = 0; attempt < 3 && !saved; attempt++) {
+                boolean unsupported = false;
+                for (int attempt = 0; attempt < 3 && !saved && !unsupported; attempt++) {
                     try {
                         SharedPreferences.Editor e = sp.edit();
                         for (Map.Entry<String, Object> item : copy.entrySet()) {
@@ -42,7 +43,15 @@ final class PreferenceWriter {
                             if (value == null) e.remove(item.getKey());
                             else if (value instanceof Integer) e.putInt(item.getKey(), (Integer)value);
                             else if (value instanceof String) e.putString(item.getKey(), (String)value);
+                            else if (value instanceof Boolean) e.putBoolean(item.getKey(), (Boolean)value);
+                            else if (value instanceof Long) e.putLong(item.getKey(), (Long)value);
+                            else if (value instanceof Float) e.putFloat(item.getKey(), (Float)value);
+                            else {
+                                unsupported = true;
+                                break;
+                            }
                         }
+                        if (unsupported) break;
                         // commit 失败后内存仍可能已更新，用变化的标记确保重试确实写盘。
                         e.putString("save_revision", ticket + ":" + attempt + ":" + System.nanoTime());
                         saved = e.commit();
@@ -53,14 +62,16 @@ final class PreferenceWriter {
                     }
                 }
                 final boolean ok = saved;
+                final boolean current;
                 synchronized (PreferenceWriter.class) {
-                    if (generation == ticket) {
+                    current = (generation == ticket);
+                    if (current) {
                         failed = !ok;
                         if (ok) latest = null;
                     }
                 }
                 MAIN.post(new Runnable() {
-                    public void run() { completion.done(ok); }
+                    public void run() { completion.done(ok, current); }
                 });
             }
         });

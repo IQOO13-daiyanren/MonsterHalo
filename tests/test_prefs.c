@@ -85,6 +85,59 @@ int main(void) {
     assert(load_prefs_once() < 0);
     assert(mode_code == 5);
 
+    // 非法预设 7–10 必须拒绝，不能点灯。
+    put_file("<?xml version='1.0' ?><map><int name=\"mode\" value=\"7\" /></map>");
+    assert(load_prefs_once() < 0);
+    assert(mode_code == 5);
+
+    // 同名键、错误根元素、根后面还有内容都必须拒绝。
+    put_file("<?xml version='1.0' ?><map><int name=\"mode\" value=\"1\" />"
+             "<int name=\"mode\" value=\"5\" /></map>");
+    assert(load_prefs_once() < 0);
+    assert(mode_code == 5);
+    put_file("<?xml version='1.0' ?><mapfoo><int name=\"mode\" value=\"1\" /></mapfoo>");
+    assert(load_prefs_once() < 0);
+    assert(mode_code == 5);
+    put_file("<?xml version='1.0' ?><map><int name=\"mode\" value=\"1\" /></map><extra />");
+    assert(load_prefs_once() < 0);
+    assert(mode_code == 5);
+
+    // 注释合法。
+    put_file("<?xml version='1.0' ?><map><!-- c --><int name=\"mode\" value=\"1\" /></map>");
+    assert(load_prefs_once() >= 0 && mode_code == 1);
+
+    // 符号链接在运行中视为路径非法（-2），立即关闭，不按 5 秒宽限处理。
+    {
+        const char *target = "/tmp/halo-prefs-target.xml";
+        const char *valid = "<?xml version='1.0' ?><map><int name=\"mode\" value=\"1\" /></map>";
+        FILE *f = fopen(target, "wb");
+        assert(f != NULL && fputs(valid, f) >= 0 && fclose(f) == 0);
+        unlink(PREFS);
+        assert(symlink(target, PREFS) == 0);
+        assert(load_prefs_once() < 0);
+        assert(mode_code == 1);
+        unlink(PREFS);
+        unlink(target);
+    }
+
+    // 旧 stages：非法预设/多余冒号必须跳过，不能钳成常亮。
+    parse_stages("12:FF0000:1000;7:00FF00:1200;2:0000FF:800:extra;1:112233:600");
+    assert(stages_n == 1 && g_stages[0].value == 1 && g_stages[0].ms == 600);
+
+    // stages2：timingOn 只能 0/1；纯分号视为空；空段拒绝。
+    {
+        const char *ok = "0,1,1000,0,FFFFFFFF,FFFFFFFF,FFFFFFFF,FFFFFFFF,"
+                "0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0";
+        const char *badFlag = "0,1,1000,2,FFFFFFFF,FFFFFFFF,FFFFFFFF,FFFFFFFF,"
+                "0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0";
+        assert(parse_stages2(ok) == 0 && stages_n == 1);
+        assert(parse_stages2(badFlag) == -1);
+        assert(parse_stages2(";") == 0 && stages_n == 0);
+        char badMixed[256];
+        snprintf(badMixed, sizeof(badMixed), ";%s", ok);
+        assert(parse_stages2(badMixed) == -1);
+    }
+
     // FIFO 不能阻塞 root 执行器；O_NONBLOCK + 非常规文件检查应立即拒绝。
     unlink(PREFS);
     assert(mkfifo(PREFS, 0600) == 0);
@@ -132,6 +185,24 @@ int main(void) {
     g_stage_at = 20000;
     assert(advance_stage(22000) == 1 && g_stage_idx == 1);
     assert(advance_stage(23000) == 0 && g_stage_idx == 1);
+
+    // 关闭态和底层灯效覆盖时，多段计时暂停并重置。
+    stages_on = 1;
+    work_mode_on = 0;
+    mode_code = 11;
+    g_stage_idx = 0;
+    g_stage_at = 30000;
+    assert(advance_stage(40000) == 0 && g_stage_at == 0);
+    mode_code = 1;
+    work_mode_on = 1;
+    g_stage_at = 40000;
+    assert(advance_stage(50000) == 0 && g_stage_at == 0);
+    work_mode_on = 0;
+
+    // 越界索引归零，不越界访问。
+    g_stage_idx = 5;
+    g_stage_at = 50000;
+    assert(advance_stage(50001) == 0 && g_stage_idx == 0);
 
     // 官方命令拦截按低 16 位识别；0x7610 查询必须放行，STOP 走独立逻辑。
     assert(is_official_effect_cmd(0xC1387612u));

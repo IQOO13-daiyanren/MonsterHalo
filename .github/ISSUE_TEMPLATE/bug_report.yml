@@ -62,7 +62,6 @@ body:
       label: 协议
       description: 高级参数里显示的协议（执行器状态里的 proto）
       options:
-        - 请选择（必填）
         - "312"
         - "304"
         - unknown
@@ -85,7 +84,6 @@ body:
       label: 是否 root
       description: 本项目需要临时内核 root（如 KernelSU），重启后会失效
       options:
-        - 请选择（必填）
         - 是（临时内核 root）
         - 是（其他 root 方式）
         - 否
@@ -123,13 +121,12 @@ body:
   - type: dropdown
     id: diagnostics_exported
     attributes:
-      label: 是否已从「高级参数」导出体检包
+      label: 是否已从「高级参数」生成本地体检包
       description: 体检包只在本机生成，不会自动上传；把文本粘贴到下一栏，不要上传文件
       options:
-        - 请选择（必填）
-        - 已导出，文本见下方
-        - 已导出，但不方便提供
-        - 未导出（找不到入口或导出失败）
+        - 已生成，文本见下方
+        - 已生成，但不方便提供
+        - 未生成（找不到入口或生成失败）
         - 不确定
     validations:
       required: true
@@ -141,7 +138,7 @@ body:
       description: 在「高级参数」生成体检包后，把文本贴到这里。不要上传文件或压缩包；粘贴前检查并脱敏
       render: text
       placeholder: |
-        （粘贴体检包文本；如未导出可留空）
+        （粘贴体检包文本；如未生成可留空）
         ——仅本机生成，分享前自行检查——
     validations:
       required: false

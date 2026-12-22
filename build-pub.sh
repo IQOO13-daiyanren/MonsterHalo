@@ -6,8 +6,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP="$ROOT/app"
 OUT="$ROOT/out-pub"
-VERSION_CODE="${VERSION_CODE:-243}"
-VERSION_NAME="${VERSION_NAME:-24.2}"
+VERSION_CODE="${VERSION_CODE:-244}"
+VERSION_NAME="${VERSION_NAME:-24.3}"
 EXPECTED_CERT="${EXPECTED_CERT_SHA256:-DE:B3:09:4B:79:77:8A:51:24:31:89:C7:9C:D2:13:18:7B:9E:3E:7E:AE:15:74:11:46:87:78:02:03:3E:B0:5F}"
 HOOK_HASH_FILE="${HOOK_HASH_FILE:-$ROOT/src/halo_hook_pub.sha256}"
 HOOK_VERSION_FILE="$APP/assets/halo_hook_pub.version"
@@ -85,6 +85,15 @@ fi
 if ! readelf -h "$APP/assets/halo_hook_pub" | grep -q 'Machine:.*AArch64'; then
   echo "错误：app/assets/halo_hook_pub 不是 AArch64，不能打进 APK"; exit 1
 fi
+if ! readelf -h "$APP/assets/halo_hook_pub" | grep -q 'Type:.*DYN'; then
+  echo "错误：app/assets/halo_hook_pub 不是 PIE (DYN)"; exit 1
+fi
+if readelf -l "$APP/assets/halo_hook_pub" | grep -q 'INTERP'; then
+  echo "错误：app/assets/halo_hook_pub 不是静态链接"; exit 1
+fi
+if readelf -d "$APP/assets/halo_hook_pub" 2>/dev/null | grep -q 'NEEDED'; then
+  echo "错误：app/assets/halo_hook_pub 依赖动态库"; exit 1
+fi
 if ! grep -aq '/data/user/0/com.monsterhalo.pub/shared_prefs/halo.xml' "$APP/assets/halo_hook_pub"; then
   echo "错误：执行器缺少当前包名路径，资产可能混版"; exit 1
 fi
@@ -112,6 +121,11 @@ if [ -z "$SRC_HOOK_VERSION" ] || [ "$SRC_HOOK_VERSION" != "$ASSET_HOOK_VERSION" 
   echo "错误：执行器版本文件与源码 HALO_VERSION 不一致"
   echo "  source=$SRC_HOOK_VERSION"
   echo "  asset =$ASSET_HOOK_VERSION"
+  exit 1
+fi
+SRC_HOOK_HASH="$(sha256sum "$ROOT/src/halo_hook_pub.c" | awk '{print $1}')"
+if ! grep -aq "MonsterHalo-Hook-$ASSET_HOOK_VERSION-src-$SRC_HOOK_HASH" "$APP/assets/halo_hook_pub"; then
+  echo "错误：执行器内源码版本/源码哈希标记与当前源码不一致（请重新运行 ./build-hook.sh）"
   exit 1
 fi
 
@@ -208,6 +222,7 @@ APK_HASH="$(sha256sum "$SIGNED" | awk '{print $1}')"
   echo "apksigner_jar_sha256=$(sha256sum "$APKSIGNER_JAR" | awk '{print $1}')"
   echo "android_jar_sha256=$(sha256sum "$ANDROID_JAR" | awk '{print $1}')"
   echo "executor_sha256=$ACTUAL_HOOK_HASH"
+  echo "executor_source_sha256=$SRC_HOOK_HASH"
   echo "hook_version=$ASSET_HOOK_VERSION"
   echo "cert_sha256=$CERT_ACTUAL"
   echo "key_alias=$KEY_ALIAS"

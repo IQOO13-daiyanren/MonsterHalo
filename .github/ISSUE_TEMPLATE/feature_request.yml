@@ -32,7 +32,6 @@ body:
     attributes:
       label: 涉及范围
       options:
-        - 请选择（必填）
         - App 界面 / 交互
         - 执行器 / 协议 / 兼容性
         - 文档 / 构建 / 测试

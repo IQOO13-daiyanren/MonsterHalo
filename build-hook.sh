@@ -26,6 +26,8 @@ if ! printf '%s' "$VER" | grep -Eq '^[0-9]+(\.[0-9]+)+$'; then
   echo "错误：HALO_VERSION 格式非法：'$VER'" >&2; exit 1;
 fi
 echo "VERSION -> $VER"
+SRC_HASH="$(sha256sum "$SRC" | awk '{print $1}')"
+echo "SOURCE SHA-256 -> $SRC_HASH"
 
 command -v readelf >/dev/null 2>&1 || {
   echo "错误：缺少 readelf，无法校验 AArch64 / ELF 类型，拒绝构建" >&2; exit 1;
@@ -33,12 +35,29 @@ command -v readelf >/dev/null 2>&1 || {
 
 "$CC" -static-pie -O2 -s \
   -fstack-protector-strong -D_FORTIFY_SOURCE=2 \
+  -DHALO_SOURCE_SHA="\"$SRC_HASH\"" \
   -Wall -Wextra -Wl,-z,relro,-z,now \
   -o "$TMP" "$SRC" -lpthread
 
 # 防止在 x86 开发机上误把执行器资产换成 x86 ELF；换资产前先校验。
 if ! readelf -h "$TMP" | grep -q 'Machine:.*AArch64'; then
   echo "错误：编译结果不是 AArch64 ELF。请用 aarch64-linux-gnu-gcc / NDK clang 交叉编译。" >&2
+  exit 1
+fi
+if ! readelf -h "$TMP" | grep -q 'Type:.*DYN'; then
+  echo "错误：执行器不是 PIE (DYN) 可执行文件" >&2
+  exit 1
+fi
+if readelf -l "$TMP" | grep -q 'INTERP'; then
+  echo "错误：执行器不是静态链接（存在 PT_INTERP）" >&2
+  exit 1
+fi
+if readelf -d "$TMP" 2>/dev/null | grep -q 'NEEDED'; then
+  echo "错误：执行器依赖动态库（NEEDED）" >&2
+  exit 1
+fi
+if ! grep -aq "MonsterHalo-Hook-$VER-src-$SRC_HASH" "$TMP"; then
+  echo "错误：执行器内未找到源码版本/源码哈希标记" >&2
   exit 1
 fi
 

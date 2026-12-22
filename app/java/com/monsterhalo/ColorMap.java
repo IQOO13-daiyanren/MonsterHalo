@@ -10,6 +10,11 @@ public final class ColorMap {
 
     /** 绿色相附近，淡色时压蓝的强度（0～1）。 */
     private static final float GREEN_BLUE_SUPPRESS = 0.55f;
+    private static final ThreadLocal<float[]> HSV_SCRATCH = new ThreadLocal<float[]>() {
+        @Override protected float[] initialValue() {
+            return new float[3];
+        }
+    };
 
     private ColorMap() {}
 
@@ -22,6 +27,7 @@ public final class ColorMap {
     public static double blueGamma() { return BLUE_GAMMA; }
 
     public static int boostBlue(int c) {
+        if (BLUE_GAMMA == 1.0) return c;
         int b = c & 0xFF;
         int nb = (int) (Math.pow(b / 255.0, BLUE_GAMMA) * 255.0 + 0.5);
         if (nb > 255) nb = 255;
@@ -41,7 +47,11 @@ public final class ColorMap {
         if (val < 0.05f) val = 0.05f;
         if (val > 1f) val = 1f;
 
-        int c = boostBlue(Color.HSVToColor(new float[]{h, sat, val}));
+        float[] hsv = HSV_SCRATCH.get();
+        hsv[0] = h;
+        hsv[1] = sat;
+        hsv[2] = val;
+        int c = boostBlue(Color.HSVToColor(hsv));
 
         // 淡色时 HSV 会混入等量白，绿色相这颗蓝通道偏强，会把浅绿顶成青蓝。
         // 只对 60°~180° 的绿色相、且浓度较低时压蓝，不影响蓝色本身。
