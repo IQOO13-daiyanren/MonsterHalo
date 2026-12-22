@@ -6,6 +6,7 @@ import android.app.Dialog;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.ViewGroup;
@@ -78,13 +79,18 @@ public class ColorPicker extends Dialog {
         root.addView(valLabel);
 
         SeekBar valBar = new SeekBar(ctx);
+        valBar.setContentDescription("明度");
         valBar.setMax(95);
         valBar.setProgress(currentVal[0] - 5);
+        if (Build.VERSION.SDK_INT >= 30) {
+            valBar.setStateDescription("明度 " + currentVal[0] + "%");
+        }
         valBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
                 int v = p + 5;
                 currentVal[0] = v;
                 valLabel.setText("明度 " + v + "%");
+                if (Build.VERSION.SDK_INT >= 30) s.setStateDescription("明度 " + v + "%");
                 Color.colorToHSV(curColor, hsvScratch);
                 hsvScratch[2] = v / 100f;
                 curColor = Color.HSVToColor(hsvScratch);

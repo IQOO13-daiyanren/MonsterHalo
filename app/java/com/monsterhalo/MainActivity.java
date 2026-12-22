@@ -127,7 +127,7 @@ public class MainActivity extends Activity {
     private TextView retrySave;
     private final List<Dialog> activeDialogs = new ArrayList<Dialog>();
     private Map<String, Object> loadedPrefs;
-    private SeekBar speedSlider, advancedSpeedSlider;
+    private SeekBar speedSlider, advancedSpeedSlider, brightSlider;
     private TextView advancedPeriodValue;
     private boolean syncingPeriod;
     private final List<Stage> stages = new ArrayList<Stage>();
@@ -140,6 +140,7 @@ public class MainActivity extends Activity {
     private String healthClipboardReport;
 
     private static boolean startPendingAfterSave;
+    private static boolean retryStartAfterSave;
     private static boolean healthReportGenerating;
     private static boolean healthSaving;
     private static String pendingHealthReport;
@@ -214,6 +215,8 @@ public class MainActivity extends Activity {
         Ui.applyTheme(this);
         if (Ui.isDark() == wasDark) return;
         // 深浅色切换就地重建主界面，不销毁 Activity，已打开的弹窗和未保存编辑保留。
+        // 先按新配置重新应用 Activity 主题，后续新建的 AlertDialog 才会使用新配色。
+        setTheme(R.style.Theme_MonsterHalo);
         int savedScroll = mainScroll != null ? mainScroll.getScrollY() : 0;
         Ui.applySystemBars(this);
         ui = new Ui(this);
@@ -478,14 +481,16 @@ public class MainActivity extends Activity {
     }
 
     /** 机型/版本检查通过后，真正用 root 部署并启动执行器。 */
-    private void reallyStartHook() {
-        if (!RootOps.acquire(false)) return;
+    private boolean reallyStartHook() {
+        if (!RootOps.acquire(false)) return false;
         // 执行器只认 SharedPreferences。首次使用（还没改过任何设置）时
         // halo.xml 可能还不存在，启动前先把当前界面状态落盘，避免被当成无配置。
         uiThread.removeCallbacks(saveTask);
         startPendingAfterSave = true;
+        retryStartAfterSave = false;
         syncRootBusyUi();
         persist();
+        return true;
     }
 
     private void stopHook() {
@@ -548,7 +553,7 @@ public class MainActivity extends Activity {
         root.addView(header(), ui.lp(-1, -2, 0, 18));
         retrySave = ui.chip("设置未保存 · 点此重试", false);
         retrySave.setTextColor(Ui.WARN);
-        retrySave.setOnClickListener(v -> { save(); flushSave(); });
+        retrySave.setOnClickListener(v -> retrySaveNow());
         attachTap(retrySave, Haptics.LIGHT);
         root.addView(retrySave, ui.lp(-1, ui.dp(44), 0, 8));
         updateSaveWarning();
@@ -692,7 +697,8 @@ public class MainActivity extends Activity {
         card.setClipToOutline(true);
 
         preview = new HaloPreview(this);
-        preview.setContentDescription("后盖光环示意图，点击四角可调色");
+        // 下方已有四个可访问的色球；预览只做装饰，避免读屏承诺不存在的点击动作。
+        preview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         preview.setOnLamp(new HaloPreview.OnLamp() {
             @Override
             public void onLamp(int i) {
@@ -812,7 +818,7 @@ public class MainActivity extends Activity {
         sHead.addView(speedVal);
         card.addView(sHead);
 
-        SeekBar speed = ui.slider(9700, Math.max(0, Math.min(9700, periodMs - 300)));
+        SeekBar speed = ui.slider(9700, Math.max(0, Math.min(9700, periodMs - 300)), "灯效速度");
         speedSlider = speed;
         speed.setOnSeekBarChangeListener(new SimpleSeek() {
             @Override
@@ -848,7 +854,8 @@ public class MainActivity extends Activity {
         same.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                for (int i = 1; i < 4; i++) cols[i] = cols[0];
+                int c = cols[LAMP_DISPLAY_ORDER[0]];
+                for (int i = 0; i < 4; i++) cols[i] = c;
                 refreshColorState();
                 save();
             }
@@ -868,7 +875,8 @@ public class MainActivity extends Activity {
         bHead.addView(brightVal);
         card.addView(bHead);
 
-        SeekBar bs = ui.slider(99, Math.max(0, Math.min(99, brightAll - 1)));
+        SeekBar bs = ui.slider(99, Math.max(0, Math.min(99, brightAll - 1)), "整体亮度");
+        brightSlider = bs;
         bs.setOnSeekBarChangeListener(new SimpleSeek() {
             @Override
             public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
@@ -876,6 +884,7 @@ public class MainActivity extends Activity {
                 brightAll = progress + 1;
                 for (int i = 0; i < 4; i++) bright[i] = brightAll;
                 if (brightVal != null) brightVal.setText(brightAll + "%");
+                setSliderState(s, brightAll + "%");
                 if (preview != null) preview.setState(cols, bright, mode, periodMs);
                 save();
             }
@@ -1139,7 +1148,8 @@ public class MainActivity extends Activity {
             titleRow.addView(value);
             box.addView(titleRow, ui.lp(-1, -2, 8, 0));
 
-            SeekBar slider = ui.slider(199, StageCodec.timingMsToProgress(initial));
+            SeekBar slider = ui.slider(199, StageCodec.timingMsToProgress(initial),
+                    "灯 " + (lamp + 1) + " 时长");
             slider.setEnabled(usable);
             slider.setAlpha(usable ? 1f : 0.4f);
             slider.setOnSeekBarChangeListener(new SimpleSeek() {
@@ -1148,6 +1158,7 @@ public class MainActivity extends Activity {
                     int ms = StageCodec.timingSliderMs(progress);
                     values[li] = ms;
                     value.setText(timingSeconds(ms));
+                    setSliderState(s, timingSeconds(ms));
                     if (fromUser) tick();
                 }
             });
@@ -1329,7 +1340,7 @@ public class MainActivity extends Activity {
         head.addView(pv);
         card.addView(head, ui.lp(-1, -2, 12, 0));
 
-        SeekBar s = ui.slider(9700, Math.max(0, Math.min(9700, periodMs - 300)));
+        SeekBar s = ui.slider(9700, Math.max(0, Math.min(9700, periodMs - 300)), "周期微调");
         advancedSpeedSlider = s;
         s.setOnSeekBarChangeListener(new SimpleSeek() {
             @Override
@@ -1357,12 +1368,13 @@ public class MainActivity extends Activity {
         TextView note = ui.text("叠加进芯片周期，调大会拖慢一轮。", 11f, Ui.FAINT);
         card.addView(note, ui.lp(-1, -2, 4, 0));
 
-        SeekBar s2 = ui.slider(3000, Math.max(0, Math.min(3000, u18ms)));
+        SeekBar s2 = ui.slider(3000, Math.max(0, Math.min(3000, u18ms)), "u18 叠加");
         s2.setOnSeekBarChangeListener(new SimpleSeek() {
             @Override
             public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
                 u18ms = progress;
                 uv.setText(u18ms + " ms");
+                setSliderState(sb, u18ms + " ms");
                 save();
             }
         });
@@ -1912,10 +1924,14 @@ public class MainActivity extends Activity {
                 TextView n = ui.text(cellName, 13f, Ui.TEXT);
                 n.setTypeface(Ui.MEDIUM);
                 n.setGravity(Gravity.CENTER);
+                n.setSingleLine(true);
+                n.setEllipsize(TextUtils.TruncateAt.END);
                 cell.addView(n);
 
                 TextView d = ui.text(cellDesc, 9.5f, Ui.FAINT);
                 d.setGravity(Gravity.CENTER);
+                d.setSingleLine(true);
+                d.setEllipsize(TextUtils.TruncateAt.END);
                 cell.addView(d, ui.lp(-2, -2, 3, 0));
 
                 attachTap(cell, cellMode == 11 ? Haptics.HEAVY : Haptics.LIGHT);
@@ -1986,6 +2002,13 @@ public class MainActivity extends Activity {
                     on = workModeOn && mode != 11 && workMode == cellMode - 100;
                 } else {
                     on = !workModeOn && cellMode == mode;
+                }
+                if (cell.isSelected() != on) cell.setSelected(on);
+                if (Build.VERSION.SDK_INT >= 30) {
+                    CharSequence state = on ? "当前选中" : "";
+                    if (!TextUtils.equals(cell.getStateDescription(), state)) {
+                        cell.setStateDescription(state);
+                    }
                 }
                 GradientDrawable bg;
                 android.graphics.drawable.Drawable cur = cell.getBackground();
@@ -2239,7 +2262,7 @@ public class MainActivity extends Activity {
 
         final TextView modeLab = ui.text("", 13f, Ui.SUB);
         box.addView(modeLab, ui.lp(-1, -2, 10, 0));
-        final SeekBar effectBar = ui.slider(0, 0);
+        final SeekBar effectBar = ui.slider(0, 0, "阶段效果");
         box.addView(effectBar, ui.lp(-1, -2, 2, 0));
 
         box.addView(ui.text("四颗灯的颜色", 12f, Ui.SUB), ui.lp(-1, -2, 14, 0));
@@ -2276,7 +2299,8 @@ public class MainActivity extends Activity {
             titleRow.addView(value);
             box.addView(titleRow, ui.lp(-1, -2, 6, 0));
 
-            SeekBar bar = ui.slider(199, StageCodec.timingMsToProgress(lampMs[lamp]));
+            SeekBar bar = ui.slider(199, StageCodec.timingMsToProgress(lampMs[lamp]),
+                    "灯 " + (lamp + 1) + " 快慢");
             bar.setOnSeekBarChangeListener(new SimpleSeek() {
                 @Override
                 public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
@@ -2284,6 +2308,7 @@ public class MainActivity extends Activity {
                     lampMs[li] = ms;
                     lampChanged[li] = true;
                     value.setText(timingSeconds(ms));
+                    setSliderState(s, timingSeconds(ms));
                     if (fromUser) tick();
                 }
             });
@@ -2298,12 +2323,13 @@ public class MainActivity extends Activity {
         box.addView(durLab, ui.lp(-1, -2, 14, 0));
         box.addView(ui.text("往右调大：这一段亮得更久；往左调小：更快切到下一段。",
                 10.5f, Ui.FAINT), ui.lp(-1, -2, 3, 0));
-        SeekBar ds = ui.slider(29500, duration[0] - 500);
+        SeekBar ds = ui.slider(29500, duration[0] - 500, "阶段时长");
         ds.setOnSeekBarChangeListener(new SimpleSeek() {
             @Override
             public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
                 duration[0] = progress + 500;
                 durLab.setText("这一段亮多久：" + String.format("%.1f 秒", duration[0] / 1000f));
+                setSliderState(s, String.format("%.1f 秒", duration[0] / 1000f));
                 if (fromUser) tick();
             }
         });
@@ -2875,6 +2901,22 @@ public class MainActivity extends Activity {
         doSave();
     }
 
+    /** 启动前保存失败时，用户点重试条：重新落盘并继续启动，而不是只保存。 */
+    private void retrySaveNow() {
+        if (RootOps.isBusy()) {
+            Toast.makeText(this, "正在处理，请稍候", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        boolean resumeStart = retryStartAfterSave;
+        retryStartAfterSave = false;
+        if (resumeStart) {
+            if (!reallyStartHook()) retryStartAfterSave = true;
+        } else {
+            save();
+            flushSave();
+        }
+    }
+
     private void doSave() {
         persist();
     }
@@ -2945,16 +2987,20 @@ public class MainActivity extends Activity {
                 if (startPendingAfterSave) {
                     startPendingAfterSave = false;
                     if (ok) {
+                        retryStartAfterSave = false;
                         RootOps.launchStart(app);
                     } else {
+                        retryStartAfterSave = true;
                         RootOps.cancel();
                         if (!isDestroyed()) {
                             syncRootBusyUi();
                             updateStatusUi();
                         }
                     }
-                } else if (!isDestroyed()) {
-                    syncRootBusyUi();
+                } else {
+                    // 后续普通保存成功说明用户已放弃这次重试启动，不再保留旧意图。
+                    if (ok) retryStartAfterSave = false;
+                    if (!isDestroyed()) syncRootBusyUi();
                 }
             }
         });
@@ -2998,6 +3044,9 @@ public class MainActivity extends Activity {
             if (speedSlider != null) speedSlider.setProgress(periodMs - 300);
             if (advancedSpeedSlider != null) advancedSpeedSlider.setProgress(periodMs - 300);
             if (advancedPeriodValue != null) advancedPeriodValue.setText(periodMs + " ms");
+            String speed = speedLabel();
+            setSliderState(speedSlider, speed);
+            setSliderState(advancedSpeedSlider, speed);
         } finally { syncingPeriod = false; }
     }
 
@@ -3011,8 +3060,13 @@ public class MainActivity extends Activity {
         }
         setTextIfChanged(previewCap, capText());
         refreshEffects();
-        setTextIfChanged(speedVal, speedLabel());
-        setTextIfChanged(brightVal, brightAll + "%");
+        String speed = speedLabel();
+        setTextIfChanged(speedVal, speed);
+        setSliderState(speedSlider, speed);
+        setSliderState(advancedSpeedSlider, speed);
+        String brightness = brightAll + "%";
+        setTextIfChanged(brightVal, brightness);
+        setSliderState(brightSlider, brightness);
         updateStageOnChip();
     }
 
@@ -3021,6 +3075,10 @@ public class MainActivity extends Activity {
         CharSequence old = v.getText();
         if (old != null && TextUtils.equals(old, text)) return;
         v.setText(text);
+    }
+
+    private static void setSliderState(View v, CharSequence text) {
+        if (v != null && Build.VERSION.SDK_INT >= 30) v.setStateDescription(text);
     }
 
     /** 取色只影响预览和四颗灯，不需要重建效果网格和多段。 */

@@ -367,6 +367,13 @@ public final class Ui {
         return s;
     }
 
+    /** 带读屏标签的滑杆；数值说明由调用方随进度更新。 */
+    public SeekBar slider(int max, int progress, String label) {
+        SeekBar s = slider(max, progress);
+        if (label != null) s.setContentDescription(label);
+        return s;
+    }
+
     // ---------------- 色环 ----------------
 
     /** 一颗灯的色环按钮：外环用灯色描边，内芯实色，中间压深色缝。 */

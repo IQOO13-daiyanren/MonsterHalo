@@ -6,8 +6,12 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -47,7 +51,7 @@ public class HueWheel extends View {
         dot.setStyle(Paint.Style.STROKE);
         dot.setStrokeCap(Paint.Cap.ROUND);
         setClickable(true);
-        setFocusable(false);
+        setFocusable(true);
         setContentDescription("色相与浓淡选择");
     }
 
@@ -62,6 +66,67 @@ public class HueWheel extends View {
     public float getSat() { return sat; }
 
     public float getHue() { return curHue; }
+
+    private void shiftHue(float delta) {
+        curHue = (curHue + delta) % 360f;
+        if (curHue < 0f) curHue += 360f;
+        cur = ColorMap.hue(curHue, sat);
+        invalidate();
+        if (cb != null) cb.onHue(cur);
+    }
+
+    private void shiftSat(float delta) {
+        sat = Math.max(0.02f, Math.min(1f, sat + delta));
+        cur = ColorMap.hue(curHue, sat);
+        invalidate();
+        if (cb != null) cb.onHue(cur);
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+            shiftHue(-10f);
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            shiftHue(10f);
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+            shiftSat(0.05f);
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+            shiftSat(-0.05f);
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
+    @Override
+    public boolean performAccessibilityAction(int action, Bundle arguments) {
+        if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) {
+            shiftHue(10f);
+            return true;
+        }
+        if (action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) {
+            shiftHue(-10f);
+            return true;
+        }
+        return super.performAccessibilityAction(action, arguments);
+    }
+
+    @Override
+    public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        if (Build.VERSION.SDK_INT >= 30) {
+            info.setStateDescription("色相 " + Math.round(curHue) + " 度");
+        }
+        info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
+                AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, "色相增加 10 度"));
+        info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
+                AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD, "色相减少 10 度"));
+    }
 
     public void setColor(int c) {
         cur = c;
