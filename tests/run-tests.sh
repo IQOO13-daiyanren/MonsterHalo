@@ -15,7 +15,7 @@ timeout 15 "$BIN"
 
 # GNU ld 包装文件、时钟和设备操作；只执行离线模拟入口。
 "$CC" -O0 -Wall -Wextra -Werror -pthread -I"$ROOT" \
-  -Wl,--wrap=clock_gettime,--wrap=usleep,--wrap=stat,--wrap=open,--wrap=fstat,--wrap=read,--wrap=close,--wrap=ioctl \
+  -Wl,--wrap=clock_gettime,--wrap=usleep,--wrap=stat,--wrap=open,--wrap=fstat,--wrap=read,--wrap=write,--wrap=fsync,--wrap=unlink,--wrap=close,--wrap=ioctl \
   "$ROOT/tests/test_runtime.c" -o "$BIN"
 timeout 15 "$BIN"
 

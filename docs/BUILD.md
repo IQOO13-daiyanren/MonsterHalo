@@ -1,6 +1,6 @@
 # 构建与测试
 
-当前版本 v24.3（versionCode 244），执行器 24.3。
+当前版本 v24.4（versionCode 245），执行器 24.4。
 
 ## 1. 环境要求
 
@@ -38,7 +38,7 @@ export KEY_ALIAS=halo
 
 产物：`HaloControlPub.apk`。两个二进制的 SHA-256 见根目录 `SHA256SUMS`；执行器哈希见 `src/halo_hook_pub.sha256`；APK 内置执行器版本见 `app/assets/halo_hook_pub.version`（由 `build-hook.sh` 从 C 源码 `HALO_VERSION` 生成）。
 
-`build-pub.sh` 校验执行器架构/路径/哈希、证书指纹、v2/v3 签名、zipalign、包名版本与 APK 内执行器哈希，全部通过后才替换正式 APK。默认版本由脚本常量给出：v24.3 对应 `VERSION_CODE=244`、`VERSION_NAME=24.3`，可用环境变量覆盖。
+`build-pub.sh` 校验执行器架构/路径/哈希、证书指纹、v2/v3 签名、zipalign、包名版本与 APK 内执行器哈希，全部通过后才替换正式 APK。默认版本由脚本常量给出：v24.4 对应 `VERSION_CODE=245`、`VERSION_NAME=24.4`，可用环境变量覆盖。
 
 可选环境变量：`BT_DIR`、`ANDROID_JAR`、`D8_JAR`、`APKSIGNER_JAR`、`HOOK_HASH_FILE`、`KEY_PASS`、`VERSION_CODE`、`VERSION_NAME`、`SOURCE_DATE_EPOCH`。
 
@@ -84,6 +84,7 @@ keystore alias 为 `halo`。`build-pub.sh` 默认固定校验该指纹，不匹�
 C 测试覆盖：
 
 - 多段计时、暂停与跨轮追赶，以及关闭态、失败重试和短暂/长时间读取异常恢复（GNU ld `--wrap` 模拟文件、时间与灯光操作）；
+- 深度状态机：watch prefs 的 mtime 变化触发重读、stat 丢失 5 秒后关闭并恢复、owned 标记启动/退出清理、关闭交接时“关闭态但仍 owned”的拦截决策；
 - prefs 严格解析：模块名文本不能冒充 `mode`；截断/重复键/错误根元素/根后多余内容/越界 mode（含 7–10）不覆盖上一次有效状态；符号链接拒绝；旧 `stages` 非法段跳过；`stages2` 字段数、0/1 时序标志和空段规则；FIFO 在 `O_NONBLOCK` 下不阻塞读取；
 - 执行器退出释放（`shutdown_release_light()`）和效果指纹（常亮/固定周期模式忽略无用参数）；
 - 机型档位：V2505A 只走 312；V2408A 保持 SDK 35/36 优先 304；

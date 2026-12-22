@@ -19,6 +19,7 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -153,6 +154,7 @@ public class MainActivity extends Activity {
     private LinearLayout connectRow;
     private TextView connectBtn;
     private AlertDialog typeDevDialog;
+    private ScrollView mainScroll;
     private Runnable tourNext;
 
     private final Handler uiThread = new Handler(Looper.getMainLooper());
@@ -178,6 +180,29 @@ public class MainActivity extends Activity {
         load();
         buildUi();
         refreshAll();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        boolean wasDark = Ui.isDark();
+        Ui.applyTheme(this);
+        if (Ui.isDark() == wasDark) return;
+        // 深浅色切换就地重建主界面，不销毁 Activity，已打开的弹窗和未保存编辑保留。
+        int savedScroll = mainScroll != null ? mainScroll.getScrollY() : 0;
+        Ui.applySystemBars(this);
+        ui = new Ui(this);
+        buildUi();
+        refreshAll();
+        syncRootBusyUi();
+        if (mainScroll != null) {
+            final int y = savedScroll;
+            mainScroll.post(new Runnable() {
+                @Override public void run() {
+                    if (mainScroll != null) mainScroll.scrollTo(0, y);
+                }
+            });
+        }
     }
 
     @Override
@@ -423,6 +448,7 @@ public class MainActivity extends Activity {
 
     private void buildUi() {
         ScrollView sv = new ScrollView(this);
+        mainScroll = sv;
         sv.setBackgroundColor(Ui.BG);
         sv.setVerticalScrollBarEnabled(false);
         sv.setFillViewport(false);

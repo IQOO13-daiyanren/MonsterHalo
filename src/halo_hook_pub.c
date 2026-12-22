@@ -72,7 +72,7 @@ static void on_sig(int s) { (void)s; g_stop = 1; }
 #define CMD_SET_V6 0xc1307612UL   /* Android 15/16 / OriginOS 5/6：304 字节包 */
 #define CMD_STOP   0x0000760fUL
 #define SZ 312
-#define HALO_VERSION "24.3"
+#define HALO_VERSION "24.4"
 #ifndef HALO_SOURCE_SHA
 #define HALO_SOURCE_SHA "unknown"
 #endif
@@ -164,6 +164,19 @@ static int is_official_effect_cmd(unsigned int cmd) {
     }
 }  // vlight-service 最近一次 SET 的时间
 
+// 关灯交接：mode 已经是 11，但本进程还持有灯效（owned）时，暂时继续拦截
+// 官方状态命令和 STOP，直到关闭包发送完成；否则官方刚设置的效果会被我们
+// 随后的 STOP 灭掉。没有 owned 时，关闭态完全放行官方控制。
+static int ptrace_block_decision(int effective_mode, int block, int owned, unsigned int cmd) {
+    int closing = (effective_mode == 11 && owned);
+    if (is_official_effect_cmd(cmd)) {
+        if (closing) return 1;
+        return block && effective_mode != 11;
+    }
+    if ((cmd & 0xffffu) == 0x760fu) return closing || effective_mode != 11;
+    return 0;
+}
+
 // ---------- prefs ----------
 static int   mode_code = 0;
 static uint32_t cols[4] = { 0xFFFF2979u, 0xFFFF0000u, 0xFFFFD400u, 0xFF9C27FFu };
@@ -203,7 +216,8 @@ static stage_item g_stages[MAX_STAGES];
 static int stage_loop = 1;
 static int stages_on = 1;    // 多段总开关；App 可在手动选效果/试听时暂停它
 static char g_eff_fp[512] = "";   // 仅在 g_apply_lock 内访问
-static int g_may_own_light = 0;   // 仅在 g_apply_lock 内；关灯成功后归还系统
+// 写入在 g_apply_lock 内；ptrace 线程原子读取，用于关闭交接期间暂时继续拦截。
+static _Atomic int g_may_own_light = 0;
 static int g_force_reapply = 0;   // g_lock 内；重连只刷新开启中的效果
 static long long g_stage_at = 0;
 static int g_stage_idx = 0;
@@ -790,7 +804,7 @@ static void apply_effective(const char *why) {
     int previous_apply_ok = g_apply_ok;
     int force = g_force_reapply;
     g_force_reapply = 0;
-    if (cfg.mode == 11 && !g_may_own_light) {
+    if (cfg.mode == 11 && !atomic_load(&g_may_own_light)) {
         // 启动时已经关闭，或已归还系统。无论配置、分段或连接如何变化都不发包。
         g_apply_ok = 1;
         g_apply_errno = 0;
@@ -825,9 +839,9 @@ static void apply_effective(const char *why) {
 
     // 用最终生效的 mode 判断电源（关闭优先；只有多段真正接管时才用 stage）
     if (cfg.mode != 11) {
-        if (!g_may_own_light) {
+        if (!atomic_load(&g_may_own_light)) {
             owned_marker_set(1);
-            g_may_own_light = 1;
+            atomic_store(&g_may_own_light, 1);
         }
         if (!ensure_power()) {
             int e = errno ? errno : EIO;
@@ -856,7 +870,7 @@ static void apply_effective(const char *why) {
         apply_errno = EIO;
     }
     if (cfg.mode == 11 && ok) {
-        g_may_own_light = 0;
+        atomic_store(&g_may_own_light, 0);
         owned_marker_set(0);
     }
     pthread_mutex_lock(&g_lock);
@@ -1456,6 +1470,7 @@ static void *watcher(void *arg) {
     int pending = 0;
     long long pending_at = 0;
     long long last_status = 0;
+    long long last_thread_check = 0;
     int stat_was_ok = 0;
     long long prefs_lost_at = 0;
     int prefs_forced_off = 0;
@@ -1554,9 +1569,9 @@ static void *watcher(void *arg) {
             last_retry = now_ms();
             apply_effective("retry");
         }
-        // 状态回写：App 靠这个文件的 mtime 判断执行器还在不在
-        if (now_ms() - last_status >= 2000) {
-            last_status = now_ms();
+        // 只支持单线程服务；发现目标多出线程就尽快标记重连，不等状态回写周期。
+        if (now_ms() - last_thread_check >= 500) {
+            last_thread_check = now_ms();
             pid_t tpid = 0;
             pthread_mutex_lock(&g_lock);
             if (g_intercept_ok) tpid = g_target_pid;
@@ -1577,6 +1592,10 @@ static void *watcher(void *arg) {
                         fprintf(stderr, "[hook] target now has %d threads; stopping partial interception\n", nt);
                 }
             }
+        }
+        // 状态回写：App 靠这个文件的 mtime 判断执行器还在不在
+        if (now_ms() - last_status >= 2000) {
+            last_status = now_ms();
             write_status();
         }
     }
@@ -1782,7 +1801,7 @@ static int halo_model_strict_312(halo_model_kind kind) {
 // 正常停止/重装/异常退出前的统一收尾；测试也直接调用这一路径。
 static void shutdown_release_light(void) {
     pthread_mutex_lock(&g_apply_lock);
-    int owned = g_may_own_light;
+    int owned = atomic_load(&g_may_own_light);
     if (owned) {
         pthread_mutex_lock(&g_lock);
         mode_code = 11;
@@ -1880,8 +1899,9 @@ int main(int argc, char **argv) {
         mode_code = 11;
         fprintf(stderr, "[hook] prefs unavailable at startup, staying off\n");
     }
-    g_may_own_light = owned_marker_present();
-    if (g_may_own_light) fprintf(stderr, "[hook] previous owned light marker present\n");
+    atomic_store(&g_may_own_light, owned_marker_present());
+    if (atomic_load(&g_may_own_light))
+        fprintf(stderr, "[hook] previous owned light marker present\n");
     g_fd = open("/dev/vlight", O_RDWR | O_CLOEXEC);
     fprintf(stderr, "[hook] halo_hook %s vlight fd=%d\n", HALO_VERSION, g_fd);
     {
@@ -2075,19 +2095,9 @@ int main(int argc, char **argv) {
                     if (nr == 29) {
                         note_cmd(cmd);
                         int em = effective_mode_snapshot();
-                        if (is_official_effect_cmd(cmd)) {
-                            // 官方下发：只有“光环开着 + block 调试”才拦；
-                            // 光环关闭（含 stage 关闭）一律放行，官方灯效必须可用。
-                            if (g_block_set && em != 11) {
-                                hit = 1;
-                            }
-                        } else if ((cmd & 0xFFFFu) == 0x760Fu) {
-                            // 0x760F 和带方向/长度位的 0x4020760F 都是 STOP（OOS6 HAL 两种都会发）。
-                            // 只有我们的效果在播时才拦 STOP。光环关闭时完全
-                            // 放行官方 STOP，避免官方氛围光效关不掉。
-                            if (em != 11) {
-                                hit = 1;
-                            }
+                        if (ptrace_block_decision(em, g_block_set,
+                                atomic_load(&g_may_own_light), cmd)) {
+                            hit = 1;
                         }
                     }
                     if (hit && !fd_is_vlight(pid, (unsigned long)si.entry.args[0])) {
