@@ -21,7 +21,7 @@ public final class Fx {
             new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<View, float[]> STATE =
             new java.util.WeakHashMap<>();
-    private static final java.util.WeakHashMap<View, Long> LONG_PRESSED =
+    private static final java.util.WeakHashMap<View, Boolean> LONG_PRESSED =
             new java.util.WeakHashMap<>();
 
     private static void cancelOnDetach(final View v, final ValueAnimator a) {
@@ -130,18 +130,18 @@ public final class Fx {
                     if (view.isEnabled()) press(view);
                 } else if (a == MotionEvent.ACTION_UP) {
                     release(view);
+                    Boolean longPressed = LONG_PRESSED.remove(view);
                     if (view.isEnabled()) {
-                        Long lastLong = LONG_PRESSED.remove(view);
-                        long now = SystemClock.uptimeMillis();
                         float x = e.getX(), y = e.getY();
                         boolean inside = x >= 0 && y >= 0
                                 && x <= view.getWidth() && y <= view.getHeight();
-                        if (inside && (lastLong == null || now - lastLong > 600L)) {
+                        if (inside && longPressed == null) {
                             Haptics.tap(view.getContext(), hapticLevel);
                         }
                     }
                 } else if (a == MotionEvent.ACTION_CANCEL) {
                     release(view);
+                    LONG_PRESSED.remove(view);
                 }
                 return false;
             }
@@ -150,7 +150,7 @@ public final class Fx {
 
     /** 长按弹窗等场景记一下，避免松手时再补一次轻触震动。 */
     public static void noteLongPress(View v) {
-        LONG_PRESSED.put(v, SystemClock.uptimeMillis());
+        LONG_PRESSED.put(v, Boolean.TRUE);
     }
 
     /** 点一下的「弹跳」反馈。 */

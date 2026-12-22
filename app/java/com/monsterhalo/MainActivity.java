@@ -1287,7 +1287,7 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 long now = SystemClock.uptimeMillis();
-                if (now - lastStageAddAt < 500L) return;
+                if (now - lastStageAddAt < 300L) return;
                 lastStageAddAt = now;
                 if (stages.size() >= 8) {
                     Toast.makeText(MainActivity.this, "最多 8 段", Toast.LENGTH_SHORT).show();
@@ -2154,7 +2154,7 @@ public class MainActivity extends Activity {
                 @Override
                 public void onClick(View v) {
                     long now = SystemClock.uptimeMillis();
-                    if (now - lastStageDeleteAt < 500L) return;
+                    if (now - lastStageDeleteAt < 300L) return;
                     lastStageDeleteAt = now;
                     stages.remove(idx);
                     save();
@@ -2468,7 +2468,7 @@ public class MainActivity extends Activity {
 
     private void toggleTour() {
         long now = SystemClock.uptimeMillis();
-        if (now - lastTourToggleAt < 450L) return;
+        if (now - lastTourToggleAt < 400L) return;
         lastTourToggleAt = now;
         if (tourRunning) {
             stopTour();
@@ -2880,8 +2880,9 @@ public class MainActivity extends Activity {
     }
 
     private void updateSaveWarning() {
-        if (retrySave != null) retrySave.setVisibility(
-                PreferenceWriter.hasUnsavedChanges() ? View.VISIBLE : View.GONE);
+        if (retrySave == null) return;
+        int target = PreferenceWriter.hasUnsavedChanges() ? View.VISIBLE : View.GONE;
+        if (retrySave.getVisibility() != target) retrySave.setVisibility(target);
     }
 
     private void persist() {
@@ -2963,22 +2964,25 @@ public class MainActivity extends Activity {
         boolean busy = RootOps.isBusy();
         boolean stopping = RootOps.isStopping();
         if (connectBtn != null) {
-            connectBtn.setText(busy ? (stopping ? "停止中…" : "启动中…") : "一键启动");
-            connectBtn.setEnabled(!busy);
-            connectBtn.setAlpha(busy ? 0.55f : 1f);
+            setTextIfChanged(connectBtn, busy ? (stopping ? "停止中…" : "启动中…") : "一键启动");
+            setEnabledAlpha(connectBtn, !busy);
         }
         if (redeployBtn != null) {
-            redeployBtn.setText(busy
+            setTextIfChanged(redeployBtn, busy
                     ? (stopping ? "停止中…" : "启动中…") : "重装 / 重启执行器");
-            redeployBtn.setEnabled(!busy);
-            redeployBtn.setAlpha(busy ? 0.55f : 1f);
+            setEnabledAlpha(redeployBtn, !busy);
         }
         if (stopBtn != null) {
-            stopBtn.setText(busy
+            setTextIfChanged(stopBtn, busy
                     ? (stopping ? "停止中…" : "处理中…") : "停止执行器（归还系统控制）");
-            stopBtn.setEnabled(!busy);
-            stopBtn.setAlpha(busy ? 0.55f : 1f);
+            setEnabledAlpha(stopBtn, !busy);
         }
+    }
+
+    private static void setEnabledAlpha(TextView v, boolean enabled) {
+        if (v.isEnabled() != enabled) v.setEnabled(enabled);
+        float alpha = enabled ? 1f : 0.55f;
+        if (v.getAlpha() != alpha) v.setAlpha(alpha);
     }
 
     private void syncHealthPackUi() {

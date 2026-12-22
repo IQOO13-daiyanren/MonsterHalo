@@ -31,7 +31,8 @@ public final class Haptics {
     private Haptics() {
     }
 
-    private static boolean initialized;
+    private static volatile boolean initialized;
+    private static boolean observerRegistered;
     private static volatile int enabled = 1;
     private static Vibrator vibrator;
     private static VibrationEffect[] effects;
@@ -42,11 +43,13 @@ public final class Haptics {
             if (initialized) return;
             Context appCtx = c.getApplicationContext();
             final Context app = appCtx == null ? c : appCtx;
-            try {
-                enabled = Settings.System.getInt(app.getContentResolver(),
-                        Settings.System.HAPTIC_FEEDBACK_ENABLED, 1);
-            } catch (Throwable ignored) {
-                enabled = 1;
+            if (!observerRegistered) {
+                try {
+                    enabled = Settings.System.getInt(app.getContentResolver(),
+                            Settings.System.HAPTIC_FEEDBACK_ENABLED, 1);
+                } catch (Throwable ignored) {
+                    enabled = 1;
+                }
             }
             try {
                 vibrator = (Vibrator) app.getSystemService(Context.VIBRATOR_SERVICE);
@@ -67,33 +70,37 @@ public final class Haptics {
             } catch (Throwable ignored) {
                 effects = null;
             }
-            try {
-                app.getContentResolver().registerContentObserver(
-                        Settings.System.getUriFor(Settings.System.HAPTIC_FEEDBACK_ENABLED),
-                        false,
-                        new ContentObserver(new Handler(Looper.getMainLooper())) {
-                            @Override
-                            public void onChange(boolean selfChange) {
-                                try {
-                                    enabled = Settings.System.getInt(
-                                            app.getContentResolver(),
-                                            Settings.System.HAPTIC_FEEDBACK_ENABLED, 1);
-                                } catch (Throwable ignored) {
-                                    // 查询失败时保持上一状态
+            if (!observerRegistered) {
+                try {
+                    app.getContentResolver().registerContentObserver(
+                            Settings.System.getUriFor(Settings.System.HAPTIC_FEEDBACK_ENABLED),
+                            false,
+                            new ContentObserver(new Handler(Looper.getMainLooper())) {
+                                @Override
+                                public void onChange(boolean selfChange) {
+                                    try {
+                                        enabled = Settings.System.getInt(
+                                                app.getContentResolver(),
+                                                Settings.System.HAPTIC_FEEDBACK_ENABLED, 1);
+                                    } catch (Throwable ignored) {
+                                        // 查询失败时保持上一状态
+                                    }
                                 }
-                            }
-                        });
-            } catch (Throwable ignored) {
-                // 观察者注册失败时仍保留初始化时的开关值
+                            });
+                } catch (Throwable ignored) {
+                    // 观察者注册失败时仍保留初始化时的开关值
+                }
+                observerRegistered = true;
             }
-            initialized = true;
+            // 没有马达或 effect 构造失败时保持 initialized=false，下次点击重试，不会永久失灵。
+            initialized = vibrator != null && effects != null;
         }
     }
 
     public static void tap(Context c, int level) {
         if (c == null) return;
         ensureInit(c);
-        if (enabled == 0 || vibrator == null || effects == null) return;
+        if (!initialized || enabled == 0) return;
         try {
             int idx = level == HEAVY ? HEAVY : (level == MEDIUM ? MEDIUM : LIGHT);
             vibrator.vibrate(effects[idx]);
