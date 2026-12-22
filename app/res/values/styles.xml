@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 对话框统一进出动效：轻微放大淡入，退出时更快收起；不改尺寸、底色和内容。 -->
+    <style name="MonsterDialogAnim" parent="@android:style/Animation.Dialog">
+        <item name="android:windowEnterAnimation">@anim/monster_dialog_enter</item>
+        <item name="android:windowExitAnimation">@anim/monster_dialog_exit</item>
+    </style>
+</resources>

@@ -72,7 +72,7 @@ static void on_sig(int s) { (void)s; g_stop = 1; }
 #define CMD_SET_V6 0xc1307612UL   /* Android 15/16 / OriginOS 5/6：304 字节包 */
 #define CMD_STOP   0x0000760fUL
 #define SZ 312
-#define HALO_VERSION "24.4"
+#define HALO_VERSION "24.5"
 #ifndef HALO_SOURCE_SHA
 #define HALO_SOURCE_SHA "unknown"
 #endif

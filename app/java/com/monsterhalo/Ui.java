@@ -381,7 +381,7 @@ public final class Ui {
         return v;
     }
 
-    private static int lampTextColor(int color) {
+    static int lampTextColor(int color) {
         int r = (color >> 16) & 0xff;
         int g = (color >> 8) & 0xff;
         int b = color & 0xff;

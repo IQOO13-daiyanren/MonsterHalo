@@ -13,6 +13,7 @@ import android.graphics.PorterDuffXfermode;
 import android.graphics.RectF;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.animation.LinearInterpolator;
 import java.io.InputStream;
 
@@ -55,16 +56,25 @@ public class HaloPreview extends View {
     private final PorterDuffXfermode addMode =
             new PorterDuffXfermode(PorterDuff.Mode.ADD);
     private final PorterDuffColorFilter[] filters = new PorterDuffColorFilter[4];
+    private final float[] ampBuf = new float[4];
 
     private Bitmap phone;
     private final Bitmap[] rings = new Bitmap[4];
+    private static Bitmap cachedDarkPhone;
+    private static Bitmap cachedLightPhone;
+    private static final Bitmap[] cachedRings = new Bitmap[4];
+    private static boolean ringsLoaded;
 
     private float ringCx, ringCy, ringHalf;
 
     private ValueAnimator anim;
     private boolean hostResumed;
     private boolean loaded;
-    private long t0 = System.nanoTime();
+    private double phase;
+    private long lastPhaseNs;
+    private int activeLamp = -1;
+    private float downX, downY;
+    private int touchSlop;
 
     private OnLamp cb;
 
@@ -73,41 +83,44 @@ public class HaloPreview extends View {
         setClickable(true);
         p.setFilterBitmap(true);
         p.setDither(true);
+        touchSlop = ViewConfiguration.get(c).getScaledTouchSlop();
         load(c);
     }
 
     private void load(Context c) {
-        releaseBitmaps();
         try {
             AssetManager am = c.getAssets();
-            try (InputStream in = am.open(Ui.isDark() ? "halo_phone.png" : "halo_phone_light.png")) {
-                phone = BitmapFactory.decodeStream(in);
+            boolean dark = Ui.isDark();
+            phone = dark ? cachedDarkPhone : cachedLightPhone;
+            if (phone == null) {
+                try (InputStream in = am.open(dark ? "halo_phone.png" : "halo_phone_light.png")) {
+                    phone = BitmapFactory.decodeStream(in);
+                }
+                if (dark) cachedDarkPhone = phone;
+                else cachedLightPhone = phone;
             }
-            for (int corner = 0; corner < 4; corner++) {
-                int lamp = LAMP_AT_CORNER[corner];
-                try (InputStream in = am.open("halo_ring" + corner + ".png")) {
-                    rings[lamp] = BitmapFactory.decodeStream(in);
+            if (!ringsLoaded) {
+                Bitmap[] decoded = new Bitmap[4];
+                try {
+                    for (int corner = 0; corner < 4; corner++) {
+                        int lamp = LAMP_AT_CORNER[corner];
+                        try (InputStream in = am.open("halo_ring" + corner + ".png")) {
+                            decoded[lamp] = BitmapFactory.decodeStream(in);
+                        }
+                        if (decoded[lamp] == null) throw new IllegalStateException("ring decode");
+                    }
+                    System.arraycopy(decoded, 0, cachedRings, 0, 4);
+                    ringsLoaded = true;
+                } catch (Exception ignored) {
+                    ringsLoaded = false;
                 }
             }
-            loaded = true;
+            if (ringsLoaded) System.arraycopy(cachedRings, 0, rings, 0, 4);
+            loaded = phone != null && ringsLoaded;
         } catch (Exception e) {
             phone = null;
             loaded = false;
         }
-    }
-
-    private void releaseBitmaps() {
-        if (phone != null) {
-            phone.recycle();
-            phone = null;
-        }
-        for (int i = 0; i < rings.length; i++) {
-            if (rings[i] != null) {
-                rings[i].recycle();
-                rings[i] = null;
-            }
-        }
-        loaded = false;
     }
 
     public void setOnLamp(OnLamp c) {
@@ -115,20 +128,36 @@ public class HaloPreview extends View {
     }
 
     public void setState(int[] colors, int[] bright, int newMode, int period) {
+        boolean changed = false;
         if (colors != null && colors.length >= 4) {
             for (int i = 0; i < 4; i++) {
                 if (cols[i] != colors[i]) {
                     cols[i] = colors[i];
                     filters[i] = new PorterDuffColorFilter(
                             0xFF000000 | (colors[i] & 0xFFFFFF), PorterDuff.Mode.SRC_IN);
+                    changed = true;
                 }
             }
         }
-        if (bright != null && bright.length >= 4) System.arraycopy(bright, 0, brights, 0, 4);
-        boolean modeChanged = mode != newMode;
-        mode = newMode;
-        periodMs = period;
-        if (modeChanged) t0 = System.nanoTime();
+        if (bright != null && bright.length >= 4) {
+            for (int i = 0; i < 4; i++) {
+                if (brights[i] != bright[i]) {
+                    brights[i] = bright[i];
+                    changed = true;
+                }
+            }
+        }
+        if (mode != newMode) {
+            mode = newMode;
+            phase = 0;
+            lastPhaseNs = 0;
+            changed = true;
+        }
+        if (periodMs != period) {
+            periodMs = period;
+            changed = true;
+        }
+        if (!changed) return;
         updateAnimation();
         invalidate();
     }
@@ -138,6 +167,7 @@ public class HaloPreview extends View {
     }
 
     public void setHostResumed(boolean resumed) {
+        if (hostResumed == resumed) return;
         hostResumed = resumed;
         updateAnimation();
     }
@@ -160,6 +190,7 @@ public class HaloPreview extends View {
 
     private void startAnim() {
         if (anim != null) return;
+        lastPhaseNs = 0;
         anim = ValueAnimator.ofFloat(0f, 1f);
         anim.setDuration(1000);
         anim.setRepeatCount(ValueAnimator.INFINITE);
@@ -179,12 +210,12 @@ public class HaloPreview extends View {
             anim.cancel();
             anim = null;
         }
+        lastPhaseNs = 0;
     }
 
     @Override
     protected void onDetachedFromWindow() {
         stopAnim();
-        releaseBitmaps();
         super.onDetachedFromWindow();
     }
 
@@ -219,16 +250,25 @@ public class HaloPreview extends View {
 
     // ---------------- 节奏 ----------------
 
-    private float[] amps() {
-        double t = (System.nanoTime() - t0) / 1e9;
-        float[] a = new float[4];
-
+    private void advancePhase() {
+        long now = System.nanoTime();
+        if (lastPhaseNs == 0) {
+            lastPhaseNs = now;
+            return;
+        }
+        double dt = (now - lastPhaseNs) / 1e9;
+        lastPhaseNs = now;
         float per = periodMs / 1000f;
         if (mode == 2) per = 1.2f;
         else if (mode == 3) per = 0.9f;
         else if (mode == 4) per = 0.5f;
         if (per < 0.35f) per = 0.35f;
-        float ph = (float) ((t % per) / per);
+        phase = (phase + dt / per) % 1.0;
+    }
+
+    private float[] amps() {
+        float[] a = ampBuf;
+        float ph = (float) phase;
 
         // 只画执行器真正下发的模板：1-4 都是 type 3 渐变（只是周期不同），
         // 5/6 都是 type 5 流光。这里不是硬件回读，避免演示动画误导。
@@ -274,6 +314,7 @@ public class HaloPreview extends View {
             c.drawRoundRect(dst, dp(18), dp(18), p);
             return;
         }
+        if (anim != null) advancePhase();
         c.drawBitmap(phone, null, dst, p);
 
         float[] amp = amps();
@@ -306,18 +347,36 @@ public class HaloPreview extends View {
 
     // ---------------- 交互 ----------------
 
+    private int hitCorner(float x, float y) {
+        float dx = x - ringCx;
+        float dy = y - ringCy;
+        float d = (float) Math.hypot(dx, dy);
+        if (d >= ringHalf * 1.20f) return -1;
+        int corner = (dy < 0 ? 0 : 2) + (dx < 0 ? 0 : 1);
+        return LAMP_AT_CORNER[corner];
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent e) {
-        if (e.getAction() == MotionEvent.ACTION_UP && cb != null) {
-            float dx = e.getX() - ringCx;
-            float dy = e.getY() - ringCy;
-            float d = (float) Math.hypot(dx, dy);
-            if (d < ringHalf * 1.20f) {
-                int corner = (dy < 0 ? 0 : 2) + (dx < 0 ? 0 : 1);
-                cb.onLamp(LAMP_AT_CORNER[corner]);
-                performClick();
-                return true;
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            activeLamp = hitCorner(e.getX(), e.getY());
+            downX = e.getX();
+            downY = e.getY();
+            if (activeLamp >= 0) Haptics.tap(getContext(), Haptics.LIGHT);
+        } else if (action == MotionEvent.ACTION_MOVE) {
+            if (activeLamp >= 0 && Math.hypot(e.getX() - downX, e.getY() - downY) > touchSlop) {
+                activeLamp = -1;
             }
+        } else if (action == MotionEvent.ACTION_UP) {
+            if (cb != null && activeLamp >= 0
+                    && hitCorner(e.getX(), e.getY()) == activeLamp) {
+                cb.onLamp(activeLamp);
+                performClick();
+            }
+            activeLamp = -1;
+        } else if (action == MotionEvent.ACTION_CANCEL) {
+            activeLamp = -1;
         }
         return true;
     }

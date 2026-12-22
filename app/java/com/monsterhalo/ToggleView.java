@@ -9,6 +9,7 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
 
 /**
  * 自绘开关：开=粉紫渐变胶囊，关=深灰胶囊，拇指白圆带投影，
@@ -26,6 +27,7 @@ public class ToggleView extends View {
     private float k;          // 0 = 关，1 = 开（动画中间值）
     private OnChange cb;
     private ValueAnimator anim;
+    private LinearGradient onShader;
 
     public ToggleView(Context c) {
         super(c);
@@ -55,6 +57,7 @@ public class ToggleView extends View {
     }
 
     public void toggle() {
+        if (!isEnabled()) return;
         on = !on;
         if (cb != null) cb.on(on);
         animateTo(on ? 1f : 0f);
@@ -76,6 +79,23 @@ public class ToggleView extends View {
 
     private float dp(float v) {
         return v * getResources().getDisplayMetrics().density;
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        float pad = dp(2);
+        onShader = new LinearGradient(pad, pad, w - pad, h - pad,
+                new int[]{Ui.PINK, Ui.PURPLE}, null, Shader.TileMode.CLAMP);
+    }
+
+    @Override
+    public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        info.setCheckable(true);
+        info.setChecked(on);
+        info.setClassName("android.widget.Switch");
+        if (getContentDescription() == null) info.setContentDescription("光环开关");
     }
 
     @Override
@@ -101,8 +121,7 @@ public class ToggleView extends View {
             c.drawRoundRect(bg, r, r, p);
         }
         if (k > 0.01f) {
-            p.setShader(new LinearGradient(bg.left, bg.top, bg.right, bg.bottom,
-                    new int[]{Ui.PINK, Ui.PURPLE}, null, Shader.TileMode.CLAMP));
+            p.setShader(onShader);
             p.setAlpha((int) (255 * k));
             c.drawRoundRect(bg, r, r, p);
             p.setShader(null);

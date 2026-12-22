@@ -4,7 +4,7 @@
 
 > 更新于 2026-12-19 · 文档主体对应 versionName 22.7 / versionCode 232（历史基线）
 > 配套执行器：halo_hook_pub（v22.5，312/304 字节双协议）
-> 当前版本 v24.4（versionCode 245）/ 执行器 24.4；v22.8 以来的变更（含 v24.0 移除「实时动画」功能、深浅色跟随系统，v24.3 的配置 fail-closed、跟踪重连、owned 标记、状态 `power` 字段，v24.4 的关闭交接拦截、线程变化检查与深浅色就地重建等）见 [CHANGELOG.md](../CHANGELOG.md)、[USAGE.md](USAGE.md)，本文未逐项覆盖老旧细节
+> 当前版本 v24.5（versionCode 246）/ 执行器 24.5；v22.8 以来的变更（含 v24.0 移除「实时动画」功能、深浅色跟随系统，v24.3 的配置 fail-closed、跟踪重连、owned 标记、状态 `power` 字段，v24.4 的关闭交接拦截、线程变化检查与深浅色就地重建，v24.5 的增量刷新/动效/触感/缓存体验重构等）见 [CHANGELOG.md](../CHANGELOG.md)、[USAGE.md](USAGE.md)，本文未逐项覆盖老旧细节
 > Android 15 / OriginOS 5：全量包静态核对 304 字节路径，尚未真机实测
 > 设备：iQOO 13（V2408A）
 > 驱动/HAL 静态核对记录：docs/OriginOS6-OOS7-vlight驱动逆向.md

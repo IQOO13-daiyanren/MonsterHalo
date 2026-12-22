@@ -36,6 +36,9 @@ final class PreferenceWriter {
                 boolean saved = false;
                 boolean unsupported = false;
                 for (int attempt = 0; attempt < 3 && !saved && !unsupported; attempt++) {
+                    synchronized (PreferenceWriter.class) {
+                        if (generation != ticket) break;
+                    }
                     try {
                         SharedPreferences.Editor e = sp.edit();
                         for (Map.Entry<String, Object> item : copy.entrySet()) {
@@ -71,7 +74,7 @@ final class PreferenceWriter {
                     }
                 }
                 MAIN.post(new Runnable() {
-                    public void run() { completion.done(ok, current); }
+                    public void run() { completion.done(ok && current, current); }
                 });
             }
         });

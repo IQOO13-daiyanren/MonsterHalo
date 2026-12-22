@@ -8,6 +8,8 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.view.MotionEvent;
 import android.view.View;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * 二维色轮：角度=色相，半径=浓淡。
@@ -26,6 +28,12 @@ public class HueWheel extends View {
     private final Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF oval = new RectF();
     private final RectF dst = new RectF();
+    private final float[] hsvScratch = new float[3];
+    private static final Object WHEEL_LOCK = new Object();
+    private static Bitmap sWheelCache;
+    private static int sWheelCacheSize = -1;
+    private static final ExecutorService WHEEL_EXECUTOR =
+            Executors.newSingleThreadExecutor();
     private Bitmap bmp;
     private OnHue cb;
     private int cur = 0xFFFF0000;
@@ -40,6 +48,7 @@ public class HueWheel extends View {
         dot.setStrokeCap(Paint.Cap.ROUND);
         setClickable(true);
         setFocusable(false);
+        setContentDescription("色相与浓淡选择");
     }
 
     public void setOnHue(OnHue l) { cb = l; }
@@ -56,10 +65,9 @@ public class HueWheel extends View {
 
     public void setColor(int c) {
         cur = c;
-        float[] hsv = new float[3];
-        Color.colorToHSV(c, hsv);
-        curHue = hsv[0];
-        sat = Math.max(CORE_SAT, Math.min(1f, hsv[1]));
+        Color.colorToHSV(c, hsvScratch);
+        curHue = hsvScratch[0];
+        sat = Math.max(CORE_SAT, Math.min(1f, hsvScratch[1]));
         invalidate();
     }
 
@@ -75,50 +83,67 @@ public class HueWheel extends View {
         wheelSize = size;
         final int generation = ++buildGeneration;
         final int target = Math.min(size, 512);
-        new Thread(new Runnable() {
+        Bitmap cached;
+        synchronized (WHEEL_LOCK) {
+            cached = (sWheelCache != null && sWheelCacheSize == target) ? sWheelCache : null;
+        }
+        if (cached != null) {
+            bmp = cached;
+            invalidate();
+            return;
+        }
+        WHEEL_EXECUTOR.execute(new Runnable() {
             @Override public void run() {
-                final int[] px = new int[target * target];
-                float c = target / 2f;
-                float r = target * 0.46f;
-                for (int y = 0; y < target; y++) {
-                    float dy = y - c;
-                    for (int x = 0; x < target; x++) {
-                        float dx = x - c;
-                        float d = (float) Math.hypot(dx, dy);
-                        int idx = y * target + x;
-                        if (d > r) { px[idx] = 0; continue; }
-                        float ang = (float) Math.toDegrees(Math.atan2(dy, dx));
-                        if (ang < 0) ang += 360;
-                        float t = d / r;
-                        float s = CORE_SAT + (1f - CORE_SAT) * t;
-                        px[idx] = ColorMap.hue(ang, s);
+                Bitmap result;
+                synchronized (WHEEL_LOCK) {
+                    if (sWheelCache != null && sWheelCacheSize == target) {
+                        result = sWheelCache;
+                    } else {
+                        result = null;
                     }
                 }
-                final Bitmap b;
-                try {
-                    b = Bitmap.createBitmap(target, target, Bitmap.Config.ARGB_8888);
-                    b.setPixels(px, 0, target, 0, 0, target, target);
-                } catch (Throwable ignored) {
-                    return;
+                if (result == null) {
+                    final int[] px = new int[target * target];
+                    float c = target / 2f;
+                    float r = target * 0.46f;
+                    for (int y = 0; y < target; y++) {
+                        float dy = y - c;
+                        for (int x = 0; x < target; x++) {
+                            float dx = x - c;
+                            float d = (float) Math.hypot(dx, dy);
+                            int idx = y * target + x;
+                            if (d > r) { px[idx] = 0; continue; }
+                            float ang = (float) Math.toDegrees(Math.atan2(dy, dx));
+                            if (ang < 0) ang += 360;
+                            float t = d / r;
+                            float s = CORE_SAT + (1f - CORE_SAT) * t;
+                            px[idx] = ColorMap.hue(ang, s);
+                        }
+                    }
+                    try {
+                        Bitmap built = Bitmap.createBitmap(target, target, Bitmap.Config.ARGB_8888);
+                        built.setPixels(px, 0, target, 0, 0, target, target);
+                        synchronized (WHEEL_LOCK) {
+                            if (sWheelCache == null || sWheelCacheSize != target) {
+                                sWheelCache = built;
+                                sWheelCacheSize = target;
+                            }
+                            result = sWheelCache;
+                        }
+                    } catch (Throwable ignored) {
+                        return;
+                    }
                 }
-                if (generation != buildGeneration) {
-                    b.recycle();
-                    return;
-                }
+                final Bitmap b = result;
                 post(new Runnable() {
                     @Override public void run() {
-                        if (generation != buildGeneration) {
-                            b.recycle();
-                            return;
-                        }
-                        Bitmap old = bmp;
+                        if (generation != buildGeneration) return;
                         bmp = b;
-                        if (old != null && old != b) old.recycle();
                         invalidate();
                     }
                 });
             }
-        }, "hue-wheel").start();
+        });
     }
 
     @Override
@@ -164,13 +189,7 @@ public class HueWheel extends View {
     public boolean onTouchEvent(MotionEvent e) {
         int act = e.getActionMasked();
         if (act == MotionEvent.ACTION_DOWN || act == MotionEvent.ACTION_MOVE) {
-            android.view.ViewParent vp = getParent();
-            while (vp != null) {
-                vp.requestDisallowInterceptTouchEvent(true);
-                vp = vp.getParent();
-            }
-        }
-        if (act == MotionEvent.ACTION_DOWN || act == MotionEvent.ACTION_MOVE) {
+            if (act == MotionEvent.ACTION_DOWN) Haptics.tap(getContext(), Haptics.LIGHT);
             float cx = getWidth() / 2f, cy = getHeight() / 2f;
             float dx = e.getX() - cx, dy = e.getY() - cy;
             double ang = Math.toDegrees(Math.atan2(dy, dx));
@@ -185,12 +204,21 @@ public class HueWheel extends View {
             curHue = (float) ang;
             int c = ColorMap.hue(curHue, sat);
             cur = c;
-            invalidate();
+            postInvalidateOnAnimation();
             if (cb != null) cb.onHue(c);
         } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
-            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
-            if (cb != null) cb.onHue(cur);
+            android.view.ViewParent vp = getParent();
+            while (vp != null) {
+                vp.requestDisallowInterceptTouchEvent(false);
+                vp = vp.getParent();
+            }
         }
         return true;
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        buildGeneration++;
+        super.onDetachedFromWindow();
     }
 }

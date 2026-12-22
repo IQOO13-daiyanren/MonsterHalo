@@ -1,8 +1,12 @@
 package com.monsterhalo;
 
+import com.monsterhalo.pub.R;
+
 import android.app.Dialog;
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
@@ -17,6 +21,9 @@ public class ColorPicker extends Dialog {
     private final HueWheel wheel;
     private final TextView preview;
     private int curColor;
+    private GradientDrawable previewBg;
+    private long lastHaptic;
+    private final float[] hsvScratch = new float[3];
 
     public ColorPicker(Context ctx, int initial, OnPick cb) {
         super(ctx, Ui.isDark()
@@ -57,10 +64,9 @@ public class ColorPicker extends Dialog {
         wheel.setOnHue(c -> {
             // 色轮按满明度算色相/浓淡；这里把滑块的明度还回去，
             // 否则调过明度后一碰色轮颜色就会“变亮”。
-            float[] hsv = new float[3];
-            Color.colorToHSV(c, hsv);
-            hsv[2] = currentVal[0] / 100f;
-            curColor = Color.HSVToColor(hsv);
+            Color.colorToHSV(c, hsvScratch);
+            hsvScratch[2] = currentVal[0] / 100f;
+            curColor = Color.HSVToColor(hsvScratch);
             setPreview(curColor);
         });
 
@@ -79,11 +85,17 @@ public class ColorPicker extends Dialog {
                 int v = p + 5;
                 currentVal[0] = v;
                 valLabel.setText("明度 " + v + "%");
-                float[] hsv = new float[3];
-                Color.colorToHSV(curColor, hsv);
-                hsv[2] = v / 100f;
-                curColor = Color.HSVToColor(hsv);
+                Color.colorToHSV(curColor, hsvScratch);
+                hsvScratch[2] = v / 100f;
+                curColor = Color.HSVToColor(hsvScratch);
                 setPreview(curColor);
+                if (fromUser) {
+                    long now = SystemClock.uptimeMillis();
+                    if (now - lastHaptic >= 100L) {
+                        lastHaptic = now;
+                        Haptics.tap(ctx, Haptics.LIGHT);
+                    }
+                }
             }
             public void onStartTrackingTouch(SeekBar s) {}
             public void onStopTrackingTouch(SeekBar s) {}
@@ -106,6 +118,7 @@ public class ColorPicker extends Dialog {
         clp.rightMargin = dp(8);
         btnRow.addView(cancel, clp);
         cancel.setOnClickListener(v -> dismiss());
+        Fx.pressable(cancel, Haptics.LIGHT);
 
         TextView ok = new TextView(ctx);
         ok.setText("确定");
@@ -117,16 +130,25 @@ public class ColorPicker extends Dialog {
         LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(0, dp(52), 1f);
         olp.leftMargin = dp(8);
         btnRow.addView(ok, olp);
+        Fx.pressable(ok, Haptics.LIGHT);
         ok.setOnClickListener(v -> {
             if (cb != null) cb.onPick(curColor);
             dismiss();
         });
 
         setContentView(root);
+        if (getWindow() != null) {
+            getWindow().setWindowAnimations(R.style.MonsterDialogAnim);
+        }
     }
 
     private void setPreview(int c) {
-        preview.setBackground(round(c, dp(14)));
+        if (previewBg == null) {
+            previewBg = round(c, dp(14));
+            preview.setBackground(previewBg);
+        } else {
+            previewBg.setColor(c);
+        }
     }
 
     private int dp(float v) {

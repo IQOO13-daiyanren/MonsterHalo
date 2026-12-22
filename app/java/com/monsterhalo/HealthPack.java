@@ -36,12 +36,17 @@ public final class HealthPack {
     public static final int LOG_LINES = 80;
     private static final long FRESH_MS = 8000L;
     private static final int STATUS_READ_LIMIT = 65536;
+    private static volatile String cachedBuiltinVersion;
+    private static volatile boolean builtinVersionLoaded;
+    private static volatile String cachedAppVersion;
+    private static volatile boolean appVersionLoaded;
 
     private HealthPack() {
     }
 
     /** 读取 APK 内置执行器版本（assets/halo_hook_pub.version，纯版本号）。读不到返回 null。 */
     public static String builtinHookVersion(Context c) {
+        if (builtinVersionLoaded) return cachedBuiltinVersion;
         if (c == null) return null;
         InputStream in = null;
         try {
@@ -55,7 +60,9 @@ public final class HealthPack {
             }
             if (total <= 0) return null;
             String v = new String(buf, 0, total, StandardCharsets.UTF_8).trim();
-            return v.length() == 0 ? null : v;
+            cachedBuiltinVersion = v.length() == 0 ? null : v;
+            builtinVersionLoaded = true;
+            return cachedBuiltinVersion;
         } catch (Throwable t) {
             return null;
         } finally {
@@ -70,6 +77,7 @@ public final class HealthPack {
 
     /** App 版本展示：versionName（versionCode），取不到返回 null。 */
     public static String appVersionLabel(Context c) {
+        if (appVersionLoaded) return cachedAppVersion;
         if (c == null) return null;
         try {
             android.content.pm.PackageInfo pi =
@@ -81,7 +89,10 @@ public final class HealthPack {
                 return code >= 0 ? "未知（" + code + "）" : null;
             }
             String v = name.trim();
-            return code >= 0 ? v + "（" + code + "）" : v;
+            String label = code >= 0 ? v + "（" + code + "）" : v;
+            cachedAppVersion = label;
+            appVersionLoaded = true;
+            return label;
         } catch (Throwable t) {
             return null;
         }

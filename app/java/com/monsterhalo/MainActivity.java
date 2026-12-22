@@ -9,6 +9,8 @@
  */
 package com.monsterhalo;
 
+import com.monsterhalo.pub.R;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
@@ -21,6 +23,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Insets;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -28,14 +31,19 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PersistableBundle;
+import android.os.SystemClock;
 import android.text.SpannableString;
 import android.text.Spanned;
+import android.text.InputFilter;
+import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.RelativeSizeSpan;
+import android.transition.AutoTransition;
+import android.transition.TransitionManager;
 import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.EditText;
@@ -107,7 +115,12 @@ public class MainActivity extends Activity {
     private boolean workModeOn = false;
     private int workMode = 0;
     private boolean advOpen = false;
+    private boolean advancedBuilt = false;
     private boolean tourRunning = false;
+    private long lastTourToggleAt;
+    private long lastStageAddAt;
+    private long lastStageDeleteAt;
+    private boolean activityResumed = false;
     private boolean stageLoop = true;
     private boolean stagesOn = true;
     private boolean savePending = false;
@@ -128,6 +141,7 @@ public class MainActivity extends Activity {
 
     private static boolean startPendingAfterSave;
     private static boolean healthReportGenerating;
+    private static boolean healthSaving;
     private static String pendingHealthReport;
     private static String pendingHealthError;
     private static WeakReference<MainActivity> activeHealthActivity;
@@ -139,6 +153,7 @@ public class MainActivity extends Activity {
     private TextView previewCap;
     private LinearLayout effRow;
     private LinearLayout lampRow;
+    private final TextView[] lampDots = new TextView[4];
     private LinearLayout stageRow;
     private LinearLayout stageBar;
     private LinearLayout advPanel;
@@ -151,10 +166,20 @@ public class MainActivity extends Activity {
     private TextView statusText;
     private TextView versionInfoText;
     private View statusDot;
+    private GradientDrawable dotBg;
+    private int lastDotColor = Integer.MIN_VALUE;
+    private File statusFileCache;
+    private boolean statusSnapshotValid;
+    private boolean statusSnapshotFresh;
+    private String statusSnapshotRaw;
     private LinearLayout connectRow;
     private TextView connectBtn;
+    private TextView redeployBtn;
+    private TextView stopBtn;
+    private TextView packBtn;
     private AlertDialog typeDevDialog;
     private ScrollView mainScroll;
+    private final Rect previewRect = new Rect();
     private Runnable tourNext;
 
     private final Handler uiThread = new Handler(Looper.getMainLooper());
@@ -179,7 +204,7 @@ public class MainActivity extends Activity {
         statusExec = Executors.newSingleThreadExecutor();
         load();
         buildUi();
-        refreshAll();
+        refreshState();
     }
 
     @Override
@@ -193,7 +218,9 @@ public class MainActivity extends Activity {
         Ui.applySystemBars(this);
         ui = new Ui(this);
         buildUi();
-        refreshAll();
+        refreshState();
+        updatePreviewAnimation();
+        updateStatusUi();
         syncRootBusyUi();
         if (mainScroll != null) {
             final int y = savedScroll;
@@ -208,7 +235,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (preview != null) preview.setHostResumed(true);
+        activityResumed = true;
+        updatePreviewAnimation();
         rootObserver = new RootOps.Observer() {
             @Override public void onRootOpFinished(String result, boolean stop) {
                 syncRootBusyUi();
@@ -220,12 +248,13 @@ public class MainActivity extends Activity {
         syncRootBusyUi();
         consumeHealthReport();
         uiThread.removeCallbacks(statusTick);
-        uiThread.postDelayed(statusTick, 200);
+        statusTick.run();
     }
 
     @Override
     protected void onPause() {
-        if (preview != null) preview.setHostResumed(false);
+        activityResumed = false;
+        updatePreviewAnimation();
         stopTour();
         uiThread.removeCallbacks(statusTick);
         RootOps.clearObserver(rootObserver);
@@ -260,15 +289,46 @@ public class MainActivity extends Activity {
 
     private AlertDialog showDialog(AlertDialog.Builder b) {
         AlertDialog d = b.create();
-        activeDialogs.add(d);
+        trackDialog(d);
         d.show();
+        attachDialogButtons(d);
         return d;
     }
 
     private ColorPicker showPicker(ColorPicker p) {
-        activeDialogs.add(p);
+        trackDialog(p);
         p.show();
         return p;
+    }
+
+    private void trackDialog(final Dialog d) {
+        if (d == null) return;
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setWindowAnimations(R.style.MonsterDialogAnim);
+            w.getDecorView().addOnAttachStateChangeListener(
+                    new View.OnAttachStateChangeListener() {
+                        @Override public void onViewAttachedToWindow(View v) {
+                        }
+
+                        @Override public void onViewDetachedFromWindow(View v) {
+                            activeDialogs.remove(d);
+                            v.removeOnAttachStateChangeListener(this);
+                        }
+                    });
+        }
+        activeDialogs.add(d);
+    }
+
+    /** 给系统 AlertDialog 的按钮补上统一的按压回弹和触觉反馈。 */
+    private void attachDialogButtons(AlertDialog d) {
+        if (d == null) return;
+        int[] ids = {AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE,
+                AlertDialog.BUTTON_NEUTRAL};
+        for (int id : ids) {
+            android.widget.Button btn = d.getButton(id);
+            if (btn != null) Fx.pressable(btn, Haptics.LIGHT);
+        }
     }
 
     private void dismissActiveDialogs() {
@@ -318,21 +378,7 @@ public class MainActivity extends Activity {
 
     /** 按下缩放 + 松手回弹 + 震动。OnTouchListener 返回 false，不影响原来的点击逻辑。 */
     private void attachTap(final View v, final int level) {
-        v.setOnTouchListener(new View.OnTouchListener() {
-            @Override
-            public boolean onTouch(View view, MotionEvent e) {
-                int a = e.getActionMasked();
-                if (a == MotionEvent.ACTION_DOWN) {
-                    Fx.press(view);
-                } else if (a == MotionEvent.ACTION_UP) {
-                    Fx.release(view);
-                    Haptics.tap(MainActivity.this, level);
-                } else if (a == MotionEvent.ACTION_CANCEL) {
-                    Fx.release(view);
-                }
-                return false;
-            }
-        });
+        Fx.pressable(v, level);
     }
 
     /** 滑杆拖动时的轻震，70ms 节流，避免滴滴滴。 */
@@ -365,6 +411,7 @@ public class MainActivity extends Activity {
                 startHook();
             }
         });
+        attachTap(connectBtn, Haptics.MEDIUM);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, ui.dp(36));
         row.addView(connectBtn, blp);
 
@@ -375,7 +422,11 @@ public class MainActivity extends Activity {
 
     /** 一键启动前检查机型和系统版本；不支持的机型直接拒绝，未验证的 Android 版本弹窗确认后仍可尝试。 */
     private void startHook() {
-        if (RootOps.isBusy()) return;
+        if (RootOps.isBusy()) {
+            Toast.makeText(this, RootOps.isStopping() ? "正在停止，请稍候" : "正在启动，请稍候",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
         String model = Build.MODEL == null ? "" : Build.MODEL;
         String upperModel = model.toUpperCase();
         boolean isIqoo15 = upperModel.contains("V2505A");
@@ -438,7 +489,10 @@ public class MainActivity extends Activity {
     }
 
     private void stopHook() {
-        if (!RootOps.acquire(true)) return;
+        if (!RootOps.acquire(true)) {
+            Toast.makeText(this, "正在处理，请稍候", Toast.LENGTH_SHORT).show();
+            return;
+        }
         Toast.makeText(this, "正在停止执行器…", Toast.LENGTH_SHORT).show();
         stopTour();
         flushSave();
@@ -447,8 +501,29 @@ public class MainActivity extends Activity {
     }
 
     private void buildUi() {
+        advancedBuilt = false;
+        versionInfoText = null;
+        advancedSpeedSlider = null;
+        advancedPeriodValue = null;
+        stopBtn = null;
+        packBtn = null;
+        dotBg = null;
+        lastDotColor = Integer.MIN_VALUE;
         ScrollView sv = new ScrollView(this);
         mainScroll = sv;
+        sv.setOnScrollChangeListener(new View.OnScrollChangeListener() {
+            @Override
+            public void onScrollChange(View v, int scrollX, int scrollY,
+                                       int oldScrollX, int oldScrollY) {
+                updatePreviewAnimation();
+            }
+        });
+        sv.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                                                 int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                updatePreviewAnimation();
+            }
+        });
         sv.setBackgroundColor(Ui.BG);
         sv.setVerticalScrollBarEnabled(false);
         sv.setFillViewport(false);
@@ -474,10 +549,11 @@ public class MainActivity extends Activity {
         retrySave = ui.chip("设置未保存 · 点此重试", false);
         retrySave.setTextColor(Ui.WARN);
         retrySave.setOnClickListener(v -> { save(); flushSave(); });
+        attachTap(retrySave, Haptics.LIGHT);
         root.addView(retrySave, ui.lp(-1, ui.dp(44), 0, 8));
         updateSaveWarning();
 
-        TextView redeployBtn = ui.chip("重装 / 重启执行器", true);
+        redeployBtn = ui.chip("重装 / 重启执行器", true);
         redeployBtn.setTextSize(13f);
         redeployBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -497,7 +573,8 @@ public class MainActivity extends Activity {
         root.addView(effectCard(), ui.lp(-1, -2, 0, 12));
         root.addView(stageCard(), ui.lp(-1, -2, 0, 12));
 
-        tourBtn = ui.chip("试听全部效果", false);
+        tourBtn = ui.chip(tourRunning ? "停止试听" : "试听全部效果", false);
+        if (tourRunning) styleChip(tourBtn, true);
         tourBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -507,11 +584,20 @@ public class MainActivity extends Activity {
         attachTap(tourBtn, Haptics.MEDIUM);
         root.addView(tourBtn, ui.lp(-1, ui.dp(50), 0, 10));
 
-        advToggle = ui.chip("高级参数  ›", false);
+        advToggle = ui.chip(advOpen ? "高级参数  ⌄" : "高级参数  ›", false);
         advToggle.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 advOpen = !advOpen;
+                if (advOpen && !advancedBuilt) {
+                    buildAdvanced();
+                    updateStatusUi();
+                }
+                if (advPanel.getParent() instanceof ViewGroup) {
+                    TransitionManager.beginDelayedTransition(
+                            (ViewGroup) advPanel.getParent(),
+                            new AutoTransition().setDuration(180));
+                }
                 advPanel.setVisibility(advOpen ? View.VISIBLE : View.GONE);
                 advToggle.setText(advOpen ? "高级参数  ⌄" : "高级参数  ›");
             }
@@ -521,10 +607,10 @@ public class MainActivity extends Activity {
 
         advPanel = new LinearLayout(this);
         advPanel.setOrientation(LinearLayout.VERTICAL);
-        advPanel.setVisibility(View.GONE);
+        advPanel.setVisibility(advOpen ? View.VISIBLE : View.GONE);
         advPanel.setPadding(0, ui.dp(14), 0, 0);
         root.addView(advPanel, ui.lp(-1, -2, 0, 0));
-        buildAdvanced();
+        if (advOpen) buildAdvanced();
 
         LinearLayout foot = new LinearLayout(this);
         foot.setOrientation(LinearLayout.VERTICAL);
@@ -550,6 +636,7 @@ public class MainActivity extends Activity {
         root.addView(foot, ui.lp(-1, -2, 22, 0));
 
         setContentView(sv);
+        if (statusSnapshotValid) applyStatusUi(statusSnapshotFresh, statusSnapshotRaw);
     }
 
     private View header() {
@@ -587,7 +674,7 @@ public class MainActivity extends Activity {
         setDotColor(Ui.FAINT);
         chip.addView(statusDot, new LinearLayout.LayoutParams(ui.dp(7), ui.dp(7)));
 
-        statusText = ui.text("连接", 11f, Ui.SUB);
+        statusText = ui.text("未连接", 11f, Ui.SUB);
         // “执行器可更新”会作为同一状态文本的第二行小字追加，行距留一点点，避免挤在一起。
         statusText.setLineSpacing(ui.dp(1), 1f);
         LinearLayout.LayoutParams stp = new LinearLayout.LayoutParams(-2, -2);
@@ -605,6 +692,7 @@ public class MainActivity extends Activity {
         card.setClipToOutline(true);
 
         preview = new HaloPreview(this);
+        preview.setContentDescription("后盖光环示意图，点击四角可调色");
         preview.setOnLamp(new HaloPreview.OnLamp() {
             @Override
             public void onLamp(int i) {
@@ -613,6 +701,13 @@ public class MainActivity extends Activity {
         });
         card.addView(preview, new LinearLayout.LayoutParams(-1, -2));
         return card;
+    }
+
+    /** 预览滚出屏幕后暂停 60fps 演示动画，滚回来立刻恢复；不改变灯效和最终画面。 */
+    private void updatePreviewAnimation() {
+        if (preview == null) return;
+        boolean visible = activityResumed && preview.getGlobalVisibleRect(previewRect);
+        preview.setHostResumed(visible);
     }
 
     private View powerCard() {
@@ -645,7 +740,7 @@ public class MainActivity extends Activity {
                             Toast.makeText(MainActivity.this,
                                     "没有可用预设模块，请先恢复默认模块", Toast.LENGTH_SHORT).show();
                             save();
-                            refreshAll();
+                            refreshState();
                             return;
                         }
                         mode = target;
@@ -658,7 +753,7 @@ public class MainActivity extends Activity {
                 }
                 save();
                 if (!on) flushSave();
-                refreshAll();
+                refreshState();
             }
         });
         attachTap(power, Haptics.MEDIUM);
@@ -746,6 +841,7 @@ public class MainActivity extends Activity {
         lampRow = new LinearLayout(this);
         lampRow.setOrientation(LinearLayout.HORIZONTAL);
         card.addView(lampRow, ui.lp(-1, -2, 14, 0));
+        buildLamps();
 
         TextView same = ui.chip("四灯同色", false);
         same.setTextSize(12.5f);
@@ -753,7 +849,7 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 for (int i = 1; i < 4; i++) cols[i] = cols[0];
-                refreshAll();
+                refreshColorState();
                 save();
             }
         });
@@ -854,8 +950,9 @@ public class MainActivity extends Activity {
                 .setNeutralButton("恢复默认模块", null)
                 .create();
         typeDevDialog = dev;
-        activeDialogs.add(dev);
+        trackDialog(dev);
         dev.show();
+        attachDialogButtons(dev);
         dev.setOnDismissListener(new DialogInterface.OnDismissListener() {
             @Override
             public void onDismiss(DialogInterface dialog) {
@@ -886,7 +983,7 @@ public class MainActivity extends Activity {
         workMode = type;
         workModeOn = true;
         save();
-        refreshAll();
+        refreshState();
     }
 
     private String workModeName(int type) {
@@ -1014,6 +1111,7 @@ public class MainActivity extends Activity {
         nameInput.setSingleLine(true);
         nameInput.setText(workModeName(type));
         nameInput.setSelectAllOnFocus(true);
+        nameInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(20)});
         nameInput.setHint("Type " + type);
         nameInput.setHintTextColor(Ui.FAINT);
         nameInput.setTextSize(14f);
@@ -1065,22 +1163,18 @@ public class MainActivity extends Activity {
                 .setNegativeButton("取消", null);
         if (hadModule) b.setNeutralButton("移除模块", null);
         final AlertDialog d = b.create();
-        activeDialogs.add(d);
-        d.show();
-        // 名称框默认聚焦但不弹键盘，先让用户看到四灯滑块。
+        // 先设置软键盘隐藏，再 show，避免部分 ROM 在 show 后设置不生效。
         d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
+        trackDialog(d);
+        d.show();
+        attachDialogButtons(d);
 
         if (hadModule) {
             d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(
                     new View.OnClickListener() {
                         @Override
                         public void onClick(View v) {
-                            boolean active = isModuleActive("w" + type);
-                            workTimingOn[type] = false;
-                            moduleOrder.remove("w" + type);
-                            if (active) selectFallbackModule();
-                            save();
-                            refreshAll();
+                            deleteModuleToken("w" + type);
                             Toast.makeText(MainActivity.this, "已移除模块", Toast.LENGTH_SHORT).show();
                             d.dismiss();
                             closeTypeDev(dev);
@@ -1109,6 +1203,7 @@ public class MainActivity extends Activity {
                         if (!moduleOrder.contains("w" + type)) {
                             moduleOrder.add("w" + type);
                         }
+                        buildEffects();
                         applyWorkMode(type);
                         Toast.makeText(MainActivity.this,
                                 (hadModule ? "已更新并应用模块：" : "已添加并应用模块：") + n,
@@ -1151,7 +1246,7 @@ public class MainActivity extends Activity {
                     mode = base == 11 ? 0 : base;
                 }
                 save();
-                refreshAll();
+                refreshState();
             }
         });
         attachTap(stageOnChip, Haptics.LIGHT);
@@ -1191,6 +1286,9 @@ public class MainActivity extends Activity {
         add.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                long now = SystemClock.uptimeMillis();
+                if (now - lastStageAddAt < 500L) return;
+                lastStageAddAt = now;
                 if (stages.size() >= 8) {
                     Toast.makeText(MainActivity.this, "最多 8 段", Toast.LENGTH_SHORT).show();
                     return;
@@ -1204,7 +1302,8 @@ public class MainActivity extends Activity {
                     mode = base == 11 ? 0 : base;
                 }
                 save();
-                refreshAll();
+                buildStages();
+                refreshState();
             }
         });
         attachTap(add, Haptics.MEDIUM);
@@ -1215,6 +1314,7 @@ public class MainActivity extends Activity {
     }
 
     private void buildAdvanced() {
+        advancedBuilt = true;
         advPanel.removeAllViews();
         LinearLayout card = ui.card();
         card.addView(ui.eyebrow("硬件参数"));
@@ -1268,7 +1368,7 @@ public class MainActivity extends Activity {
         });
         card.addView(s2, ui.lp(-1, -2, 8, 0));
 
-        TextView stopBtn = ui.chip("停止执行器（归还系统控制）", false);
+        stopBtn = ui.chip("停止执行器（归还系统控制）", false);
         stopBtn.setTextSize(12.5f);
         stopBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -1289,7 +1389,7 @@ public class MainActivity extends Activity {
         advPanel.addView(stopBtn, ui.lp(-1, ui.dp(42), 0, 0));
 
         // 本地体检包入口：只在高级参数里，生成、复制、保存、分享都由用户手动触发。
-        TextView packBtn = ui.chip("生成本地体检包", false);
+        packBtn = ui.chip("生成本地体检包", false);
         packBtn.setTextSize(12.5f);
         packBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -1312,14 +1412,21 @@ public class MainActivity extends Activity {
         versionInfoText.setLineSpacing(0, 1.15f);
         advPanel.addView(versionInfoText, ui.lp(-1, -2, 12, 0));
         updateVersionInfoUi(HaloStatus.parse(null), false);
+        syncRootBusyUi();
+        syncHealthPackUi();
+        if (statusSnapshotValid) applyStatusUi(statusSnapshotFresh, statusSnapshotRaw);
     }
 
     // ---------------- 本地体检包 ----------------
 
     /** 后台采集（root 只读读取可能等待授权），完成后弹预览；不自动上传、不自动分享。 */
     private void generateHealthPack() {
-        if (healthReportGenerating) return;
+        if (healthReportGenerating) {
+            Toast.makeText(this, "正在生成，请稍候", Toast.LENGTH_SHORT).show();
+            return;
+        }
         healthReportGenerating = true;
+        syncHealthPackUi();
         Toast.makeText(this, "正在生成本地体检包…", Toast.LENGTH_SHORT).show();
         final Context app = getApplicationContext();
         new Thread(new Runnable() {
@@ -1343,6 +1450,7 @@ public class MainActivity extends Activity {
                         MainActivity active = activeHealthActivity == null
                                 ? null : activeHealthActivity.get();
                         if (active != null && !active.isFinishing() && !active.isDestroyed()) {
+                            active.syncHealthPackUi();
                             active.consumeHealthReport();
                         }
                     }
@@ -1443,6 +1551,11 @@ public class MainActivity extends Activity {
     }
 
     private void saveHealthPack(String report) {
+        if (healthSaving) {
+            Toast.makeText(this, "正在保存，请稍候", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        healthSaving = true;
         final Context app = getApplicationContext();
         final String text = report;
         new Thread(new Runnable() {
@@ -1458,6 +1571,7 @@ public class MainActivity extends Activity {
                 final String savedError = error;
                 HEALTH_UI.post(new Runnable() {
                     @Override public void run() {
+                        healthSaving = false;
                         if (savedWhere != null) {
                             Toast.makeText(app, "已保存：" + savedWhere, Toast.LENGTH_LONG).show();
                         } else {
@@ -1566,7 +1680,8 @@ public class MainActivity extends Activity {
         }
         repairLastMode();
         save();
-        refreshAll();
+        buildEffects();
+        refreshState();
     }
 
     private void confirmRestoreModules() {
@@ -1681,7 +1796,8 @@ public class MainActivity extends Activity {
         normalizeBaseMode();
         repairLastMode();
         save();
-        refreshAll();
+        buildEffects();
+        refreshState();
     }
 
     private void confirmDeleteModule(final String token, final String name) {
@@ -1741,7 +1857,8 @@ public class MainActivity extends Activity {
                             return;
                         }
                         save();
-                        refreshAll();
+                        buildEffects();
+                        refreshState();
                     }
                 })
                 .setNegativeButton("取消", null));
@@ -1805,6 +1922,7 @@ public class MainActivity extends Activity {
                 cell.setOnLongClickListener(new View.OnLongClickListener() {
                     @Override
                     public boolean onLongClick(View v) {
+                        Fx.noteLongPress(v);
                         Haptics.tap(MainActivity.this, Haptics.HEAVY);
                         showModuleActions(cellToken);
                         return true;
@@ -1822,7 +1940,7 @@ public class MainActivity extends Activity {
                             mode = cellMode;
                             if (mode != 11) lastMode = mode;
                             save();
-                            refreshAll();
+                            refreshState();
                         }
                     }
                 });
@@ -1869,23 +1987,44 @@ public class MainActivity extends Activity {
                 } else {
                     on = !workModeOn && cellMode == mode;
                 }
-                cell.setBackground(cellBg(on));
+                GradientDrawable bg;
+                android.graphics.drawable.Drawable cur = cell.getBackground();
+                if (cur instanceof GradientDrawable) {
+                    bg = (GradientDrawable) cur;
+                } else {
+                    bg = new GradientDrawable();
+                    bg.setCornerRadius(ui.dp(16));
+                    cell.setBackground(bg);
+                }
+                if (on) {
+                    bg.setColors(new int[]{Ui.SELECT_A, Ui.SELECT_B});
+                    bg.setStroke(ui.dp(1.4f), Ui.PINK);
+                } else {
+                    bg.setColors(new int[]{Ui.INSET, Ui.INSET});
+                    bg.setStroke(ui.dp(1), Ui.HAIRLINE);
+                }
+                bg.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
                 TextView n = (TextView) cell.getChildAt(0);
-                n.setTextColor(on ? 0xFFFFFFFF : Ui.TEXT);
+                int nameColor = on ? 0xFFFFFFFF : Ui.TEXT;
+                if (n.getCurrentTextColor() != nameColor) n.setTextColor(nameColor);
                 if (cell.getChildCount() > 1 && cell.getChildAt(1) instanceof TextView) {
                     // 选中格背景是粉紫强调色（浅色下为不透明深色），描述用半透明白，避免 Ui.FAINT 糊在底色上。
-                    ((TextView) cell.getChildAt(1)).setTextColor(on ? 0xCCFFFFFF : Ui.FAINT);
+                    TextView desc = (TextView) cell.getChildAt(1);
+                    int descColor = on ? 0xCCFFFFFF : Ui.FAINT;
+                    if (desc.getCurrentTextColor() != descColor) desc.setTextColor(descColor);
                 }
             }
         }
         if (effCurrent != null) {
+            String text;
             if (mode == 11) {
-                effCurrent.setText("已关闭");
+                text = "已关闭";
             } else if (workModeOn) {
-                effCurrent.setText(workModeLabel());
+                text = workModeLabel();
             } else {
-                effCurrent.setText(EFF_NAME[idxOf(mode)]);
+                text = EFF_NAME[idxOf(mode)];
             }
+            if (!text.contentEquals(effCurrent.getText())) effCurrent.setText(text);
         }
     }
 
@@ -1899,6 +2038,7 @@ public class MainActivity extends Activity {
             wrap.setOrientation(LinearLayout.VERTICAL);
             wrap.setGravity(Gravity.CENTER_HORIZONTAL);
             TextView dot = ui.lampDot(pos, cols[idx], false);
+            lampDots[pos] = dot;
             dot.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -1914,6 +2054,7 @@ public class MainActivity extends Activity {
                     pickColor(idx);
                 }
             });
+            attachTap(label, Haptics.LIGHT);
             wrap.addView(label, ui.lp(-2, -2, 3, 0));
             lampRow.addView(wrap, new LinearLayout.LayoutParams(0, ui.dp(66), 1f));
         }
@@ -1921,7 +2062,18 @@ public class MainActivity extends Activity {
 
     private void refreshLamps() {
         if (lampRow == null) return;
-        buildLamps();
+        boolean ready = true;
+        for (int i = 0; i < 4; i++) if (lampDots[i] == null) ready = false;
+        if (!ready) {
+            buildLamps();
+            return;
+        }
+        for (int pos = 0; pos < 4; pos++) {
+            int idx = LAMP_DISPLAY_ORDER[pos];
+            TextView dot = lampDots[pos];
+            dot.setTextColor(Ui.lampTextColor(cols[idx]));
+            dot.setBackground(ui.lampBg(cols[idx], false));
+        }
     }
 
     private void pickColor(final int i) {
@@ -1929,7 +2081,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPick(int c) {
                 cols[i] = c;
-                refreshAll();
+                refreshColorState();
                 save();
             }
         }));
@@ -1995,11 +2147,15 @@ public class MainActivity extends Activity {
             row.addView(txt, tlp);
 
             TextView del = ui.text("✕", 15f, Ui.FAINT);
+            del.setContentDescription("删除第 " + (idx + 1) + " 段");
             del.setPadding(ui.dp(12), ui.dp(4), ui.dp(10), ui.dp(4));
             attachTap(del, Haptics.HEAVY);
             del.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
+                    long now = SystemClock.uptimeMillis();
+                    if (now - lastStageDeleteAt < 500L) return;
+                    lastStageDeleteAt = now;
                     stages.remove(idx);
                     save();
                     buildStages();
@@ -2160,8 +2316,9 @@ public class MainActivity extends Activity {
                 .setPositiveButton("保存", null)
                 .setNegativeButton("取消", null);
         final AlertDialog d = b.create();
-        activeDialogs.add(d);
+        trackDialog(d);
         d.show();
+        attachDialogButtons(d);
 
         final Runnable updateEffectLabel = new Runnable() {
             @Override
@@ -2310,6 +2467,9 @@ public class MainActivity extends Activity {
     // ---------------- 试听 ----------------
 
     private void toggleTour() {
+        long now = SystemClock.uptimeMillis();
+        if (now - lastTourToggleAt < 450L) return;
+        lastTourToggleAt = now;
         if (tourRunning) {
             stopTour();
             return;
@@ -2390,7 +2550,7 @@ public class MainActivity extends Activity {
         mode = modes.get(n % modes.size());
         if (mode != 11) lastMode = mode;
         save();
-        refreshAll();
+        refreshState();
         if (tourNext != null) uiThread.removeCallbacks(tourNext);
         tourNext = new Runnable() {
             @Override
@@ -2458,6 +2618,9 @@ public class MainActivity extends Activity {
     }
 
     private void applyStatusUi(boolean fresh, String s) {
+        statusSnapshotValid = true;
+        statusSnapshotFresh = fresh;
+        statusSnapshotRaw = s;
         // 状态 JSON 的宽松读取在 HaloStatus（纯 Java，有单测）；这里只保留显示语义。
         HaloStatus st = HaloStatus.parse(fresh ? s : null);
         boolean attached = st.attached == 1;
@@ -2472,12 +2635,22 @@ public class MainActivity extends Activity {
         if (statusText != null) {
             int textColor = !live ? Ui.FAINT
                     : (!verified ? Ui.WARN : (applied ? Ui.GREEN : Ui.WARN));
-            statusText.setTextColor(textColor);
+            if (statusText.getCurrentTextColor() != textColor) {
+                statusText.setTextColor(textColor);
+            }
             setStatusLine(base, live, st);
         }
         updateVersionInfoUi(st, live);
         if (connectRow != null) {
-            connectRow.setVisibility(live ? View.GONE : View.VISIBLE);
+            int target = live ? View.GONE : View.VISIBLE;
+            if (connectRow.getVisibility() != target) {
+                if (connectRow.isAttachedToWindow() && connectRow.getParent() instanceof ViewGroup) {
+                    TransitionManager.beginDelayedTransition(
+                            (ViewGroup) connectRow.getParent(),
+                            new AutoTransition().setDuration(180));
+                }
+                connectRow.setVisibility(target);
+            }
         }
     }
 
@@ -2488,6 +2661,9 @@ public class MainActivity extends Activity {
     private void setStatusLine(String base, boolean live, HaloStatus st) {
         String running = st == null ? null : st.hookVersion;
         String text = HaloStatus.statusText(base, live, running, builtinHookVersion);
+        if (text == null) return;
+        CharSequence old = statusText.getText();
+        if (old != null && TextUtils.equals(old, text)) return;
         int nl = text == null ? -1 : text.indexOf('\n');
         if (nl < 0) {
             statusText.setText(text);
@@ -2507,21 +2683,30 @@ public class MainActivity extends Activity {
         if (versionInfoText == null) return;
         String running = live && st != null ? st.hookVersion : null;
         String proto = live && st != null ? st.proto : null;
-        versionInfoText.setText(HaloStatus.versionInfoText(
-                appVersionLabel, builtinHookVersion, running, proto, live));
+        String text = HaloStatus.versionInfoText(
+                appVersionLabel, builtinHookVersion, running, proto, live);
+        CharSequence old = versionInfoText.getText();
+        if (old == null || !text.contentEquals(old)) versionInfoText.setText(text);
     }
 
     private void setDotColor(int c) {
         if (statusDot == null) return;
-        GradientDrawable g = new GradientDrawable();
-        g.setShape(GradientDrawable.OVAL);
-        g.setColor(c);
-        statusDot.setBackground(g);
+        if (dotBg == null) {
+            dotBg = new GradientDrawable();
+            dotBg.setShape(GradientDrawable.OVAL);
+            statusDot.setBackground(dotBg);
+        }
+        if (lastDotColor == c) return;
+        dotBg.setColor(c);
+        lastDotColor = c;
     }
 
     private File statusFile() {
-        File d = getExternalFilesDir(null);
-        return d == null ? null : new File(d, "halo_status.json");
+        if (statusFileCache == null) {
+            File d = getExternalFilesDir(null);
+            if (d != null) statusFileCache = new File(d, "halo_status.json");
+        }
+        return statusFileCache;
     }
 
     // ---------------- 数据 ----------------
@@ -2775,12 +2960,32 @@ public class MainActivity extends Activity {
     }
 
     private void syncRootBusyUi() {
-        if (connectBtn == null) return;
-        if (RootOps.isBusy()) {
-            connectBtn.setText(RootOps.isStopping() ? "停止中…" : "启动中…");
-        } else {
-            connectBtn.setText("一键启动");
+        boolean busy = RootOps.isBusy();
+        boolean stopping = RootOps.isStopping();
+        if (connectBtn != null) {
+            connectBtn.setText(busy ? (stopping ? "停止中…" : "启动中…") : "一键启动");
+            connectBtn.setEnabled(!busy);
+            connectBtn.setAlpha(busy ? 0.55f : 1f);
         }
+        if (redeployBtn != null) {
+            redeployBtn.setText(busy
+                    ? (stopping ? "停止中…" : "启动中…") : "重装 / 重启执行器");
+            redeployBtn.setEnabled(!busy);
+            redeployBtn.setAlpha(busy ? 0.55f : 1f);
+        }
+        if (stopBtn != null) {
+            stopBtn.setText(busy
+                    ? (stopping ? "停止中…" : "处理中…") : "停止执行器（归还系统控制）");
+            stopBtn.setEnabled(!busy);
+            stopBtn.setAlpha(busy ? 0.55f : 1f);
+        }
+    }
+
+    private void syncHealthPackUi() {
+        if (packBtn == null) return;
+        packBtn.setEnabled(!healthReportGenerating);
+        packBtn.setAlpha(healthReportGenerating ? 0.55f : 1f);
+        packBtn.setText(healthReportGenerating ? "正在生成…" : "生成本地体检包");
     }
 
     private void syncPeriodControls() {
@@ -2794,18 +2999,30 @@ public class MainActivity extends Activity {
 
     // ---------------- 刷新 ----------------
 
-    private void refreshAll() {
+    /** 只刷新状态相关控件，不重建任何列表/卡片；用于效果、开关、试听等常规交互。 */
+    private void refreshState() {
         if (preview != null) preview.setState(cols, bright, mode, periodMs);
         if (power != null && power.isChecked() != (mode != 11)) {
             power.setChecked(mode != 11);
         }
-        if (previewCap != null) previewCap.setText(capText());
-        buildEffects();
-        refreshLamps();
-        if (speedVal != null) speedVal.setText(speedLabel());
-        if (brightVal != null) brightVal.setText(brightAll + "%");
+        setTextIfChanged(previewCap, capText());
+        refreshEffects();
+        setTextIfChanged(speedVal, speedLabel());
+        setTextIfChanged(brightVal, brightAll + "%");
         updateStageOnChip();
-        buildStages();
+    }
+
+    private static void setTextIfChanged(TextView v, CharSequence text) {
+        if (v == null || text == null) return;
+        CharSequence old = v.getText();
+        if (old != null && TextUtils.equals(old, text)) return;
+        v.setText(text);
+    }
+
+    /** 取色只影响预览和四颗灯，不需要重建效果网格和多段。 */
+    private void refreshColorState() {
+        if (preview != null) preview.setState(cols, bright, mode, periodMs);
+        refreshLamps();
     }
 
     private String capText() {
