@@ -23,6 +23,16 @@ public final class Fx {
             new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<View, Boolean> LONG_PRESSED =
             new java.util.WeakHashMap<>();
+    private static final long SPRING_DURATION_MS = 1000L;
+    public static final int STYLE_BUTTON = 0;
+    public static final int STYLE_CARD = 1;
+    public static final int STYLE_SMALL = 2;
+    public static final int STYLE_NONE = 3;
+    private static final float BUTTON_PRESS_SCALE = 1.14f;
+    private static final float CARD_PRESS_SCALE = 1.09f;
+    private static final float SMALL_PRESS_SCALE = 1.15f;
+    private static final float MIN_SAFE_SCALE = 0.80f;
+    private static final float MAX_SAFE_SCALE = 1.20f;
 
     private static void cancelOnDetach(final View v, final ValueAnimator a) {
         final View.OnAttachStateChangeListener l = new View.OnAttachStateChangeListener() {
@@ -64,17 +74,26 @@ public final class Fx {
 
         final float[] state = st;
         final ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
-        a.setDuration(700);
+        a.setDuration(SPRING_DURATION_MS);
         a.addUpdateListener(an -> {
             long now = SystemClock.uptimeMillis();
             float dt = state[2] == 0f ? 1f / 60f
                     : Math.min(0.05f, (now - state[2]) / 1000f);
             state[2] = now;
-            for (int i = 0; i < 2; i++) {
-                float acc = -k * (state[0] - to) - c * state[1];
-                state[1] += acc * dt;
-                state[0] += state[1] * dt;
+            // 硬弹簧在低帧率下大步长会数值发散；拆成 <=8ms 的小步再积分。
+            if (dt <= 0f || Float.isNaN(dt) || Float.isInfinite(dt)) dt = 1f / 60f;
+            int steps = Math.max(1, (int) Math.ceil(dt / 0.008f));
+            float h = dt / steps;
+            for (int s = 0; s < steps; s++) {
+                for (int i = 0; i < 2; i++) {
+                    float acc = -k * (state[0] - to) - c * state[1];
+                    state[1] += acc * h;
+                    state[0] += state[1] * h;
+                }
             }
+            if (Float.isNaN(state[0]) || Float.isInfinite(state[0])) state[0] = to;
+            if (Float.isNaN(state[1]) || Float.isInfinite(state[1])) state[1] = 0f;
+            state[0] = Math.max(MIN_SAFE_SCALE, Math.min(MAX_SAFE_SCALE, state[0]));
             v.setScaleX(state[0]);
             v.setScaleY(state[0]);
             if (Math.abs(state[0] - to) < 0.001f && Math.abs(state[1]) < 0.02f) {
@@ -109,27 +128,53 @@ public final class Fx {
         a.start();
     }
 
-    /** 按下：快速收缩（硬弹簧、强阻尼）。 */
+    /** 按下：交互式玻璃的按压是轻轻鼓起来，不是按瘪。 */
     public static void press(final View v) {
-        springScale(v, v.getScaleX(), 0.93f, 900f, 46f);
+        press(v, STYLE_BUTTON);
     }
 
-    /** 松手：回弹（弹簧略软，有轻微过冲）。 */
+    public static void press(final View v, final int style) {
+        if (style == STYLE_NONE) return;
+        if (style == STYLE_CARD) {
+            springScale(v, v.getScaleX(), CARD_PRESS_SCALE, 550f, 35f);
+        } else if (style == STYLE_SMALL) {
+            springScale(v, v.getScaleX(), SMALL_PRESS_SCALE, 550f, 35f);
+        } else {
+            springScale(v, v.getScaleX(), BUTTON_PRESS_SCALE, 550f, 35f);
+        }
+    }
+
+    /** 松手：快速回到原大小，玻璃按钮只轻轻描一下边就稳住。 */
     public static void release(final View v) {
-        springScale(v, v.getScaleX(), 1f, 520f, 28f);
+        release(v, STYLE_BUTTON);
+    }
+
+    public static void release(final View v, final int style) {
+        if (style == STYLE_NONE) return;
+        if (style == STYLE_CARD) {
+            springScale(v, v.getScaleX(), 1f, 250f, 17f);
+        } else if (style == STYLE_SMALL) {
+            springScale(v, v.getScaleX(), 1f, 250f, 17f);
+        } else {
+            springScale(v, v.getScaleX(), 1f, 250f, 17f);
+        }
     }
 
     /** 给一个可点击 View 接上按压回弹 + 触觉反馈；自己实现 OnTouch，返回 false 不抢点击。 */
     public static void pressable(final View v, final int hapticLevel) {
+        pressable(v, hapticLevel, STYLE_BUTTON);
+    }
+
+    public static void pressable(final View v, final int hapticLevel, final int style) {
         v.setOnTouchListener(new View.OnTouchListener() {
             @Override
             public boolean onTouch(View view, MotionEvent e) {
                 int a = e.getActionMasked();
                 if (a == MotionEvent.ACTION_DOWN) {
                     LONG_PRESSED.remove(view);
-                    if (view.isEnabled()) press(view);
+                    if (view.isEnabled()) press(view, style);
                 } else if (a == MotionEvent.ACTION_UP) {
-                    release(view);
+                    release(view, style);
                     Boolean longPressed = LONG_PRESSED.remove(view);
                     if (view.isEnabled()) {
                         float x = e.getX(), y = e.getY();
@@ -140,7 +185,7 @@ public final class Fx {
                         }
                     }
                 } else if (a == MotionEvent.ACTION_CANCEL) {
-                    release(view);
+                    release(view, style);
                     LONG_PRESSED.remove(view);
                 }
                 return false;

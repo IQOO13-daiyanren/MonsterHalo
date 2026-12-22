@@ -11,6 +11,7 @@ package com.monsterhalo;
 
 import com.monsterhalo.pub.R;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
@@ -41,12 +42,17 @@ import android.text.style.RelativeSizeSpan;
 import android.transition.AutoTransition;
 import android.transition.TransitionManager;
 import android.view.Gravity;
+import android.view.DragEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.view.animation.Interpolator;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -158,6 +164,28 @@ public class MainActivity extends Activity {
     private LinearLayout stageRow;
     private LinearLayout stageBar;
     private LinearLayout advPanel;
+    private LinearLayout contentRoot;
+    private View entranceHeader;
+    private View entrancePreviewCard;
+    private View entrancePowerCard;
+    private View entranceEffectCard;
+    private View entranceStageCard;
+    private ViewTreeObserver.OnPreDrawListener entrancePreDraw;
+    private boolean entranceRunning;
+    private static final String MODULE_DRAG_LABEL = "MonsterHaloModule";
+    private boolean moduleDragging;
+    private String moduleDragToken;
+    private List<String> moduleDragOriginal;
+    private List<String> moduleDragOrder;
+    private View moduleDragTrash;
+    private GradientDrawable moduleDragTrashBg;
+    private boolean moduleDragOverTrash;
+    private static final Interpolator ENTRANCE_HEADER_SPRING =
+            new SpringInterpolator(0.68f, 0.9f);
+    private static final Interpolator ENTRANCE_PREVIEW_SPRING =
+            new SpringInterpolator(0.52f, 1.0f);
+    private static final Interpolator ENTRANCE_CARD_SPRING =
+            new SpringInterpolator(0.62f, 0.95f);
     private TextView speedVal;
     private TextView brightVal;
     private TextView stageOnChip;
@@ -206,6 +234,7 @@ public class MainActivity extends Activity {
         load();
         buildUi();
         refreshState();
+        prepareEntranceAnimation(b == null);
     }
 
     @Override
@@ -217,6 +246,8 @@ public class MainActivity extends Activity {
         // 深浅色切换就地重建主界面，不销毁 Activity，已打开的弹窗和未保存编辑保留。
         // 先按新配置重新应用 Activity 主题，后续新建的 AlertDialog 才会使用新配色。
         setTheme(R.style.Theme_MonsterHalo);
+        finishEntranceAnimation();
+        cancelModuleDrag();
         int savedScroll = mainScroll != null ? mainScroll.getScrollY() : 0;
         Ui.applySystemBars(this);
         ui = new Ui(this);
@@ -257,6 +288,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         activityResumed = false;
+        finishEntranceAnimation();
+        cancelModuleDrag();
         updatePreviewAnimation();
         stopTour();
         uiThread.removeCallbacks(statusTick);
@@ -274,6 +307,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        finishEntranceAnimation();
+        cancelModuleDrag();
         stopTour();
         if (tourNext != null) { uiThread.removeCallbacks(tourNext); tourNext = null; }
         flushSave();
@@ -381,7 +416,19 @@ public class MainActivity extends Activity {
 
     /** 按下缩放 + 松手回弹 + 震动。OnTouchListener 返回 false，不影响原来的点击逻辑。 */
     private void attachTap(final View v, final int level) {
-        Fx.pressable(v, level);
+        Fx.pressable(v, level, Fx.STYLE_BUTTON);
+    }
+
+    private void attachCardTap(final View v, final int level) {
+        Fx.pressable(v, level, Fx.STYLE_CARD);
+    }
+
+    private void attachSmallTap(final View v, final int level) {
+        Fx.pressable(v, level, Fx.STYLE_SMALL);
+    }
+
+    private void attachHapticTap(final View v, final int level) {
+        Fx.pressable(v, level, Fx.STYLE_NONE);
     }
 
     /** 滑杆拖动时的轻震，70ms 节流，避免滴滴滴。 */
@@ -549,8 +596,10 @@ public class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(ui.dp(18), ui.dp(30), ui.dp(18), ui.dp(36));
         sv.addView(root, new ViewGroup.LayoutParams(-1, -2));
+        contentRoot = root;
 
-        root.addView(header(), ui.lp(-1, -2, 0, 18));
+        entranceHeader = header();
+        root.addView(entranceHeader, ui.lp(-1, -2, 0, 18));
         retrySave = ui.chip("设置未保存 · 点此重试", false);
         retrySave.setTextColor(Ui.WARN);
         retrySave.setOnClickListener(v -> retrySaveNow());
@@ -570,13 +619,17 @@ public class MainActivity extends Activity {
         root.addView(redeployBtn, ui.lp(-1, ui.dp(48), 0, 10));
 
         root.addView(connectBar(), ui.lp(-1, -2, 0, 10));
-        root.addView(previewCard(), ui.lp(-1, -2, 0, 8));
+        entrancePreviewCard = previewCard();
+        root.addView(entrancePreviewCard, ui.lp(-1, -2, 0, 8));
         previewCap = ui.text("", 12f, Ui.SUB);
         previewCap.setGravity(Gravity.CENTER);
         root.addView(previewCap, ui.lp(-1, -2, 0, 12));
-        root.addView(powerCard(), ui.lp(-1, -2, 0, 12));
-        root.addView(effectCard(), ui.lp(-1, -2, 0, 12));
-        root.addView(stageCard(), ui.lp(-1, -2, 0, 12));
+        entrancePowerCard = powerCard();
+        root.addView(entrancePowerCard, ui.lp(-1, -2, 0, 12));
+        entranceEffectCard = effectCard();
+        root.addView(entranceEffectCard, ui.lp(-1, -2, 0, 12));
+        entranceStageCard = stageCard();
+        root.addView(entranceStageCard, ui.lp(-1, -2, 0, 12));
 
         tourBtn = ui.chip(tourRunning ? "停止试听" : "试听全部效果", false);
         if (tourRunning) styleChip(tourBtn, true);
@@ -642,6 +695,111 @@ public class MainActivity extends Activity {
 
         setContentView(sv);
         if (statusSnapshotValid) applyStatusUi(statusSnapshotFresh, statusSnapshotRaw);
+        ensureModuleDragTrash();
+    }
+
+    // ---------------- 开场 ----------------
+
+    private void prepareEntranceAnimation(boolean allow) {
+        if (!allow || !ValueAnimator.areAnimatorsEnabled()) return;
+        if (contentRoot == null || mainScroll == null || preview == null
+                || entranceHeader == null || entrancePreviewCard == null
+                || entrancePowerCard == null || entranceEffectCard == null
+                || entranceStageCard == null || previewCap == null
+                || tourBtn == null || advToggle == null) {
+            return;
+        }
+        entranceRunning = true;
+        contentRoot.setAlpha(0f);
+        setEntranceStart(entranceHeader, -8f);
+        setEntranceStart(previewCap, 10f);
+        setEntranceStart(entrancePowerCard, 24f);
+        setEntranceStart(entranceEffectCard, 24f);
+        setEntranceStart(entranceStageCard, 24f);
+        setEntranceStart(tourBtn, 14f);
+        setEntranceStart(advToggle, 14f);
+        entrancePreviewCard.setAlpha(0f);
+        entrancePreviewCard.setTranslationY(ui.dp(36));
+        entrancePreviewCard.setScaleX(0.88f);
+        entrancePreviewCard.setScaleY(0.88f);
+        entrancePreDraw = new ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                if (entrancePreDraw != null) {
+                    ViewTreeObserver vto = mainScroll != null
+                            ? mainScroll.getViewTreeObserver() : null;
+                    if (vto != null && vto.isAlive()) vto.removeOnPreDrawListener(entrancePreDraw);
+                    entrancePreDraw = null;
+                }
+                startEntranceAnimation();
+                return true;
+            }
+        };
+        mainScroll.getViewTreeObserver().addOnPreDrawListener(entrancePreDraw);
+    }
+
+    private void setEntranceStart(View v, float offsetDp) {
+        if (v == null) return;
+        v.setAlpha(0f);
+        v.setTranslationY(ui.dp(offsetDp));
+    }
+
+    private void startEntranceAnimation() {
+        if (!entranceRunning) return;
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            finishEntranceAnimation();
+            return;
+        }
+        if (contentRoot != null) {
+            contentRoot.animate().alpha(1f).setDuration(460L)
+                    .setInterpolator(new DecelerateInterpolator(1.8f)).start();
+        }
+        animateEntranceView(entranceHeader, 60L, 620L, ENTRANCE_HEADER_SPRING);
+        if (entrancePreviewCard != null) {
+            entrancePreviewCard.animate().alpha(1f).translationY(0f)
+                    .scaleX(1f).scaleY(1f)
+                    .setStartDelay(150L).setDuration(1000L)
+                    .setInterpolator(ENTRANCE_PREVIEW_SPRING).start();
+        }
+        animateEntranceView(previewCap, 760L, 520L, ENTRANCE_CARD_SPRING);
+        animateEntranceView(entrancePowerCard, 880L, 640L, ENTRANCE_CARD_SPRING);
+        animateEntranceView(entranceEffectCard, 1000L, 640L, ENTRANCE_CARD_SPRING);
+        animateEntranceView(entranceStageCard, 1120L, 640L, ENTRANCE_CARD_SPRING);
+        animateEntranceView(tourBtn, 1280L, 520L, ENTRANCE_CARD_SPRING);
+        animateEntranceView(advToggle, 1370L, 520L, ENTRANCE_CARD_SPRING);
+        if (preview != null) preview.playLightsEntrance(280L);
+    }
+
+    private void animateEntranceView(View v, long delay, long duration, Interpolator interpolator) {
+        if (v == null) return;
+        v.animate().alpha(1f).translationY(0f)
+                .setStartDelay(delay).setDuration(duration)
+                .setInterpolator(interpolator).start();
+    }
+
+    private void finishEntranceAnimation() {
+        if (entrancePreDraw != null) {
+            ViewTreeObserver vto = mainScroll != null ? mainScroll.getViewTreeObserver() : null;
+            if (vto != null && vto.isAlive()) vto.removeOnPreDrawListener(entrancePreDraw);
+            entrancePreDraw = null;
+        }
+        if (!entranceRunning) return;
+        entranceRunning = false;
+        View[] views = {
+                contentRoot, entranceHeader, entrancePreviewCard, previewCap,
+                entrancePowerCard, entranceEffectCard, entranceStageCard,
+                tourBtn, advToggle
+        };
+        for (View v : views) {
+            if (v == null) continue;
+            v.animate().cancel();
+            v.setAlpha(1f);
+            v.setTranslationY(0f);
+        }
+        if (entrancePreviewCard != null) {
+            entrancePreviewCard.setScaleX(1f);
+            entrancePreviewCard.setScaleY(1f);
+        }
+        if (preview != null) preview.finishLightsEntrance();
     }
 
     private View header() {
@@ -762,7 +920,7 @@ public class MainActivity extends Activity {
                 refreshState();
             }
         });
-        attachTap(power, Haptics.MEDIUM);
+        attachCardTap(power, Haptics.MEDIUM);
         row.addView(power);
 
         card.addView(row);
@@ -783,6 +941,11 @@ public class MainActivity extends Activity {
 
         effRow = new LinearLayout(this);
         effRow.setOrientation(LinearLayout.VERTICAL);
+        effRow.setOnDragListener(new View.OnDragListener() {
+            @Override public boolean onDrag(View v, DragEvent event) {
+                return onModuleGridDrag(event);
+            }
+        });
         card.addView(effRow, ui.lp(-1, -2, 10, 0));
         buildEffects();
 
@@ -804,7 +967,7 @@ public class MainActivity extends Activity {
         attachTap(plus, Haptics.MEDIUM);
         card.addView(plus, ui.lp(-1, ui.dp(46), 8, 0));
 
-        TextView moduleHint = ui.text("长按模块可移动 / 删除", 10f, Ui.FAINT);
+        TextView moduleHint = ui.text("长按拖动排序 · 拖到底部删除", 10f, Ui.FAINT);
         moduleHint.setGravity(Gravity.CENTER);
         card.addView(moduleHint, ui.lp(-1, -2, 6, 0));
 
@@ -936,7 +1099,7 @@ public class MainActivity extends Activity {
             row.addView(action);
 
             if (usable) {
-                attachTap(row, Haptics.LIGHT);
+                attachCardTap(row, Haptics.LIGHT);
                 row.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -1826,63 +1989,11 @@ public class MainActivity extends Activity {
                 .setNegativeButton("取消", null));
     }
 
-    private void showModuleActions(final String token) {
-        final String name = moduleName(token);
-        final String[] items = {"上移", "下移", "移到最前", "移到最后", "删除"};
-        showDialog(new AlertDialog.Builder(this)
-                .setTitle(name)
-                .setItems(items, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        int idx = moduleOrder.indexOf(token);
-                        if (idx < 0) return;
-                        if (which == 0) {
-                            if (idx == 0) {
-                                Toast.makeText(MainActivity.this, "已经在最前", Toast.LENGTH_SHORT).show();
-                                return;
-                            }
-                            moduleOrder.set(idx, moduleOrder.get(idx - 1));
-                            moduleOrder.set(idx - 1, token);
-                        } else if (which == 1) {
-                            if (idx >= moduleOrder.size() - 1) {
-                                Toast.makeText(MainActivity.this, "已经在最后", Toast.LENGTH_SHORT).show();
-                                return;
-                            }
-                            moduleOrder.set(idx, moduleOrder.get(idx + 1));
-                            moduleOrder.set(idx + 1, token);
-                        } else if (which == 2) {
-                            if (idx == 0) {
-                                Toast.makeText(MainActivity.this, "已经在最前", Toast.LENGTH_SHORT).show();
-                                return;
-                            }
-                            moduleOrder.remove(idx);
-                            moduleOrder.add(0, token);
-                        } else if (which == 3) {
-                            if (idx >= moduleOrder.size() - 1) {
-                                Toast.makeText(MainActivity.this, "已经在最后", Toast.LENGTH_SHORT).show();
-                                return;
-                            }
-                            moduleOrder.remove(idx);
-                            moduleOrder.add(token);
-                        } else if (which == 4) {
-                            confirmDeleteModule(token, name);
-                            return;
-                        }
-                        save();
-                        buildEffects();
-                        refreshState();
-                    }
-                })
-                .setNegativeButton("取消", null));
-    }
-
     // ---------------- 效果网格 ----------------
 
     private TextView effCurrent;
 
-    private void buildEffects() {
-        effRow.removeAllViews();
-        int per = 4;
+    private List<String> visibleModuleTokens() {
         List<String> tokens = new ArrayList<String>();
         for (int i = 0; i < moduleOrder.size(); i++) {
             String token = moduleOrder.get(i);
@@ -1890,6 +2001,17 @@ public class MainActivity extends Activity {
             if (customType >= 0 && !workTimingOn[customType]) continue;
             if (isValidModuleToken(token)) tokens.add(token);
         }
+        return tokens;
+    }
+
+    private void buildEffects() {
+        if (moduleDragging) return;
+        renderEffectGrid(visibleModuleTokens(), null);
+    }
+
+    private void renderEffectGrid(List<String> tokens, String placeholderToken) {
+        effRow.removeAllViews();
+        int per = 4;
         int total = tokens.size();
         int rows = (total + per - 1) / per;
         for (int r = 0; r < rows; r++) {
@@ -1898,16 +2020,15 @@ public class MainActivity extends Activity {
             for (int c = 0; c < per; c++) {
                 int idx = r * per + c;
                 if (idx >= total) {
-                    View blank = new View(this);
-                    LinearLayout.LayoutParams lp =
-                            new LinearLayout.LayoutParams(0, ui.dp(60), 1f);
-                    int m = ui.dp(3);
-                    lp.setMargins(m, m, m, m);
-                    line.addView(blank, lp);
+                    addEffectBlank(line);
                     continue;
                 }
 
                 final String cellToken = tokens.get(idx);
+                if (cellToken.equals(placeholderToken)) {
+                    addEffectBlank(line);
+                    continue;
+                }
                 int presetMode = presetModeOf(cellToken);
                 boolean custom = presetMode < 0;
                 int customType = custom ? customTypeOf(cellToken) : -1;
@@ -1934,13 +2055,13 @@ public class MainActivity extends Activity {
                 d.setEllipsize(TextUtils.TruncateAt.END);
                 cell.addView(d, ui.lp(-2, -2, 3, 0));
 
-                attachTap(cell, cellMode == 11 ? Haptics.HEAVY : Haptics.LIGHT);
+                attachCardTap(cell, cellMode == 11 ? Haptics.HEAVY : Haptics.LIGHT);
                 cell.setOnLongClickListener(new View.OnLongClickListener() {
                     @Override
                     public boolean onLongClick(View v) {
                         Fx.noteLongPress(v);
                         Haptics.tap(MainActivity.this, Haptics.HEAVY);
-                        showModuleActions(cellToken);
+                        startModuleDrag(v, cellToken);
                         return true;
                     }
                 });
@@ -1970,6 +2091,236 @@ public class MainActivity extends Activity {
             effRow.addView(line);
         }
         refreshEffects();
+    }
+
+    private void addEffectBlank(LinearLayout line) {
+        View blank = new View(this);
+        LinearLayout.LayoutParams lp =
+                new LinearLayout.LayoutParams(0, ui.dp(60), 1f);
+        int m = ui.dp(3);
+        lp.setMargins(m, m, m, m);
+        line.addView(blank, lp);
+    }
+
+    // ---------------- 模块拖动排序 ----------------
+
+    private boolean isModuleDrag(DragEvent event) {
+        ClipDescription desc = event.getClipDescription();
+        return desc != null && MODULE_DRAG_LABEL.contentEquals(desc.getLabel());
+    }
+
+    private void startModuleDrag(View cell, String token) {
+        if (moduleDragging) return;
+        List<String> visible = visibleModuleTokens();
+        if (!visible.contains(token)) return;
+        moduleDragging = true;
+        moduleDragToken = token;
+        moduleDragOriginal = new ArrayList<String>(visible);
+        moduleDragOrder = new ArrayList<String>(visible);
+        moduleDragOverTrash = false;
+        showModuleDragTrash();
+        ClipData data = ClipData.newPlainText(MODULE_DRAG_LABEL, token);
+        boolean started = cell.startDragAndDrop(data,
+                new View.DragShadowBuilder(cell), null, 0);
+        if (!started) {
+            cancelModuleDrag();
+            return;
+        }
+        // 原位置先留空，拖动时其他模块会围着空位移动。
+        renderEffectGrid(moduleDragOrder, moduleDragToken);
+    }
+
+    private boolean onModuleGridDrag(DragEvent event) {
+        int action = event.getAction();
+        if (action == DragEvent.ACTION_DRAG_STARTED) {
+            return isModuleDrag(event);
+        }
+        if (action == DragEvent.ACTION_DRAG_LOCATION) {
+            if (moduleDragging) updateModuleDragTarget(event.getX(), event.getY());
+            return true;
+        }
+        if (action == DragEvent.ACTION_DROP) {
+            if (moduleDragging) {
+                updateModuleDragTarget(event.getX(), event.getY());
+                commitModuleDrag();
+            }
+            return true;
+        }
+        if (action == DragEvent.ACTION_DRAG_ENDED) {
+            // 手指在网格外松开也算落在最后一个目标位置，不强行弹回。
+            if (moduleDragging) commitModuleDrag();
+            return true;
+        }
+        return true;
+    }
+
+    private void updateModuleDragTarget(float x, float y) {
+        if (!moduleDragging || moduleDragOrder == null || moduleDragToken == null) return;
+        int count = moduleDragOrder.size();
+        if (count == 0) return;
+        int target = moduleDragTargetIndex(x, y, count);
+        int from = moduleDragOrder.indexOf(moduleDragToken);
+        if (from < 0 || target == from) return;
+        moduleDragOrder.remove(from);
+        moduleDragOrder.add(target, moduleDragToken);
+        renderEffectGrid(moduleDragOrder, moduleDragToken);
+        Haptics.tap(this, Haptics.LIGHT);
+    }
+
+    private int moduleDragTargetIndex(float x, float y, int count) {
+        if (effRow == null || effRow.getChildCount() == 0) return 0;
+        int bestRow = 0;
+        float bestY = Float.MAX_VALUE;
+        for (int r = 0; r < effRow.getChildCount(); r++) {
+            View line = effRow.getChildAt(r);
+            float cy = (line.getTop() + line.getBottom()) / 2f;
+            float dy = Math.abs(y - cy);
+            if (dy < bestY) {
+                bestY = dy;
+                bestRow = r;
+            }
+        }
+        LinearLayout line = (LinearLayout) effRow.getChildAt(bestRow);
+        int bestCol = 0;
+        float bestX = Float.MAX_VALUE;
+        for (int c = 0; c < line.getChildCount(); c++) {
+            View slot = line.getChildAt(c);
+            float cx = (slot.getLeft() + slot.getRight()) / 2f;
+            float dx = Math.abs(x - cx);
+            if (dx < bestX) {
+                bestX = dx;
+                bestCol = c;
+            }
+        }
+        int idx = bestRow * 4 + bestCol;
+        if (idx < 0) idx = 0;
+        if (idx >= count) idx = count - 1;
+        return idx;
+    }
+
+    private void applyVisibleModuleOrder(List<String> newOrder) {
+        if (moduleDragOriginal == null || newOrder == null) return;
+        if (newOrder.size() != moduleDragOriginal.size()) return;
+        int j = 0;
+        for (int i = 0; i < moduleOrder.size(); i++) {
+            String token = moduleOrder.get(i);
+            if (!moduleDragOriginal.contains(token)) continue;
+            if (j >= newOrder.size()) return;
+            moduleOrder.set(i, newOrder.get(j++));
+        }
+    }
+
+    private void commitModuleDrag() {
+        if (!moduleDragging) return;
+        applyVisibleModuleOrder(moduleDragOrder);
+        moduleDragging = false;
+        moduleDragToken = null;
+        moduleDragOriginal = null;
+        moduleDragOrder = null;
+        moduleDragOverTrash = false;
+        hideModuleDragTrash();
+        save();
+        buildEffects();
+        refreshState();
+    }
+
+    private void cancelModuleDrag() {
+        boolean wasDragging = moduleDragging;
+        moduleDragging = false;
+        moduleDragToken = null;
+        moduleDragOriginal = null;
+        moduleDragOrder = null;
+        moduleDragOverTrash = false;
+        hideModuleDragTrash();
+        if (wasDragging) buildEffects();
+    }
+
+    private void ensureModuleDragTrash() {
+        if (moduleDragTrash == null) {
+            FrameLayout panel = new FrameLayout(this);
+            panel.setElevation(ui.dp(12));
+            panel.setClickable(false);
+            panel.setFocusable(false);
+            panel.setLongClickable(false);
+            panel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            panel.setAlpha(0f);
+            moduleDragTrashBg = new GradientDrawable();
+            panel.setBackground(moduleDragTrashBg);
+            TrashIconView icon = new TrashIconView(this);
+            FrameLayout.LayoutParams iconLp = new FrameLayout.LayoutParams(
+                    ui.dp(38), ui.dp(38), Gravity.CENTER);
+            panel.addView(icon, iconLp);
+            panel.setOnDragListener(new View.OnDragListener() {
+                @Override public boolean onDrag(View view, DragEvent event) {
+                    return onModuleTrashDrag(event);
+                }
+            });
+            moduleDragTrash = panel;
+        }
+        ViewGroup content = findViewById(android.R.id.content);
+        if (content instanceof FrameLayout && moduleDragTrash.getParent() == null) {
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(80),
+                    Gravity.BOTTOM);
+            ((FrameLayout) content).addView(moduleDragTrash, lp);
+        }
+    }
+
+    private void showModuleDragTrash() {
+        ensureModuleDragTrash();
+        if (moduleDragTrash != null) {
+            moduleDragTrash.setVisibility(View.VISIBLE);
+            moduleDragTrash.setAlpha(1f);
+        }
+        styleModuleDragTrash(false);
+    }
+
+    private void hideModuleDragTrash() {
+        if (moduleDragTrash != null) moduleDragTrash.setAlpha(0f);
+        moduleDragOverTrash = false;
+    }
+
+    private void styleModuleDragTrash(boolean hover) {
+        if (moduleDragTrashBg != null) {
+            moduleDragTrashBg.setColor(0xFFFF0000);
+        }
+    }
+
+    private boolean onModuleTrashDrag(DragEvent event) {
+        int action = event.getAction();
+        if (action == DragEvent.ACTION_DRAG_STARTED) {
+            return isModuleDrag(event);
+        }
+        if (action == DragEvent.ACTION_DRAG_ENTERED) {
+            if (moduleDragging) {
+                moduleDragOverTrash = true;
+                styleModuleDragTrash(true);
+            }
+            return true;
+        }
+        if (action == DragEvent.ACTION_DRAG_EXITED) {
+            moduleDragOverTrash = false;
+            styleModuleDragTrash(false);
+            return true;
+        }
+        if (action == DragEvent.ACTION_DROP) {
+            if (moduleDragging) dropModuleOnTrash();
+            return true;
+        }
+        if (action == DragEvent.ACTION_DRAG_ENDED) {
+            moduleDragOverTrash = false;
+            styleModuleDragTrash(false);
+            return true;
+        }
+        return true;
+    }
+
+    private void dropModuleOnTrash() {
+        if (!moduleDragging) return;
+        final String token = moduleDragToken;
+        final String name = moduleName(token);
+        cancelModuleDrag();
+        confirmDeleteModule(token, name);
     }
 
     private GradientDrawable cellBg(boolean on) {
@@ -2068,7 +2419,7 @@ public class MainActivity extends Activity {
                     pickColor(idx);
                 }
             });
-            attachTap(dot, Haptics.LIGHT);
+            attachSmallTap(dot, Haptics.LIGHT);
             wrap.addView(dot, new LinearLayout.LayoutParams(ui.dp(46), ui.dp(46)));
             TextView label = ui.text(LAMP_POSITION_NAME[pos], 10f, Ui.FAINT);
             label.setOnClickListener(new View.OnClickListener() {
@@ -2077,7 +2428,7 @@ public class MainActivity extends Activity {
                     pickColor(idx);
                 }
             });
-            attachTap(label, Haptics.LIGHT);
+            attachSmallTap(label, Haptics.LIGHT);
             wrap.addView(label, ui.lp(-2, -2, 3, 0));
             lampRow.addView(wrap, new LinearLayout.LayoutParams(0, ui.dp(66), 1f));
         }
@@ -2172,7 +2523,7 @@ public class MainActivity extends Activity {
             TextView del = ui.text("✕", 15f, Ui.FAINT);
             del.setContentDescription("删除第 " + (idx + 1) + " 段");
             del.setPadding(ui.dp(12), ui.dp(4), ui.dp(10), ui.dp(4));
-            attachTap(del, Haptics.HEAVY);
+            attachSmallTap(del, Haptics.HEAVY);
             del.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -2186,7 +2537,7 @@ public class MainActivity extends Activity {
             });
             row.addView(del);
 
-            attachTap(row, Haptics.LIGHT);
+            attachCardTap(row, Haptics.LIGHT);
             row.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -3146,6 +3497,35 @@ public class MainActivity extends Activity {
     }
 
     // ---------------- 便捷 SeekBar ----------------
+
+    /** 欠阻尼弹簧曲线：起始轻盈、末尾带一点回弹，再稳稳停住。 */
+    private static final class SpringInterpolator implements Interpolator {
+        private final double zeta;
+        private final double omega;
+        private final double omegaD;
+        private final double tail;
+
+        SpringInterpolator(float zeta, float cycles) {
+            this.zeta = zeta;
+            double w = 2.0 * Math.PI * cycles;
+            this.omega = w;
+            this.omegaD = w * Math.sqrt(1.0 - zeta * zeta);
+            this.tail = 1.0 - Math.exp(-zeta * w)
+                    * (Math.cos(omegaD) + zeta / Math.sqrt(1.0 - zeta * zeta)
+                    * Math.sin(omegaD));
+        }
+
+        @Override
+        public float getInterpolation(float input) {
+            if (input <= 0f) return 0f;
+            if (input >= 1f) return 1f;
+            double t = input;
+            double v = 1.0 - Math.exp(-zeta * omega * t)
+                    * (Math.cos(omegaD * t)
+                    + (zeta * omega / omegaD) * Math.sin(omegaD * t));
+            return (float) (v / tail);
+        }
+    }
 
     private abstract static class SimpleSeek implements SeekBar.OnSeekBarChangeListener {
         @Override

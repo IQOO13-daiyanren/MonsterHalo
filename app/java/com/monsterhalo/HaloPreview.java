@@ -1,5 +1,7 @@
 package com.monsterhalo;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.AssetManager;
@@ -20,7 +22,8 @@ import java.io.InputStream;
 /**
  * iQOO 13 后盖示意预览（不是硬件回读）；iQOO 15 理论适配版暂时沿用同一示意。
  *
- * 底图和光环遮罩全部从官方「气氛光效」页面截图里 1:1 抠出来：
+ * 底图和光环遮罩原始素材从官方「气氛光效」页面截图里 1:1 抠出（460×434），
+ * v24.7 起以预乘 alpha 做 2 倍 Lanczos 清晰化输出（920×868）：
  *   halo_phone.png        深色主题的机身 + 相机模组 + 四摄（官方原图，透明底）
  *   halo_phone_light.png  浅色主题的白色机身（同一张图重新着色）
  *   halo_ring0..3         光环按左上/右上/左下/右下四个灯位切开的遮罩
@@ -38,10 +41,11 @@ public class HaloPreview extends View {
     private static final float CARD_RATIO = 2.12f;   // 官方卡片 1028x485
     private static final float BODY_W = 0.4475f;     // 机身宽 / 卡片宽
     private static final float BODY_TOP = 0.105f;    // 机身顶 / 卡片高
-    private static final float RING_CX = 180.5f;     // 环中心（遮罩图坐标）
-    private static final float RING_CY = 182.0f;
-    private static final float SRC_W = 460f;
-    private static final float SRC_H = 434f;
+    private static final float RING_CX = 361.0f;     // 环中心（2 倍遮罩图坐标）
+    private static final float RING_CY = 364.0f;
+    private static final float RING_RADIUS = 292f;
+    private static final float SRC_W = 920f;
+    private static final float SRC_H = 868f;
 
     // 下标是角（0 左上、1 右上、2 左下、3 右下），值是颜色数据序号。
     private static final int[] LAMP_AT_CORNER = {1, 0, 2, 3};
@@ -68,6 +72,15 @@ public class HaloPreview extends View {
     private float ringCx, ringCy, ringHalf;
 
     private ValueAnimator anim;
+    private ValueAnimator lightsAnim;
+    private long lightsStartNs;
+    private boolean lightsIntro;
+    private static final int[] ENTRANCE_LAMP_ORDER = {1, 0, 3, 2};
+    private static final long ENTRANCE_STAGGER_MS = 160L;
+    private static final long ENTRANCE_RAMP_MS = 450L;
+    private static final long ENTRANCE_HOLD_MS = 1450L;
+    private static final long ENTRANCE_FADE_MS = 650L;
+    private static final long ENTRANCE_TOTAL_MS = ENTRANCE_HOLD_MS + ENTRANCE_FADE_MS;
     private boolean hostResumed;
     private boolean loaded;
     private double phase;
@@ -162,6 +175,53 @@ public class HaloPreview extends View {
         invalidate();
     }
 
+    /** 冷启动入场：四颗灯按显示顺序依次点亮，再过渡到正常状态。 */
+    public void playLightsEntrance() {
+        playLightsEntrance(0L);
+    }
+
+    public void playLightsEntrance(long delayMs) {
+        if (!ValueAnimator.areAnimatorsEnabled()) return;
+        if (lightsAnim != null) {
+            ValueAnimator old = lightsAnim;
+            lightsAnim = null;
+            old.cancel();
+        }
+        long delay = Math.max(0L, delayMs);
+        lightsIntro = true;
+        lightsStartNs = System.nanoTime() + delay * 1_000_000L;
+        final ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
+        a.setDuration(ENTRANCE_TOTAL_MS + delay);
+        a.setInterpolator(new LinearInterpolator());
+        a.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(ValueAnimator animation) {
+                invalidate();
+            }
+        });
+        a.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                if (lightsAnim == a) {
+                    lightsAnim = null;
+                    lightsIntro = false;
+                    invalidate();
+                }
+            }
+        });
+        lightsAnim = a;
+        a.start();
+    }
+
+    /** 页面提前暂停/切换主题时直接结束点亮，恢复正常绘制。 */
+    public void finishLightsEntrance() {
+        if (lightsAnim != null) {
+            ValueAnimator old = lightsAnim;
+            lightsAnim = null;
+            old.cancel();
+        }
+        lightsIntro = false;
+        invalidate();
+    }
+
     private boolean isDynamic() {
         return mode != 0 && mode != 11;
     }
@@ -215,6 +275,7 @@ public class HaloPreview extends View {
 
     @Override
     protected void onDetachedFromWindow() {
+        finishLightsEntrance();
         stopAnim();
         super.onDetachedFromWindow();
     }
@@ -243,7 +304,7 @@ public class HaloPreview extends View {
         float sy = bh / SRC_H;
         ringCx = bx + RING_CX * sx;
         ringCy = by + RING_CY * sy;
-        ringHalf = 146f * sx;
+        ringHalf = RING_RADIUS * sx;
         float pad = ringHalf * 1.25f;
         ringBox.set(ringCx - pad, ringCy - pad, ringCx + pad, ringCy + pad);
     }
@@ -302,7 +363,36 @@ public class HaloPreview extends View {
             if (a[i] < 0f) a[i] = 0f;
             if (a[i] > 1f) a[i] = 1f;
         }
+        if (lightsIntro) applyLightsIntro(a);
         return a;
+    }
+
+    private void applyLightsIntro(float[] a) {
+        float elapsed = (System.nanoTime() - lightsStartNs) / 1_000_000f;
+        if (elapsed < 0f) {
+            for (int i = 0; i < 4; i++) a[i] = 0f;
+            return;
+        }
+        if (elapsed >= ENTRANCE_TOTAL_MS) {
+            lightsIntro = false;
+            return;
+        }
+        float normalBlend = 0f;
+        if (elapsed > ENTRANCE_HOLD_MS) {
+            normalBlend = (elapsed - ENTRANCE_HOLD_MS) / (float) ENTRANCE_FADE_MS;
+            if (normalBlend > 1f) normalBlend = 1f;
+        }
+        for (int pos = 0; pos < 4; pos++) {
+            int lamp = ENTRANCE_LAMP_ORDER[pos];
+            float t = (elapsed - pos * ENTRANCE_STAGGER_MS) / (float) ENTRANCE_RAMP_MS;
+            if (t < 0f) t = 0f;
+            else if (t > 1f) t = 1f;
+            t = t * t * (3f - 2f * t);
+            float intro = t * (brights[lamp] / 100f);
+            a[lamp] = a[lamp] * normalBlend + intro * (1f - normalBlend);
+            if (a[lamp] < 0f) a[lamp] = 0f;
+            else if (a[lamp] > 1f) a[lamp] = 1f;
+        }
     }
 
     // ---------------- 绘制 ----------------
