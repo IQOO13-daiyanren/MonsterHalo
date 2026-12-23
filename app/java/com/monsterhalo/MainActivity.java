@@ -170,6 +170,13 @@ public class MainActivity extends Activity {
     private View entrancePowerCard;
     private View entranceEffectCard;
     private View entranceStageCard;
+    private TextView brandTitle;
+    private TextView brandSubtitle;
+    private View brandStatusChip;
+    private final List<EntranceChild> effectEntranceChildren =
+            new ArrayList<EntranceChild>();
+    private final List<EntranceChild> stageEntranceChildren =
+            new ArrayList<EntranceChild>();
     private ViewTreeObserver.OnPreDrawListener entrancePreDraw;
     private boolean entranceRunning;
     private static final String MODULE_DRAG_LABEL = "MonsterHaloModule";
@@ -184,8 +191,12 @@ public class MainActivity extends Activity {
             new SpringInterpolator(0.68f, 0.9f);
     private static final Interpolator ENTRANCE_PREVIEW_SPRING =
             new SpringInterpolator(0.52f, 1.0f);
+    private static final Interpolator ENTRANCE_PREVIEW_RECOVER =
+            new SpringInterpolator(0.58f, 0.85f);
     private static final Interpolator ENTRANCE_CARD_SPRING =
             new SpringInterpolator(0.62f, 0.95f);
+    private static final Interpolator ENTRANCE_DETAIL_INTERPOLATOR =
+            new DecelerateInterpolator(1.6f);
     private TextView speedVal;
     private TextView brightVal;
     private TextView stageOnChip;
@@ -706,22 +717,31 @@ public class MainActivity extends Activity {
                 || entranceHeader == null || entrancePreviewCard == null
                 || entrancePowerCard == null || entranceEffectCard == null
                 || entranceStageCard == null || previewCap == null
-                || tourBtn == null || advToggle == null) {
+                || tourBtn == null || advToggle == null || redeployBtn == null
+                || brandTitle == null || brandSubtitle == null
+                || brandStatusChip == null) {
             return;
         }
         entranceRunning = true;
         contentRoot.setAlpha(0f);
-        setEntranceStart(entranceHeader, -8f);
-        setEntranceStart(previewCap, 10f);
-        setEntranceStart(entrancePowerCard, 24f);
-        setEntranceStart(entranceEffectCard, 24f);
-        setEntranceStart(entranceStageCard, 24f);
-        setEntranceStart(tourBtn, 14f);
-        setEntranceStart(advToggle, 14f);
+        // 三幕之间留出呼吸：品牌、预览灯环、控制卡片依次接管画面。
+        // 头部拆成标题/副标题/状态三件，让品牌名先立住，其余信息再落位。
+        setEntranceStart(brandTitle, 14f, 0.94f);
+        setEntranceStart(brandSubtitle, 12f, 0.98f);
+        setEntranceStart(brandStatusChip, 10f, 0.92f);
+        setEntranceStart(redeployBtn, 14f, 0.97f);
+        setEntranceStart(previewCap, 10f, 1f);
+        setEntranceStart(entrancePowerCard, 28f, 0.965f);
+        setEntranceStart(entranceEffectCard, 36f, 0.972f);
+        setEntranceStart(entranceStageCard, 36f, 0.972f);
+        setEntranceStart(tourBtn, 14f, 0.97f);
+        setEntranceStart(advToggle, 14f, 0.97f);
         entrancePreviewCard.setAlpha(0f);
-        entrancePreviewCard.setTranslationY(ui.dp(36));
-        entrancePreviewCard.setScaleX(0.88f);
-        entrancePreviewCard.setScaleY(0.88f);
+        entrancePreviewCard.setTranslationY(ui.dp(34));
+        entrancePreviewCard.setScaleX(0.90f);
+        entrancePreviewCard.setScaleY(0.90f);
+        prepareEntranceChildren(effectEntranceChildren, entranceEffectCard);
+        prepareEntranceChildren(stageEntranceChildren, entranceStageCard);
         entrancePreDraw = new ViewTreeObserver.OnPreDrawListener() {
             @Override public boolean onPreDraw() {
                 if (entrancePreDraw != null) {
@@ -737,10 +757,26 @@ public class MainActivity extends Activity {
         mainScroll.getViewTreeObserver().addOnPreDrawListener(entrancePreDraw);
     }
 
-    private void setEntranceStart(View v, float offsetDp) {
+    private void setEntranceStart(View v, float offsetDp, float scale) {
         if (v == null) return;
         v.setAlpha(0f);
         v.setTranslationY(ui.dp(offsetDp));
+        v.setScaleX(scale);
+        v.setScaleY(scale);
+    }
+
+    /** 卡片外壳先出现，卡片里的每一行再晚半拍浮上来；只动不透明子项。 */
+    private void prepareEntranceChildren(List<EntranceChild> out, View card) {
+        out.clear();
+        if (!(card instanceof ViewGroup)) return;
+        ViewGroup group = (ViewGroup) card;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child == null || child.getVisibility() != View.VISIBLE) continue;
+            out.add(new EntranceChild(child));
+            child.setAlpha(0f);
+            child.setTranslationY(ui.dp(8));
+        }
     }
 
     private void startEntranceAnimation() {
@@ -750,30 +786,76 @@ public class MainActivity extends Activity {
             return;
         }
         if (contentRoot != null) {
-            contentRoot.animate().alpha(1f).setDuration(460L)
+            contentRoot.animate().alpha(1f).setDuration(360L)
                     .setInterpolator(new DecelerateInterpolator(1.8f)).start();
         }
-        animateEntranceView(entranceHeader, 60L, 620L, ENTRANCE_HEADER_SPRING);
+        // 第一幕：品牌先出现，状态胶囊最后锁上。
+        animateEntranceView(brandTitle, 50L, 620L, ENTRANCE_HEADER_SPRING);
+        animateEntranceView(brandSubtitle, 150L, 520L, ENTRANCE_CARD_SPRING);
+        animateEntranceView(brandStatusChip, 330L, 460L, ENTRANCE_CARD_SPRING);
+        animateEntranceView(redeployBtn, 280L, 520L, ENTRANCE_CARD_SPRING);
+
+        // 第二幕：预览卡先落位，灯环再亮，最后回落到实际灯效。
         if (entrancePreviewCard != null) {
             entrancePreviewCard.animate().alpha(1f).translationY(0f)
                     .scaleX(1f).scaleY(1f)
-                    .setStartDelay(150L).setDuration(1000L)
-                    .setInterpolator(ENTRANCE_PREVIEW_SPRING).start();
+                    .setStartDelay(240L).setDuration(1040L)
+                    .setInterpolator(ENTRANCE_PREVIEW_SPRING)
+                    .withEndAction(new Runnable() {
+                        @Override public void run() {
+                            settlePreviewEntrance();
+                        }
+                    }).start();
         }
-        animateEntranceView(previewCap, 760L, 520L, ENTRANCE_CARD_SPRING);
-        animateEntranceView(entrancePowerCard, 880L, 640L, ENTRANCE_CARD_SPRING);
-        animateEntranceView(entranceEffectCard, 1000L, 640L, ENTRANCE_CARD_SPRING);
-        animateEntranceView(entranceStageCard, 1120L, 640L, ENTRANCE_CARD_SPRING);
-        animateEntranceView(tourBtn, 1280L, 520L, ENTRANCE_CARD_SPRING);
-        animateEntranceView(advToggle, 1370L, 520L, ENTRANCE_CARD_SPRING);
-        if (preview != null) preview.playLightsEntrance(280L);
+        if (preview != null) preview.playLightsEntrance(400L);
+        animateEntranceView(previewCap, 980L, 520L, ENTRANCE_CARD_SPRING);
+
+        // 第三幕：主控卡先到，效果卡和舞台卡再展开内部行，最后才是按钮。
+        animateEntranceView(entrancePowerCard, 1060L, 680L, ENTRANCE_CARD_SPRING);
+        animateEntranceView(entranceEffectCard, 1210L, 760L, ENTRANCE_CARD_SPRING);
+        animateEntranceChildren(effectEntranceChildren, 1350L, 30L, 360L);
+        animateEntranceView(entranceStageCard, 1380L, 760L, ENTRANCE_CARD_SPRING);
+        animateEntranceChildren(stageEntranceChildren, 1530L, 38L, 360L);
+        animateEntranceView(tourBtn, 1660L, 520L, ENTRANCE_CARD_SPRING);
+        animateEntranceView(advToggle, 1770L, 520L, ENTRANCE_CARD_SPRING);
+    }
+
+    /**
+     * 四灯全亮时预览卡像接住了一股力：先轻轻收一点，再弹回原位。
+     * 这里只改变缩放/位移，不叠任何发光，灯的颜色和亮度上限保持原样。
+     */
+    private void settlePreviewEntrance() {
+        if (!entranceRunning || entrancePreviewCard == null) return;
+        entrancePreviewCard.animate()
+                .scaleX(0.988f).scaleY(0.988f).translationY(ui.dp(2))
+                .setDuration(150L)
+                .setInterpolator(new DecelerateInterpolator(2f))
+                .withEndAction(new Runnable() {
+                    @Override public void run() {
+                        if (!entranceRunning || entrancePreviewCard == null) return;
+                        entrancePreviewCard.animate()
+                                .scaleX(1f).scaleY(1f).translationY(0f)
+                                .setDuration(480L)
+                                .setInterpolator(ENTRANCE_PREVIEW_RECOVER).start();
+                    }
+                }).start();
     }
 
     private void animateEntranceView(View v, long delay, long duration, Interpolator interpolator) {
         if (v == null) return;
-        v.animate().alpha(1f).translationY(0f)
+        v.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
                 .setStartDelay(delay).setDuration(duration)
                 .setInterpolator(interpolator).start();
+    }
+
+    private void animateEntranceChildren(List<EntranceChild> children, long firstDelay,
+                                         long step, long duration) {
+        for (int i = 0; i < children.size(); i++) {
+            EntranceChild child = children.get(i);
+            child.view.animate().alpha(child.alpha).translationY(child.translationY)
+                    .setStartDelay(firstDelay + i * step).setDuration(duration)
+                    .setInterpolator(ENTRANCE_DETAIL_INTERPOLATOR).start();
+        }
     }
 
     private void finishEntranceAnimation() {
@@ -785,7 +867,8 @@ public class MainActivity extends Activity {
         if (!entranceRunning) return;
         entranceRunning = false;
         View[] views = {
-                contentRoot, entranceHeader, entrancePreviewCard, previewCap,
+                contentRoot, entranceHeader, brandTitle, brandSubtitle, brandStatusChip,
+                redeployBtn, entrancePreviewCard, previewCap,
                 entrancePowerCard, entranceEffectCard, entranceStageCard,
                 tourBtn, advToggle
         };
@@ -794,12 +877,21 @@ public class MainActivity extends Activity {
             v.animate().cancel();
             v.setAlpha(1f);
             v.setTranslationY(0f);
+            v.setScaleX(1f);
+            v.setScaleY(1f);
         }
-        if (entrancePreviewCard != null) {
-            entrancePreviewCard.setScaleX(1f);
-            entrancePreviewCard.setScaleY(1f);
-        }
+        restoreEntranceChildren(effectEntranceChildren);
+        restoreEntranceChildren(stageEntranceChildren);
         if (preview != null) preview.finishLightsEntrance();
+    }
+
+    private void restoreEntranceChildren(List<EntranceChild> children) {
+        for (EntranceChild child : children) {
+            child.view.animate().cancel();
+            child.view.setAlpha(child.alpha);
+            child.view.setTranslationY(child.translationY);
+        }
+        children.clear();
     }
 
     private View header() {
@@ -815,10 +907,12 @@ public class MainActivity extends Activity {
         t.setTypeface(Ui.BLACK);
         t.setLetterSpacing(-0.02f);
         Ui.gradient(t, new int[]{Ui.PINK, Ui.PURPLE, Ui.CYAN});
+        brandTitle = t;
         left.addView(t);
 
         TextView sub = ui.text("iQOO 13 / 15 · 把光环的控制权还给用户", 11.5f, Ui.SUB);
         sub.setLetterSpacing(0.04f);
+        brandSubtitle = sub;
         left.addView(sub, ui.lp(-2, -2, 3, 0));
 
         row.addView(left, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -832,6 +926,7 @@ public class MainActivity extends Activity {
         cg.setStroke(ui.dp(1), Ui.LINE);
         chip.setBackground(cg);
         chip.setPadding(ui.dp(10), ui.dp(6), ui.dp(12), ui.dp(6));
+        brandStatusChip = chip;
 
         statusDot = new View(this);
         setDotColor(Ui.FAINT);
@@ -3497,6 +3592,19 @@ public class MainActivity extends Activity {
     }
 
     // ---------------- 便捷 SeekBar ----------------
+
+    /** 记录卡片子项入场前的不透明度/位移，提前结束开场时恢复，不覆盖业务状态。 */
+    private static final class EntranceChild {
+        final View view;
+        final float alpha;
+        final float translationY;
+
+        EntranceChild(View v) {
+            view = v;
+            alpha = v.getAlpha();
+            translationY = v.getTranslationY();
+        }
+    }
 
     /** 欠阻尼弹簧曲线：起始轻盈、末尾带一点回弹，再稳稳停住。 */
     private static final class SpringInterpolator implements Interpolator {

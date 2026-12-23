@@ -76,11 +76,14 @@ public class HaloPreview extends View {
     private long lightsStartNs;
     private boolean lightsIntro;
     private static final int[] ENTRANCE_LAMP_ORDER = {1, 0, 3, 2};
-    private static final long ENTRANCE_STAGGER_MS = 160L;
-    private static final long ENTRANCE_RAMP_MS = 450L;
-    private static final long ENTRANCE_HOLD_MS = 1450L;
-    private static final long ENTRANCE_FADE_MS = 650L;
+    private static final long ENTRANCE_STAGGER_MS = 150L;
+    private static final long ENTRANCE_RAMP_MS = 420L;
+    private static final long ENTRANCE_BREATH_MS = 420L;
+    private static final long ENTRANCE_HOLD_MS = 1300L;
+    private static final long ENTRANCE_FADE_MS = 660L;
     private static final long ENTRANCE_TOTAL_MS = ENTRANCE_HOLD_MS + ENTRANCE_FADE_MS;
+    private static final long ENTRANCE_ALL_LIT_MS =
+            3L * ENTRANCE_STAGGER_MS + ENTRANCE_RAMP_MS;
     private boolean hostResumed;
     private boolean loaded;
     private double phase;
@@ -382,13 +385,22 @@ public class HaloPreview extends View {
             normalBlend = (elapsed - ENTRANCE_HOLD_MS) / (float) ENTRANCE_FADE_MS;
             if (normalBlend > 1f) normalBlend = 1f;
         }
+        // 四颗灯都亮后轻轻呼吸一次，再从入场亮度交还给当前灯效。
+        float breath = 1f;
+        if (elapsed > ENTRANCE_ALL_LIT_MS) {
+            float b = (elapsed - ENTRANCE_ALL_LIT_MS) / (float) ENTRANCE_BREATH_MS;
+            if (b > 1f) b = 1f;
+            breath = 1f - 0.22f * (float) Math.sin(b * Math.PI);
+        }
         for (int pos = 0; pos < 4; pos++) {
             int lamp = ENTRANCE_LAMP_ORDER[pos];
             float t = (elapsed - pos * ENTRANCE_STAGGER_MS) / (float) ENTRANCE_RAMP_MS;
             if (t < 0f) t = 0f;
             else if (t > 1f) t = 1f;
             t = t * t * (3f - 2f * t);
-            float intro = t * (brights[lamp] / 100f);
+            float b = brights[lamp] / 100f;
+            // 只推进亮度，不叠加任何色光/白闪；灯色与正常灯效完全一致，且不会超过 100%。
+            float intro = t * breath * b;
             a[lamp] = a[lamp] * normalBlend + intro * (1f - normalBlend);
             if (a[lamp] < 0f) a[lamp] = 0f;
             else if (a[lamp] > 1f) a[lamp] = 1f;
