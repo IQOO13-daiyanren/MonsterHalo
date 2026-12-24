@@ -18,6 +18,7 @@ import android.widget.TextView;
 public class ColorPicker extends Dialog {
 
     public interface OnPick { void onPick(int color); }
+    public interface OnOff { void onOff(); }
 
     private final HueWheel wheel;
     private final TextView preview;
@@ -26,7 +27,7 @@ public class ColorPicker extends Dialog {
     private long lastHaptic;
     private final float[] hsvScratch = new float[3];
 
-    public ColorPicker(Context ctx, int initial, OnPick cb) {
+    public ColorPicker(Context ctx, int initial, boolean lampOff, OnPick cb, OnOff offCb) {
         super(ctx, Ui.isDark()
                 ? android.R.style.Theme_Material_NoActionBar
                 : android.R.style.Theme_Material_Light_NoActionBar);
@@ -107,6 +108,26 @@ public class ColorPicker extends Dialog {
             public void onStopTrackingTouch(SeekBar s) {}
         });
         root.addView(valBar);
+
+        TextView offBtn = new TextView(ctx);
+        offBtn.setText(lampOff ? "打开此灯" : "关闭此灯");
+        offBtn.setTextColor(lampOff ? Ui.PINK : Ui.TEXT);
+        offBtn.setTextSize(15);
+        offBtn.setGravity(Gravity.CENTER);
+        GradientDrawable offBg = new GradientDrawable();
+        offBg.setColor(Ui.CARD_HI);
+        offBg.setCornerRadius(dp(12));
+        offBg.setStroke(dp(1), Ui.LINE);
+        offBtn.setBackground(offBg);
+        LinearLayout.LayoutParams offLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        offLp.topMargin = dp(10);
+        root.addView(offBtn, offLp);
+        Fx.pressable(offBtn, Haptics.LIGHT);
+        offBtn.setOnClickListener(v -> {
+            if (offCb != null) offCb.onOff();
+            dismiss();
+        });
 
         LinearLayout btnRow = new LinearLayout(ctx);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);

@@ -377,15 +377,29 @@ public final class Ui {
     // ---------------- 色环 ----------------
 
     /** 一颗灯的色环按钮：外环用灯色描边，内芯实色，中间压深色缝。 */
-    public TextView lampDot(final int index, int color, boolean active) {
+    public TextView lampDot(final int index, int color, boolean active, boolean off) {
         TextView v = new TextView(ctx);
-        v.setText(String.valueOf(index + 1));
         v.setGravity(Gravity.CENTER);
         v.setTextSize(12f);
         v.setTypeface(MEDIUM);
+        applyLampDot(v, index, color, active, off);
+        return v;
+    }
+
+    public void applyLampDot(TextView v, final int index, int color, boolean active, boolean off) {
+        if (off) {
+            v.setText("关");
+            v.setTextColor(SUB);
+            GradientDrawable g = new GradientDrawable();
+            g.setShape(GradientDrawable.OVAL);
+            g.setColor(INSET);
+            g.setStroke(dp(1.5f), LINE);
+            v.setBackground(g);
+            return;
+        }
+        v.setText(String.valueOf(index + 1));
         v.setTextColor(lampTextColor(color));
         v.setBackground(lampBg(color, active));
-        return v;
     }
 
     static int lampTextColor(int color) {

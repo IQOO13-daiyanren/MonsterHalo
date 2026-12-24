@@ -118,6 +118,7 @@ public class MainActivity extends Activity {
     private int amp = 100;
     private int brightAll = 100;
     private int u18ms = 0;
+    private int lampOffMask;
     private boolean workModeOn = false;
     private int workMode = 0;
     private boolean advOpen = false;
@@ -1170,7 +1171,7 @@ public class MainActivity extends Activity {
                 periodMs = progress + 300;
                 syncPeriodControls();
                 speedVal.setText(speedLabel());
-                if (preview != null) preview.setState(cols, bright, mode, periodMs);
+                if (preview != null) preview.setState(cols, bright, mode, periodMs, lampOffMask);
                 if (previewCap != null) previewCap.setText(capText());
                 save();
             }
@@ -1227,7 +1228,7 @@ public class MainActivity extends Activity {
                 for (int i = 0; i < 4; i++) bright[i] = brightAll;
                 if (brightVal != null) brightVal.setText(brightAll + "%");
                 setSliderState(s, brightAll + "%");
-                if (preview != null) preview.setState(cols, bright, mode, periodMs);
+                if (preview != null) preview.setState(cols, bright, mode, periodMs, lampOffMask);
                 save();
             }
         });
@@ -1692,7 +1693,7 @@ public class MainActivity extends Activity {
                 syncPeriodControls();
                 pv.setText(periodMs + " ms");
                 speedVal.setText(speedLabel());
-                if (preview != null) preview.setState(cols, bright, mode, periodMs);
+                if (preview != null) preview.setState(cols, bright, mode, periodMs, lampOffMask);
                 if (previewCap != null) previewCap.setText(capText());
                 save();
             }
@@ -2590,7 +2591,7 @@ public class MainActivity extends Activity {
             LinearLayout wrap = new LinearLayout(this);
             wrap.setOrientation(LinearLayout.VERTICAL);
             wrap.setGravity(Gravity.CENTER_HORIZONTAL);
-            TextView dot = ui.lampDot(pos, cols[idx], false);
+            TextView dot = ui.lampDot(pos, cols[idx], false, isLampOff(idx));
             lampDots[pos] = dot;
             dot.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -2624,20 +2625,35 @@ public class MainActivity extends Activity {
         for (int pos = 0; pos < 4; pos++) {
             int idx = LAMP_DISPLAY_ORDER[pos];
             TextView dot = lampDots[pos];
-            dot.setTextColor(Ui.lampTextColor(cols[idx]));
-            dot.setBackground(ui.lampBg(cols[idx], false));
+            ui.applyLampDot(dot, pos, cols[idx], false, isLampOff(idx));
         }
     }
 
     private void pickColor(final int i) {
-        showPicker(new ColorPicker(this, cols[i], new ColorPicker.OnPick() {
+        showPicker(new ColorPicker(this, cols[i], isLampOff(i), new ColorPicker.OnPick() {
             @Override
             public void onPick(int c) {
                 cols[i] = c;
                 refreshColorState();
                 save();
             }
+        }, new ColorPicker.OnOff() {
+            @Override
+            public void onOff() {
+                toggleLamp(i);
+            }
         }));
+    }
+
+    private boolean isLampOff(int lamp) {
+        return (lampOffMask & (1 << lamp)) != 0;
+    }
+
+    private void toggleLamp(int lamp) {
+        lampOffMask = (lampOffMask ^ (1 << lamp)) & 15;
+        refreshColorState();
+        save();
+        flushSave();
     }
 
     // ---------------- 多段 ----------------
@@ -2735,14 +2751,21 @@ public class MainActivity extends Activity {
             LinearLayout wrap = new LinearLayout(this);
             wrap.setOrientation(LinearLayout.VERTICAL);
             wrap.setGravity(Gravity.CENTER);
-            final TextView dot = ui.lampDot(pos, colors[li], false);
+            final TextView dot = ui.lampDot(pos, colors[li], false, isLampOff(li));
             dot.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    showPicker(new ColorPicker(MainActivity.this, colors[li], new ColorPicker.OnPick() {
+                    showPicker(new ColorPicker(MainActivity.this, colors[li], isLampOff(li),
+                            new ColorPicker.OnPick() {
                         @Override
                         public void onPick(int c) {
                             colors[li] = c;
+                            fillStageColorRow(row, colors);
+                        }
+                    }, new ColorPicker.OnOff() {
+                        @Override
+                        public void onOff() {
+                            toggleLamp(li);
                             fillStageColorRow(row, colors);
                         }
                     }));
@@ -3325,6 +3348,9 @@ public class MainActivity extends Activity {
         int loadedU18 = readInt("u18", 0);
         u18ms = Math.max(0, Math.min(3000, loadedU18));
         if (u18ms != loadedU18) migrated = true;
+        int loadedLampOff = readInt("lamp_off_mask", 0);
+        lampOffMask = loadedLampOff & 15;
+        if (lampOffMask != loadedLampOff) migrated = true;
 
         workModeOn = readInt("work_mode_on", 0) != 0;
         int loadedWorkMode = readInt("work_mode", 0);
@@ -3473,6 +3499,7 @@ public class MainActivity extends Activity {
         values.put("amp", amp);
         values.put("bright", brightAll);
         values.put("u18", u18ms);
+        values.put("lamp_off_mask", lampOffMask);
         values.put("work_mode_on", workModeOn ? 1 : 0);
         values.put("work_mode", workMode);
         values.put("exclusive_mode", exclusiveMode ? 1 : 0);
@@ -3588,7 +3615,7 @@ public class MainActivity extends Activity {
 
     /** 只刷新状态相关控件，不重建任何列表/卡片；用于效果、开关、试听等常规交互。 */
     private void refreshState() {
-        if (preview != null) preview.setState(cols, bright, mode, periodMs);
+        if (preview != null) preview.setState(cols, bright, mode, periodMs, lampOffMask);
         if (power != null && power.isChecked() != (mode != 11)) {
             power.setChecked(mode != 11);
         }
@@ -3618,7 +3645,7 @@ public class MainActivity extends Activity {
 
     /** 取色只影响预览和四颗灯，不需要重建效果网格和多段。 */
     private void refreshColorState() {
-        if (preview != null) preview.setState(cols, bright, mode, periodMs);
+        if (preview != null) preview.setState(cols, bright, mode, periodMs, lampOffMask);
         refreshLamps();
     }
 

@@ -73,7 +73,7 @@ static void on_sig(int s) { (void)s; g_stop = 1; }
 #define CMD_SET_V6 0xc1307612UL   /* Android 15/16 / OriginOS 5/6：304 字节包 */
 #define CMD_STOP   0x0000760fUL
 #define SZ 312
-#define HALO_VERSION "24.7"
+#define HALO_VERSION "24.8"
 #ifndef HALO_SOURCE_SHA
 #define HALO_SOURCE_SHA "unknown"
 #endif
@@ -130,6 +130,7 @@ static int g_fd = -1;
 static int g_lock_fd = -1;
 static unsigned long g_blocked = 0;
 static _Atomic int g_block_set = 0;   // 0=跟随系统；1=独占（光环开启时官方改灯命令全拦）
+static int g_lamp_off_mask = 0;      // 逐灯关闭位图，独立于颜色
 static unsigned int g_seen_cmds[12];
 static int g_seen_n = 0;
 static volatile int g_threads = 0;     // vlight-service 当前线程数；只支持单线程服务
@@ -663,6 +664,7 @@ typedef struct {
     int work_mode;
     int work_timing_on;
     int work_timing[4][5];
+    int lamp_off_mask;
 } effect_cfg;
 
 typedef struct {
@@ -682,6 +684,7 @@ static void prepare_effect(const effect_cfg *cfg, effect_packet *out) {
     uint32_t c[4];
     memcpy(c, cfg->colors, sizeof(c));
     for (int i = 0; i < 4; i++) {
+        if (cfg->lamp_off_mask & (1 << i)) c[i] = 0;
         uint32_t v = c[i];
         if (v && cfg->bright[i] > 0) v = scale_a(v, cfg->bright[i]);
         if (v && cfg->amp < 100) v = scale_a(v, cfg->amp);
@@ -811,6 +814,7 @@ static void apply_effective(const char *why) {
     memcpy(cfg.bright, bright, sizeof(cfg.bright));
     cfg.amp = amp;
     cfg.u18_ms = u18_ms;
+    cfg.lamp_off_mask = g_lamp_off_mask;
     if (!stage_active) {
         cfg.work_mode_on = work_mode_on;
         cfg.work_mode = work_mode;
@@ -1363,6 +1367,16 @@ static int parse_prefs_buf(const char *buf, int *stages2_fallback) {
             g_force_reapply = 1;
             changed = 1;
             fprintf(stderr, "[hook] exclusive_mode=%d\n", v);
+        }
+    }
+    {
+        int lamp_off = parse_int(buf, "lamp_off_mask", g_lamp_off_mask);
+        if (lamp_off < 0) lamp_off = 0;
+        if (lamp_off > 15) lamp_off = 15;
+        if (lamp_off != g_lamp_off_mask) {
+            g_lamp_off_mask = lamp_off;
+            g_force_reapply = 1;
+            changed = 1;
         }
     }
     if (parse_int_opt(buf, "p0", &v) == 1) cols[0] = (uint32_t)v;

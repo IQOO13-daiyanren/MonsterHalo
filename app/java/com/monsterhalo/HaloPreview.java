@@ -53,6 +53,7 @@ public class HaloPreview extends View {
     private final int[] brights = {100, 100, 100, 100};
     private int mode = 0;
     private int periodMs = 2000;
+    private int lampOffMask = 0;
 
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF dst = new RectF();
@@ -143,7 +144,8 @@ public class HaloPreview extends View {
         cb = c;
     }
 
-    public void setState(int[] colors, int[] bright, int newMode, int period) {
+    public void setState(int[] colors, int[] bright, int newMode, int period,
+                         int newLampOffMask) {
         boolean changed = false;
         if (colors != null && colors.length >= 4) {
             for (int i = 0; i < 4; i++) {
@@ -171,6 +173,10 @@ public class HaloPreview extends View {
         }
         if (periodMs != period) {
             periodMs = period;
+            changed = true;
+        }
+        if (lampOffMask != newLampOffMask) {
+            lampOffMask = newLampOffMask;
             changed = true;
         }
         if (!changed) return;
@@ -367,6 +373,9 @@ public class HaloPreview extends View {
             if (a[i] > 1f) a[i] = 1f;
         }
         if (lightsIntro) applyLightsIntro(a);
+        for (int i = 0; i < 4; i++) {
+            if ((lampOffMask & (1 << i)) != 0) a[i] = 0f;
+        }
         return a;
     }
 

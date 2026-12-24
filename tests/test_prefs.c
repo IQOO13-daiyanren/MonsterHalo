@@ -235,6 +235,28 @@ int main(void) {
     assert(load_prefs_once() >= 0);
     assert(atomic_load(&g_block_set) == 1);
 
+    // 逐灯关闭位图独立于颜色：bit0/bit2 关闭后，这两路输出必须为黑，另外两路不变。
+    put_file("<?xml version='1.0' ?><map><int name=\"mode\" value=\"1\" />"
+             "<int name=\"lamp_off_mask\" value=\"5\" /></map>");
+    assert(load_prefs_once() >= 0);
+    assert(g_lamp_off_mask == 5);
+    {
+        effect_cfg cfg;
+        effect_packet pkt;
+        memset(&cfg, 0, sizeof(cfg));
+        cfg.mode = 0;
+        cfg.period = 2000;
+        cfg.amp = 100;
+        for (int i = 0; i < 4; i++) {
+            cfg.colors[i] = 0xFFFF2979u;
+            cfg.bright[i] = 100;
+        }
+        cfg.lamp_off_mask = 5;
+        prepare_effect(&cfg, &pkt);
+        assert(pkt.colors[0] == 0 && pkt.colors[2] == 0);
+        assert(pkt.colors[1] != 0 && pkt.colors[3] != 0);
+    }
+
     puts("prefs + iQOO 15 interface tests: OK");
     return 0;
 }
