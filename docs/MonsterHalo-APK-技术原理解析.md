@@ -4,7 +4,7 @@
 
 > 更新于 2026-12-19 · 文档主体对应 versionName 22.7 / versionCode 232（历史基线）
 > 配套执行器：halo_hook_pub（v22.5，312/304 字节双协议）
-> 当前版本 v24.8（versionCode 249）/ 执行器 24.5；v22.8 以来的变更（含 v24.0 移除「实时动画」功能、深浅色跟随系统，v24.3 的配置 fail-closed、跟踪重连、owned 标记、状态 `power` 字段，v24.4 的关闭交接拦截、线程变化检查与深浅色就地重建，v24.5 的增量刷新/动效/触感/缓存体验重构，v24.6 的主题/启动重试修复与无障碍补全，v24.7 的开场动画/高清预览/按压手感/模块拖动排序，v24.8 的开场动画分拍与物理落位重排等）见 [CHANGELOG.md](../CHANGELOG.md)、[USAGE.md](USAGE.md)，本文未逐项覆盖老旧细节
+> 当前版本 v24.9（versionCode 250）/ 执行器 24.7；v22.8 以来的变更（含 v24.0 移除「实时动画」功能、深浅色跟随系统，v24.3 的配置 fail-closed、跟踪重连、owned 标记、状态 `power` 字段，v24.4 的关闭交接拦截、线程变化检查与深浅色就地重建，v24.5 的增量刷新/动效/触感/缓存体验重构，v24.6 的主题/启动重试修复与无障碍补全，v24.7 的开场动画/高清预览/按压手感/模块拖动排序，v24.8 的开场动画分拍与物理落位重排，v24.9 的官方场景 STOP 回收与模式选择等）见 [CHANGELOG.md](../CHANGELOG.md)、[USAGE.md](USAGE.md)，本文未逐项覆盖老旧细节
 > Android 15 / OriginOS 5：全量包静态核对 304 字节路径，尚未真机实测
 > 设备：iQOO 13（V2408A）
 > 驱动/HAL 静态核对记录：docs/OriginOS6-OOS7-vlight驱动逆向.md
@@ -427,15 +427,22 @@ App 的“效果”卡片里有“+”方框。点开后列出 Type 0–10：0�
 
 | 命令 | 什么时候吞 |
 |---|---|
-| `0x760f` | vlight 的 STOP：仅在光环开启时吞（保护已下发的效果）；关闭光环（含多段关闭阶段）时完全放行，让官方 UI 能正常关掉官方灯效。两代 vlight HAL 都发这个命令。执行器比较低 16 位只是防御性兼容；`0x4020760f` 实际属于 `/dev/blight`，不指向 `/dev/vlight`，不会命中 vlight 的拦截。 |
-| `0xc1387612` / `0xc1307612` | 仅 `filter=block` 且光环开启时；关闭光环后一律放行。OOS7 用前者，OOS6 用后者 |
-| `0xc020760c` | 同上，仅 `filter=block` 且光环开启时 |
+| `0x760f` | vlight 的 STOP：光环开启且尚未出现官方场景时吞掉，保护我们的效果；检测到官方 SET/参数等命令后视为官方场景接管，放行其 STOP，STOP 退出后强制恢复我们的效果；关闭光环（含多段关闭阶段）时完全放行。两代 vlight HAL 都发这个命令。执行器比较低 16 位只是防御性兼容；`0x4020760f` 实际属于 `/dev/blight`，不指向 `/dev/vlight`，不会命中 vlight 的拦截。 |
+| `0xc1387612` / `0xc1307612` | 仅「永远亮」（独占/block）且光环开启时拦截；「跟随系统」放行并标记官方场景接管；关闭光环后一律放行。OOS7 用前者，OOS6 用后者 |
+| `0xc020760c` | 同上 |
 
 **只拦截 vlight-service 的调用**。执行器直接发往 `/dev/vlight` 的 ioctl 不经过它，不受影响。
 
-### 5.6 filter 开关
+### 5.6 模式选择与旧 filter 兼容
 
-`filter` 文件内容决定拦截范围：
+App 的「模式选择」写入 SharedPreferences 的 `exclusive_mode`，执行器实时读取：
+
+| App 模式 | `exclusive_mode` | 行为 |
+|---|---|---|
+| 永远亮 | `1` | 对应原 `block`。光环开启时官方状态改变命令和 STOP 全部拦截；关闭光环后放行 |
+| 跟随系统（默认） | `0` | 对应原 `pass-system`。官方通知/充电等场景可暂时接管；检测到官方场景命令后放行其收尾 STOP，STOP 退出后强制恢复 App 灯效 |
+
+没有 `exclusive_mode` 的旧配置仍回退读取旧 filter 文件：
 
 ```bash
 /data/adb/monster_halo_pub/filter
@@ -443,10 +450,10 @@ App 的“效果”卡片里有“+”方框。点开后列出 Type 0–10：0�
 
 | 内容 | 行为 |
 |---|---|
-| `pass-system`（默认） | 光环开启时吞 STOP；关闭光环后官方 SET/EFF/STOP 全部放行，官方氛围光效能正常关闭。 |
-| `block` | 只在光环开启时 STOP + SET + EFF 全吞；关闭光环后官方 SET/EFF/STOP 全部放行，不会锁死系统灯效。 |
+| `pass-system`（回退值） | 对应 App「跟随系统」：官方场景可暂时接管，放行其收尾 STOP 后恢复我们的灯效；关闭光环后全部放行。 |
+| `block`（回退值） | 对应 App「永远亮」：只在光环开启时 STOP + 官方状态命令全拦；关闭光环后全部放行，不会锁死系统灯效。 |
 
-执行器启动时读一次，切换后需要重启执行器。正常退出用 SIGTERM 通知执行器收尾。目标正在运行时 `PTRACE_DETACH` 可能失败，执行器退出时内核会自动解除剩余跟踪关系。`kill -9` 不作为常规停止步骤：
+旧 filter 文件在启动时读取一次；App 的模式选择不需要改文件或重启执行器。正常退出用 SIGTERM 通知执行器收尾。目标正在运行时 `PTRACE_DETACH` 可能失败，执行器退出时内核会自动解除剩余跟踪关系。`kill -9` 不作为常规停止步骤：
 
 ```bash
 echo block > /data/adb/monster_halo_pub/filter
@@ -557,7 +564,7 @@ App 关闭时：`mode=11` → 执行器发 type 0 全 0 + `CMD_STOP` → 灯灭�
 | `halo_hook_pub` | 执行器产物（自行编译生成，APK 内为 `app/assets/halo_hook_pub`） |
 | `/data/adb/monster_halo_pub/halo_hook_pub` | 设备上的执行器 |
 | `/data/adb/monster_halo_pub/halo_hook_pub.log` | 执行器日志（每次一键启动截断；正常切段不写） |
-| `/data/adb/monster_halo_pub/filter` | 拦截开关（pass-system / block） |
+| `/data/adb/monster_halo_pub/filter` | 旧版拦截开关（pass-system / block）；有 App `exclusive_mode` 时仅作回退 |
 | `/data/adb/monster_halo.lock` | 单实例锁（公私公用，root-only；进程退出由内核释放，文件会保留） |
 | `/storage/emulated/0/Android/data/com.monsterhalo.pub/files/halo_status.json` | 状态文件 |
 | `HaloControlPub.apk`（或自行构建的 APK） | 安装包 |

@@ -121,6 +121,7 @@ public class MainActivity extends Activity {
     private boolean workModeOn = false;
     private int workMode = 0;
     private boolean advOpen = false;
+    private boolean exclusiveMode;
     private boolean advancedBuilt = false;
     private boolean tourRunning = false;
     private long lastTourToggleAt;
@@ -168,11 +169,16 @@ public class MainActivity extends Activity {
     private View entranceHeader;
     private View entrancePreviewCard;
     private View entrancePowerCard;
+    private View entranceModeCard;
     private View entranceEffectCard;
     private View entranceStageCard;
     private TextView brandTitle;
     private TextView brandSubtitle;
     private View brandStatusChip;
+    private LinearLayout modeAlwaysRow;
+    private LinearLayout modeFollowRow;
+    private TextView modeAlwaysMark;
+    private TextView modeFollowMark;
     private final List<EntranceChild> effectEntranceChildren =
             new ArrayList<EntranceChild>();
     private final List<EntranceChild> stageEntranceChildren =
@@ -637,6 +643,8 @@ public class MainActivity extends Activity {
         root.addView(previewCap, ui.lp(-1, -2, 0, 12));
         entrancePowerCard = powerCard();
         root.addView(entrancePowerCard, ui.lp(-1, -2, 0, 12));
+        entranceModeCard = modeCard();
+        root.addView(entranceModeCard, ui.lp(-1, -2, 0, 12));
         entranceEffectCard = effectCard();
         root.addView(entranceEffectCard, ui.lp(-1, -2, 0, 12));
         entranceStageCard = stageCard();
@@ -715,7 +723,8 @@ public class MainActivity extends Activity {
         if (!allow || !ValueAnimator.areAnimatorsEnabled()) return;
         if (contentRoot == null || mainScroll == null || preview == null
                 || entranceHeader == null || entrancePreviewCard == null
-                || entrancePowerCard == null || entranceEffectCard == null
+                || entrancePowerCard == null || entranceModeCard == null
+                || entranceEffectCard == null
                 || entranceStageCard == null || previewCap == null
                 || tourBtn == null || advToggle == null || redeployBtn == null
                 || brandTitle == null || brandSubtitle == null
@@ -732,6 +741,7 @@ public class MainActivity extends Activity {
         setEntranceStart(redeployBtn, 14f, 0.97f);
         setEntranceStart(previewCap, 10f, 1f);
         setEntranceStart(entrancePowerCard, 28f, 0.965f);
+        setEntranceStart(entranceModeCard, 30f, 0.968f);
         setEntranceStart(entranceEffectCard, 36f, 0.972f);
         setEntranceStart(entranceStageCard, 36f, 0.972f);
         setEntranceStart(tourBtn, 14f, 0.97f);
@@ -810,14 +820,15 @@ public class MainActivity extends Activity {
         if (preview != null) preview.playLightsEntrance(400L);
         animateEntranceView(previewCap, 980L, 520L, ENTRANCE_CARD_SPRING);
 
-        // 第三幕：主控卡先到，效果卡和舞台卡再展开内部行，最后才是按钮。
+        // 第三幕：主控卡、模式卡、效果卡和舞台卡再展开内部行，最后才是按钮。
         animateEntranceView(entrancePowerCard, 1060L, 680L, ENTRANCE_CARD_SPRING);
-        animateEntranceView(entranceEffectCard, 1210L, 760L, ENTRANCE_CARD_SPRING);
-        animateEntranceChildren(effectEntranceChildren, 1350L, 30L, 360L);
-        animateEntranceView(entranceStageCard, 1380L, 760L, ENTRANCE_CARD_SPRING);
-        animateEntranceChildren(stageEntranceChildren, 1530L, 38L, 360L);
-        animateEntranceView(tourBtn, 1660L, 520L, ENTRANCE_CARD_SPRING);
-        animateEntranceView(advToggle, 1770L, 520L, ENTRANCE_CARD_SPRING);
+        animateEntranceView(entranceModeCard, 1160L, 700L, ENTRANCE_CARD_SPRING);
+        animateEntranceView(entranceEffectCard, 1270L, 760L, ENTRANCE_CARD_SPRING);
+        animateEntranceChildren(effectEntranceChildren, 1410L, 30L, 360L);
+        animateEntranceView(entranceStageCard, 1440L, 760L, ENTRANCE_CARD_SPRING);
+        animateEntranceChildren(stageEntranceChildren, 1590L, 38L, 360L);
+        animateEntranceView(tourBtn, 1720L, 520L, ENTRANCE_CARD_SPRING);
+        animateEntranceView(advToggle, 1830L, 520L, ENTRANCE_CARD_SPRING);
     }
 
     /**
@@ -869,7 +880,7 @@ public class MainActivity extends Activity {
         View[] views = {
                 contentRoot, entranceHeader, brandTitle, brandSubtitle, brandStatusChip,
                 redeployBtn, entrancePreviewCard, previewCap,
-                entrancePowerCard, entranceEffectCard, entranceStageCard,
+                entrancePowerCard, entranceModeCard, entranceEffectCard, entranceStageCard,
                 tourBtn, advToggle
         };
         for (View v : views) {
@@ -1020,6 +1031,79 @@ public class MainActivity extends Activity {
 
         card.addView(row);
         return card;
+    }
+
+    private View modeCard() {
+        LinearLayout card = ui.card();
+
+        card.addView(ui.label("模式选择"));
+
+        modeAlwaysRow = modeOptionRow("永远亮", "通知、充电等官方灯效无法打断", true);
+        card.addView(modeAlwaysRow, ui.lp(-1, -2, 12, 0));
+        modeFollowRow = modeOptionRow("跟随系统", "通知、充电等官方灯效会暂时接管，结束后自动恢复", false);
+        card.addView(modeFollowRow, ui.lp(-1, -2, 8, 0));
+
+        refreshModeUi();
+        return card;
+    }
+
+    private LinearLayout modeOptionRow(String title, String desc, final boolean always) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(ui.dp(14), ui.dp(11), ui.dp(12), ui.dp(11));
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView titleView = ui.title(title, 14.5f, Ui.TEXT);
+        texts.addView(titleView);
+        TextView descView = ui.text(desc, 11.5f, Ui.SUB);
+        descView.setLineSpacing(ui.dp(1), 1f);
+        texts.addView(descView, ui.lp(-1, -2, 3, 0));
+        row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView mark = ui.text("已选", 11f, Ui.PINK);
+        mark.setTypeface(Ui.MEDIUM);
+        row.addView(mark, ui.lp(-2, -2, 0, 0));
+        if (always) modeAlwaysMark = mark;
+        else modeFollowMark = mark;
+
+        attachCardTap(row, Haptics.LIGHT);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                setExclusiveMode(always);
+            }
+        });
+        return row;
+    }
+
+    private void refreshModeUi() {
+        if (modeAlwaysRow == null || modeFollowRow == null) return;
+        modeAlwaysRow.setBackground(cellBg(exclusiveMode));
+        modeFollowRow.setBackground(cellBg(!exclusiveMode));
+        modeAlwaysRow.setSelected(exclusiveMode);
+        modeFollowRow.setSelected(!exclusiveMode);
+        if (modeAlwaysMark != null) {
+            modeAlwaysMark.setVisibility(exclusiveMode ? View.VISIBLE : View.INVISIBLE);
+        }
+        if (modeFollowMark != null) {
+            modeFollowMark.setVisibility(exclusiveMode ? View.INVISIBLE : View.VISIBLE);
+        }
+        modeAlwaysRow.setContentDescription("永远亮，通知、充电等官方灯效无法打断"
+                + (exclusiveMode ? "，已选" : ""));
+        modeFollowRow.setContentDescription("跟随系统，通知、充电等官方灯效会暂时接管，结束后自动恢复"
+                + (exclusiveMode ? "" : "，已选"));
+    }
+
+    private void setExclusiveMode(boolean always) {
+        if (exclusiveMode == always) return;
+        exclusiveMode = always;
+        refreshModeUi();
+        save();
+        flushSave();
+        Toast.makeText(this, always
+                ? "已切换：永远亮（官方灯效无法打断）"
+                : "已切换：跟随系统（官方灯效结束后自动恢复）", Toast.LENGTH_SHORT).show();
     }
 
     private View effectCard() {
@@ -3246,6 +3330,9 @@ public class MainActivity extends Activity {
         int loadedWorkMode = readInt("work_mode", 0);
         workMode = Math.max(0, Math.min(10, loadedWorkMode));
         if (workMode != loadedWorkMode) migrated = true;
+        int loadedExclusive = readInt("exclusive_mode", 0);
+        exclusiveMode = loadedExclusive == 1;
+        if (loadedExclusive != 0 && loadedExclusive != 1) migrated = true;
         for (int i = 0; i <= 10; i++) {
             String n = readString("work_mode_name_" + i, "");
             if (n == null) continue;
@@ -3388,6 +3475,7 @@ public class MainActivity extends Activity {
         values.put("u18", u18ms);
         values.put("work_mode_on", workModeOn ? 1 : 0);
         values.put("work_mode", workMode);
+        values.put("exclusive_mode", exclusiveMode ? 1 : 0);
         for (int i = 0; i <= 10; i++) {
             values.put("work_mode_name_" + i, workModeName(i));
             values.put("work_timing_" + i, workTimingOn[i] ? formatWorkTiming(i) : null);
@@ -3514,6 +3602,7 @@ public class MainActivity extends Activity {
         setTextIfChanged(brightVal, brightness);
         setSliderState(brightSlider, brightness);
         updateStageOnChip();
+        refreshModeUi();
     }
 
     private static void setTextIfChanged(TextView v, CharSequence text) {

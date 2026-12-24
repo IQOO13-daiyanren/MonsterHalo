@@ -216,6 +216,25 @@ int main(void) {
     assert(!is_official_effect_cmd(0x4020760Fu));
     assert(!is_official_effect_cmd(0x760Fu));
 
+    // App 的“模式选择”通过 exclusive_mode 切换：1=永远亮/独占，0=跟随系统。
+    // 旧配置没有这个键时，不覆盖从 filter 文件读到的兼容设置。
+    atomic_store(&g_block_set, 1);
+    put_file("<?xml version='1.0' ?><map><int name=\"mode\" value=\"1\" /></map>");
+    assert(load_prefs_once() >= 0);
+    assert(atomic_load(&g_block_set) == 1);
+    put_file("<?xml version='1.0' ?><map><int name=\"mode\" value=\"1\" />"
+             "<int name=\"exclusive_mode\" value=\"0\" /></map>");
+    assert(load_prefs_once() >= 0);
+    assert(atomic_load(&g_block_set) == 0);
+    put_file("<?xml version='1.0' ?><map><int name=\"mode\" value=\"1\" />"
+             "<int name=\"exclusive_mode\" value=\"1\" /></map>");
+    assert(load_prefs_once() >= 0);
+    assert(atomic_load(&g_block_set) == 1);
+    put_file("<?xml version='1.0' ?><map><int name=\"mode\" value=\"1\" />"
+             "<int name=\"exclusive_mode\" value=\"2\" /></map>");
+    assert(load_prefs_once() >= 0);
+    assert(atomic_load(&g_block_set) == 1);
+
     puts("prefs + iQOO 15 interface tests: OK");
     return 0;
 }

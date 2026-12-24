@@ -69,14 +69,26 @@ body:
     validations:
       required: true
 
+  - type: dropdown
+    id: mode
+    attributes:
+      label: 模式选择
+      description: App 中「模式选择」选的是哪一种
+      options:
+        - 跟随系统
+        - 永远亮
+        - 不清楚 / 旧版没有
+    validations:
+      required: true
+
   - type: input
     id: filter
     attributes:
-      label: filter
-      description: /data/adb/monster_halo_pub/filter 的内容；默认是 pass-system
+      label: 旧 filter（可选）
+      description: 只有旧配置没有 App 模式选择时才填 /data/adb/monster_halo_pub/filter 的内容
       placeholder: pass-system
     validations:
-      required: true
+      required: false
 
   - type: dropdown
     id: rooted

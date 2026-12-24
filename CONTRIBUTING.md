@@ -6,7 +6,7 @@ iQOO 15 只有海外 OOS6 全量包的静态分析，Android 15 / OOS5 只有静
 
 ## 问题反馈
 
-用仓库的 Issue 表单（Bug 报告 / 功能建议）。Bug 表单要求填写：机型、系统构建号、Android/SDK、App 版本、运行中执行器版本、协议、filter、是否 root、复现步骤、期望结果、实际结果、是否已从高级参数生成本地体检包。
+用仓库的 Issue 表单（Bug 报告 / 功能建议）。Bug 表单要求填写：机型、系统构建号、Android/SDK、App 版本、运行中执行器版本、协议、模式选择、是否 root、复现步骤、期望结果、实际结果、是否已从高级参数生成本地体检包。
 
 提交前先查 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) 和 [docs/FAQ.md](docs/FAQ.md)。一个 Issue 只写一个问题。能复现的步骤比结论有用。写清楚是没启动、没连接、灯色不对，还是官方氛围灯没被拦截。
 

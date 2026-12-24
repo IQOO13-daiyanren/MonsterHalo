@@ -1,8 +1,8 @@
 # 使用说明
 
-当前版本 v24.8（versionCode 249），执行器 24.5。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，常见问题见 [FAQ.md](FAQ.md)。
+当前版本 v24.9（versionCode 250），执行器 24.7。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，常见问题见 [FAQ.md](FAQ.md)。
 
-v24.8：重排冷启动开场动画——标题和状态胶囊分拍落位，预览卡弹簧落位，四灯顺时针逐颗点亮，全亮后灯环轻回落再恢复、预览卡轻收再弹回；主控、效果、多段卡依次进入，卡片内容逐行浮现。灯光保持 v24.7 的纯色渲染，不叠加光晕或白闪。v24.7 的 2 倍分辨率预览素材、按压回弹与模块拖动排序保留。执行器 24.5 不变；正常停止会先释放自己点亮的灯效，异常退出仍不保证灭灯。
+v24.9：修复官方通知/充电等场景结束后灯效卡住的问题，并新增「模式选择」：「永远亮」时官方灯效无法打断，「跟随系统」时官方灯效可暂时接管、结束后自动恢复（默认）。执行器 24.7（C 逻辑改动）；v24.7 的开场动画、2 倍分辨率预览素材、按压回弹与模块拖动排序保留。正常停止会先释放自己点亮的灯效，异常退出仍不保证灭灯。
 
 iQOO 15（V2505A）未在任何真机测试；相关结论仅来自海外版 OOS6 全量包（`PD2505F_A_16.0.22.3.W20`）的静态反推。机型识别、312 字节命令、四灯映射、单线程服务、亮度处理与官方命令拦截均可能不同。iQOO 15 不在已验证支持范围内。
 
@@ -47,7 +47,7 @@ v24.0 起不再提供独立的「实时动画」入口与页面；普通灯效�
 1. 打开 App，点「一键启动」，在 root 管理器中授权。
 2. 一键启动部署执行器到 `/data/adb/monster_halo_pub/`，并在 `/data/adb/monster_halo.lock` 申请单实例锁。执行器使用该锁；锁文件所在目录仅 root 可写。
 3. 执行器启动前，App 将当前界面配置写入 `halo.xml`。首次使用未改设置也可启动。
-4. 一键启动不覆盖已有 `/data/adb/monster_halo_pub/filter`；文件不存在时写入 `pass-system`。
+4. 一键启动不覆盖已有 `/data/adb/monster_halo_pub/filter`；文件不存在时写入 `pass-system`。App 的「模式选择」保存在 SharedPreferences（`exclusive_mode`）中，优先于旧 `filter` 文件。
 5. 更换执行器版本或一键启动失败时，使用顶部「重装 / 重启执行器」。
 
 启动检查：
@@ -115,6 +115,15 @@ App 的 Type 为 `/dev/vlight` 直接接收的底层灯效类型，编号与官�
 
 手动调每颗灯快慢时，每颗灯一个秒数，写入 `t1=t2=t3=t4`、`u18=0`；无逐阶段 `u18` 调节。
 
+### 模式选择
+
+「光环」卡片下方有「模式选择」，控制官方通知、充电等灯效能否暂时接管后盖灯光：
+
+- 「永远亮」：官方状态改变命令和 STOP 都被拦截；光环开启期间，通知、充电等官方灯效无法打断。关闭光环、停止执行器、重启手机或丢失 root 仍会结束灯效。
+- 「跟随系统」（默认）：官方通知、充电等场景的灯效可暂时接管；官方场景收尾的 STOP 放行，结束后执行器重新下发 App 选择的灯效。
+
+选择写入 `exclusive_mode`，执行器实时读取，不需要改文件或重启。旧配置没有该键时回退读取 `filter` 文件。
+
 ## 5. 多段编排
 
 1. 「多段编排」中点「+ 添加一段」。每段可选预设灯效或可用官方灯效（Type 0–6）。
@@ -147,20 +156,20 @@ App 的 Type 为 `/dev/vlight` 直接接收的底层灯效类型，编号与官�
 - 执行器日志：`/data/adb/monster_halo_pub/halo_hook_pub.log`。正常切段不写日志，只记录启动、attach、配置变化与限速后的错误；每次一键启动截断重建。
 - 执行器连续 5 秒读不到 `halo.xml`（App 被卸载或数据被清）时灭灯并放行官方控制。文件存在但类型、大小、XML 结构或 `mode` 非法时立即关闭并放行；配置恢复合法后自动恢复。启动时没有 `halo.xml` 时，不使用默认颜色点灯。
 
-## 8. 高级参数、filter 与体检包
+## 8. 高级参数、模式与体检包
 
 「高级参数」为折叠面板，包含：
 
-- 版本与协议（v22.9 起，小字）：第一行显示 App 版本与内置执行器版本（如 `App 24.8（249） · 内置执行器 24.5`），第二行显示运行中执行器版本与协议（如 `运行执行器 24.5 · 协议 312B`）；运行版本与内置版本不一致时，运行版本后追加「（可更新）」；未连接时显示 `运行执行器 未连接 · 协议 —`。运行版本与协议来自执行器状态（`hook_version` / `proto`），内置版本来自 APK 内的 `assets/halo_hook_pub.version`。
+- 版本与协议（v22.9 起，小字）：第一行显示 App 版本与内置执行器版本（如 `App 24.9（250） · 内置执行器 24.7`），第二行显示运行中执行器版本与协议（如 `运行执行器 24.7 · 协议 312B`）；运行版本与内置版本不一致时，运行版本后追加「（可更新）」；未连接时显示 `运行执行器 未连接 · 协议 —`。运行版本与协议来自执行器状态（`hook_version` / `proto`），内置版本来自 APK 内的 `assets/halo_hook_pub.version`。
 - 体检包（v22.9）：「高级参数」底部按钮「生成本地体检包」。按钮下方两行提示：「仅本机生成，不上传；含设备/系统、状态 JSON、filter 与日志尾部。」「root 项会只读读取，取不到会注明。」点击后后台采集（su 只读 filter 与日志，可能等待 root 授权），弹出标题为「本地体检包」的预览对话框，文本可选中，按钮为「复制」「保存」「分享」和系统「关闭」。
   - 内容：设备与系统信息（厂商、型号、设备代号、主板、硬件、产品、Android 版本与 SDK、安全补丁、系统构建号、显示构建、构建指纹、内核等）、App 版本、内置与运行执行器版本、协议、版本检查、状态 JSON 原文、root 读取状态、filter、日志尾部；root 字段取不到时标注「未获取」或「取不到」及原因；状态 JSON、filter、日志尾部有长度上限。
   - 保存：优先写「下载/MonsterHalo/halo_report_<日期-时间-毫秒>.txt」（Android 10+ 使用 MediaStore，不需要存储权限）；失败时写 App 外部私有目录。
   - 分享：系统文本分享。
   - 体检包只在本机生成，不自动上传，不新增权限，不含账号、序列号、IMEI 等个人标识。开头写明「Monster Halo 本地体检包」「仅本机生成，分享前自行检查」和不会自动上传的说明。分享前自行检查设备信息与日志。
-- filter：`/data/adb/monster_halo_pub/filter`，启动时读取一次；修改后需重启执行器（点「重装 / 重启执行器」，或先停止再一键启动）生效。在 root shell 中修改该文件，例如 `echo block > /data/adb/monster_halo_pub/filter`、`echo pass-system > /data/adb/monster_halo_pub/filter`。不要以 `kill -9` 作为常规停止方式。
-  - `pass-system`（默认）：光环开启时拦截官方 STOP，保护当前效果；官方其它状态命令不拦截。
-  - `block`：光环开启时拦截官方状态改变命令（SET、参数、预烘焙、常亮、亮度、拾音），查询周期放行。关闭光环（含多段的关闭阶段）时，官方状态命令与 STOP 全部放行，官方氛围灯可正常关闭。
-  - 两种 filter 下，只读查询命令均不拦截。
+- 旧 `filter` 兼容：`/data/adb/monster_halo_pub/filter`，启动时读取一次；只有 App 配置中没有 `exclusive_mode` 时才作为回退。正常使用请直接在「模式选择」中切换；直接修改该文件后需重启执行器（点「重装 / 重启执行器」，或先停止再一键启动）。示例：`echo block > /data/adb/monster_halo_pub/filter`、`echo pass-system > /data/adb/monster_halo_pub/filter`。不要以 `kill -9` 作为常规停止方式。
+  - `pass-system`（对应「跟随系统」）：光环开启时，官方通知、充电等场景可暂时接管；官方场景收尾的 STOP 放行，STOP 完成后执行器重新下发我们的灯效。
+  - `block`（对应「永远亮」）：光环开启时拦截官方状态改变命令（SET、参数、预烘焙、常亮、亮度、拾音）和 STOP，查询周期放行。关闭光环（含多段的关闭阶段）时，官方状态命令与 STOP 全部放行。
+  - 两种值下，只读查询命令均不拦截。
 - 停止执行器（归还系统控制）：见第 9 节。
 - 高级参数中的 `u18` 叠加会拖慢一轮；自定义模块手动快慢时的写入规则见第 4 节。
 
@@ -188,9 +197,9 @@ App 的 Type 为 `/dev/vlight` 直接接收的底层灯效类型，编号与官�
 - `SharedPreferences`（`/data/user/0/com.monsterhalo.pub/shared_prefs/halo.xml`）
 - `ro.product.model`、`ro.build.display.id`、`ro.build.version.sdk`（`getprop`）
 - `/dev/vlight`：`V2505A` 固定 `ioctl(0xC1387612, 312 字节)`；`V2408A` 按 Android SDK 优先 312/304，失败回退；`ioctl(0x760F)` 停止
-- `vlight-service`：ptrace attach，匹配并修改需要拦截的 ioctl 参数。光环开启时修改 STOP；`filter=block` 且光环开启时也修改官方状态命令（SET/参数/预烘焙/常亮/亮度/拾音），查询周期放行；关闭光环后完全放行
+- `vlight-service`：ptrace attach，匹配并修改需要拦截的 ioctl 参数。光环开启时保护 STOP；「永远亮」还拦截官方状态命令（SET/参数/预烘焙/常亮/亮度/拾音）；「跟随系统」放行官方场景命令，在官方 STOP 退出后重新下发我们的效果；关闭光环后完全放行
 - `/sys/class/leds/aw22xxx_led/effect`：读取状态，值为 `0x00` 时写入 `1`
-- `/data/adb/monster_halo_pub/filter`：只读
+- `/data/adb/monster_halo_pub/filter`：只读（App 未设置 `exclusive_mode` 时作为回退）
 - `/data/adb/monster_halo_pub/light_owned`：root-only owned 标记（启动/退出清理遗留灯效）
 - 状态文件 `/storage/emulated/0/Android/data/com.monsterhalo.pub/files/halo_status.json`
 - 单实例锁 `/data/adb/monster_halo.lock`

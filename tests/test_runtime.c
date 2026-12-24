@@ -174,19 +174,28 @@ static void check_shutdown_release(void) {
 
 static void check_close_handoff_decision(void) {
     // 关闭态且已没有任何自有灯效：官方的 SET / STOP 全部放行。
-    assert(ptrace_block_decision(11, 0, 0, 0x7612u) == 0);
-    assert(ptrace_block_decision(11, 1, 0, 0x7612u) == 0);
-    assert(ptrace_block_decision(11, 0, 0, 0x760fu) == 0);
+    assert(ptrace_block_decision(11, 0, 0, 0, 0x7612u) == 0);
+    assert(ptrace_block_decision(11, 1, 0, 0, 0x7612u) == 0);
+    assert(ptrace_block_decision(11, 0, 0, 0, 0x760fu) == 0);
     // 关闭态但本进程仍持有灯效：关闭 STOP 发完前继续拦截，避免误杀官方新效果。
-    assert(ptrace_block_decision(11, 0, 1, 0x7612u) == 1);
-    assert(ptrace_block_decision(11, 0, 1, 0x760fu) == 1);
-    // 开启态：默认只拦 STOP；block 模式同时拦效果命令。
-    assert(ptrace_block_decision(1, 0, 1, 0x7612u) == 0);
-    assert(ptrace_block_decision(1, 0, 1, 0x760fu) == 1);
-    assert(ptrace_block_decision(1, 1, 1, 0x7612u) == 1);
+    assert(ptrace_block_decision(11, 0, 1, 0, 0x7612u) == 1);
+    assert(ptrace_block_decision(11, 0, 1, 0, 0x760fu) == 1);
+    assert(ptrace_block_decision(11, 0, 1, 1, 0x760fu) == 1);
+    // 开启态：默认只拦 STOP；官方场景接管后放行它自己的收尾 STOP。
+    assert(ptrace_block_decision(1, 0, 1, 0, 0x7612u) == 0);
+    assert(ptrace_block_decision(1, 0, 1, 0, 0x760fu) == 1);
+    assert(ptrace_block_decision(1, 0, 1, 1, 0x7612u) == 0);
+    assert(ptrace_block_decision(1, 0, 1, 1, 0x760fu) == 0);
+    // block 模式同时拦效果命令和 STOP，即使错误地带着接管标记也不放行。
+    assert(ptrace_block_decision(1, 1, 1, 0, 0x7612u) == 1);
+    assert(ptrace_block_decision(1, 1, 1, 0, 0x760fu) == 1);
+    assert(ptrace_block_decision(1, 1, 1, 1, 0x760fu) == 1);
     // 查询周期始终放行。
-    assert(ptrace_block_decision(1, 1, 1, 0x7610u) == 0);
-    assert(ptrace_block_decision(11, 1, 1, 0x7610u) == 0);
+    assert(ptrace_block_decision(1, 1, 1, 0, 0x7610u) == 0);
+    assert(ptrace_block_decision(11, 1, 1, 0, 0x7610u) == 0);
+    assert(is_stop_cmd(0x760fu));
+    assert(is_stop_cmd(0x4020760fu));
+    assert(!is_stop_cmd(0x7610u));
 }
 
 static void check_owned_marker_startup_and_exit(void) {

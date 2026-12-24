@@ -17,8 +17,9 @@
  *   docs/iQOO15-vlight-全量包取证与接口笔记.md 和 docs/OriginOS6-OOS7-vlight驱动逆向.md。
  */
 // 执行器：单一版本。
-// 轮询 prefs → V2505A 固定 312 / V2408A 按 SDK 的 312/304 ioctl；ptrace attach vlight-service，默认只拦 STOP
-// filter=block 只在“光环开启”时拦官方状态改变命令；关闭光环后官方状态命令和 STOP 一律放行
+// 轮询 prefs → V2505A 固定 312 / V2408A 按 SDK 的 312/304 ioctl；ptrace attach vlight-service：
+// 光环开启时拦 STOP；看到官方场景的 SET/参数等命令后放行该场景的 STOP，STOP 完成后再强制恢复我们的效果
+// filter=block 只在“光环开启”时把官方状态改变命令和 STOP 一起拦掉（强接管）
 // 多段：prefs.stages（字符串变化时复位计时）；stage_on 是总开关；mode=11 关灯优先
 // 状态：halo_status.json（含 attached，表示真的接管了灯光服务）
 //
@@ -72,7 +73,7 @@ static void on_sig(int s) { (void)s; g_stop = 1; }
 #define CMD_SET_V6 0xc1307612UL   /* Android 15/16 / OriginOS 5/6：304 字节包 */
 #define CMD_STOP   0x0000760fUL
 #define SZ 312
-#define HALO_VERSION "24.5"
+#define HALO_VERSION "24.7"
 #ifndef HALO_SOURCE_SHA
 #define HALO_SOURCE_SHA "unknown"
 #endif
@@ -128,7 +129,7 @@ static pthread_mutex_t g_apply_lock = PTHREAD_MUTEX_INITIALIZER;
 static int g_fd = -1;
 static int g_lock_fd = -1;
 static unsigned long g_blocked = 0;
-static int g_block_set = 0;   // 0=只拦stop；1=光环开启时全部拦（关闭后仍放行官方）
+static _Atomic int g_block_set = 0;   // 0=跟随系统；1=独占（光环开启时官方改灯命令全拦）
 static unsigned int g_seen_cmds[12];
 static int g_seen_n = 0;
 static volatile int g_threads = 0;     // vlight-service 当前线程数；只支持单线程服务
@@ -162,18 +163,31 @@ static int is_official_effect_cmd(unsigned int cmd) {
     default:
         return 0;
     }
-}  // vlight-service 最近一次 SET 的时间
+}
+
+static int is_stop_cmd(unsigned int cmd) {
+    return (cmd & 0xffffu) == 0x760fu;
+}
+
+// vlight-service 最近一次 SET 的时间
 
 // 关灯交接：mode 已经是 11，但本进程还持有灯效（owned）时，暂时继续拦截
 // 官方状态命令和 STOP，直到关闭包发送完成；否则官方刚设置的效果会被我们
 // 随后的 STOP 灭掉。没有 owned 时，关闭态完全放行官方控制。
-static int ptrace_block_decision(int effective_mode, int block, int owned, unsigned int cmd) {
+static int ptrace_block_decision(int effective_mode, int block, int owned,
+                                 int official, unsigned int cmd) {
     int closing = (effective_mode == 11 && owned);
     if (is_official_effect_cmd(cmd)) {
         if (closing) return 1;
         return block && effective_mode != 11;
     }
-    if ((cmd & 0xffffu) == 0x760fu) return closing || effective_mode != 11;
+    if (is_stop_cmd(cmd)) {
+        if (closing) return 1;
+        if (effective_mode == 11) return 0;
+        // 官方场景已经接管时，收尾 STOP 必须放行，否则官方灯效会卡住。
+        // block 模式仍然强制拦截；pass-system 下只有我们自己的效果才保护 STOP。
+        return block || !official;
+    }
     return 0;
 }
 
@@ -219,6 +233,8 @@ static char g_eff_fp[512] = "";   // 仅在 g_apply_lock 内访问
 // 写入在 g_apply_lock 内；ptrace 线程原子读取，用于关闭交接期间暂时继续拦截。
 static _Atomic int g_may_own_light = 0;
 static int g_force_reapply = 0;   // g_lock 内；重连只刷新开启中的效果
+static _Atomic int g_official_takeover = 0;  // pass-system 下官方场景灯效已经接管
+static _Atomic int g_official_reclaim = 0;   // 官方 STOP 已完成，等 watcher 重新下发我们的效果
 static long long g_stage_at = 0;
 static int g_stage_idx = 0;
 
@@ -1337,6 +1353,18 @@ static int parse_prefs_buf(const char *buf, int *stages2_fallback) {
     mode_code = m;
 
     int v;
+    // App 新版的“模式选择”：0=跟随系统（官方灯效可打断），1=永远亮（独占）。
+    // 旧配置没有这个键时继续沿用 filter 文件的兼容逻辑。
+    if (parse_int_elem(buf, "exclusive_mode", &v) == 1 && (v == 0 || v == 1)) {
+        if (atomic_load(&g_block_set) != v) {
+            atomic_store(&g_block_set, v);
+            atomic_store(&g_official_takeover, 0);
+            atomic_store(&g_official_reclaim, 0);
+            g_force_reapply = 1;
+            changed = 1;
+            fprintf(stderr, "[hook] exclusive_mode=%d\n", v);
+        }
+    }
     if (parse_int_opt(buf, "p0", &v) == 1) cols[0] = (uint32_t)v;
     if (parse_int_opt(buf, "p1", &v) == 1) cols[1] = (uint32_t)v;
     if (parse_int_opt(buf, "p2", &v) == 1) cols[2] = (uint32_t)v;
@@ -1563,6 +1591,17 @@ static void *watcher(void *arg) {
         int tick = advance_stage(now_ms());
         pthread_mutex_unlock(&g_lock);
         if (tick) apply_effective("stage-tick");
+        // 官方场景接管后由执行器自己收尾：它结束时只允许那一次 STOP，
+        // 等 STOP 真正退出后再把我们的效果重新下发；其他官方 STOP 继续保护。
+        if (effective_mode_snapshot() == 11) {
+            atomic_store(&g_official_takeover, 0);
+            atomic_store(&g_official_reclaim, 0);
+        } else if (atomic_exchange(&g_official_reclaim, 0)) {
+            pthread_mutex_lock(&g_lock);
+            g_force_reapply = 1;
+            pthread_mutex_unlock(&g_lock);
+            apply_effective("official-end");
+        }
         // 下发失败时每 2 秒重试一次（指纹不提交，所以会真正重发）
         static long long last_retry = 0;
         if (now_ms() - last_retry >= 2000) {
@@ -1890,8 +1929,9 @@ int main(int argc, char **argv) {
     {
         char fb[48] = "";
         if (read_small("/data/adb/monster_halo_pub/filter", fb, sizeof(fb)) == 0)
-            g_block_set = (strstr(fb, "block") != NULL);
-        fprintf(stderr, "[hook] filter=%s\n", g_block_set ? "block-system" : "pass-system");
+            atomic_store(&g_block_set, strstr(fb, "block") != NULL ? 1 : 0);
+        fprintf(stderr, "[hook] filter=%s\n",
+                atomic_load(&g_block_set) ? "block-system" : "pass-system");
     }
 
     if (load_prefs_once() < 0) {
@@ -2040,6 +2080,7 @@ int main(int argc, char **argv) {
         int fatal_trace = 0;
         int stopped = 0;
         int detach_sig = 0;
+        int official_stop_exit = 0;
         while (!g_stop && !gone) {
             pid_t t = waitpid(pid, &st, __WALL);
             if (t < 0) {
@@ -2094,14 +2135,33 @@ int main(int argc, char **argv) {
                     int hit = 0;
                     if (nr == 29) {
                         note_cmd(cmd);
-                        int em = effective_mode_snapshot();
-                        if (ptrace_block_decision(em, g_block_set,
-                                atomic_load(&g_may_own_light), cmd)) {
-                            hit = 1;
+                        int effect_cmd = is_official_effect_cmd(cmd);
+                        int stop_cmd = is_stop_cmd(cmd);
+                        if ((effect_cmd || stop_cmd)
+                                && fd_is_vlight(pid, (unsigned long)si.entry.args[0])) {
+                            int em = effective_mode_snapshot();
+                            int owned = atomic_load(&g_may_own_light);
+                            int closing = (em == 11 && owned);
+                            int official = atomic_load(&g_official_takeover);
+                            int block = atomic_load(&g_block_set);
+                            hit = ptrace_block_decision(em, block, owned, official, cmd);
+                            if (effect_cmd) {
+                                if (!hit && !closing && em != 11 && !block) {
+                                    if (!atomic_exchange(&g_official_takeover, 1)) {
+                                        fprintf(stderr,
+                                                "[hook] official effect takeover cmd=0x%x\n", cmd);
+                                    }
+                                }
+                            } else if (stop_cmd) {
+                                if (!hit && em != 11 && !closing && official && !block) {
+                                    // 官方场景要收尾的 STOP 放行；等系统调用退出后再恢复我们的效果。
+                                    atomic_store(&g_official_takeover, 0);
+                                    official_stop_exit = 1;
+                                } else if (!hit && em == 11) {
+                                    atomic_store(&g_official_takeover, 0);
+                                }
+                            }
                         }
-                    }
-                    if (hit && !fd_is_vlight(pid, (unsigned long)si.entry.args[0])) {
-                        hit = 0;
                     }
                     if (hit) {
                         struct user_pt_regs regs;
@@ -2131,6 +2191,12 @@ int main(int argc, char **argv) {
                                         cmd, (unsigned long)g_blocked);
                             }
                         }
+                    }
+                } else if (si.op == PTRACE_SYSCALL_INFO_EXIT) {
+                    if (official_stop_exit) {
+                        official_stop_exit = 0;
+                        atomic_store(&g_official_reclaim, 1);
+                        fprintf(stderr, "[hook] official stop completed; restoring our effect\n");
                     }
                 }
             }
