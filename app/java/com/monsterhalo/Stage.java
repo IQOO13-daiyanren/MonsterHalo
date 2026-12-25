@@ -19,4 +19,23 @@ public final class Stage {
 
     public Stage() {
     }
+
+    public Stage copy() {
+        Stage s = new Stage();
+        s.kind = kind;
+        s.value = value;
+        s.ms = ms;
+        s.timingOn = timingOn;
+        s.colors = colors == null ? new int[4] : colors.clone();
+        s.timing = new int[4][5];
+        if (timing != null) {
+            for (int lamp = 0; lamp < 4 && lamp < timing.length; lamp++) {
+                if (timing[lamp] != null) {
+                    System.arraycopy(timing[lamp], 0, s.timing[lamp], 0,
+                            Math.min(5, timing[lamp].length));
+                }
+            }
+        }
+        return s;
+    }
 }

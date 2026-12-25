@@ -1,17 +1,17 @@
 # 文档索引
 
-当前版本 v24.10（versionCode 251），执行器 `halo_hook_pub` 24.8。
+当前版本 v25.0（versionCode 261），执行器 `halo_hook_pub` 25.0。
 
 ## 使用文档
 
 | 文档 | 内容 |
 |---|---|
 | [README](../README.md) | 项目简介、当前版本、支持情况、安装、深浅色、说明、权限、文档链接 |
-| [USAGE.md](USAGE.md) | 安装、启动、深浅色与界面重建、模块与多段、逐灯关闭、模式选择、状态、高级参数、filter 兼容、体检包、停止与卸载、访问范围 |
+| [USAGE.md](USAGE.md) | 安装、启动、深浅色与界面重建、模块与多段、逐灯关闭、模式选择、充电灯效、状态、高级参数、filter 兼容、体检包、停止与卸载、访问范围 |
 | [FAQ.md](FAQ.md) | 安装位置、升级与执行器重装、系统控制、灯效与预览、逐灯关闭与硬件混色、体检包、权限、机型检查 |
 | [KNOWN-ISSUES.md](KNOWN-ISSUES.md) | 平台支持范围、已知限制、硬件导光混色说明 |
 | [COMPATIBILITY.md](COMPATIBILITY.md) | 支持矩阵、验证环境、312/304 协议、服务线程要求、适用范围 |
-| [CHANGELOG.md](../CHANGELOG.md) | 版本记录，v24.10 至 v21.2 |
+| [CHANGELOG.md](../CHANGELOG.md) | 版本记录，v25.0 至 v21.2 |
 
 ## 开发与工程
 

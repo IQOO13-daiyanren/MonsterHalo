@@ -1,6 +1,6 @@
 # 兼容性
 
-当前版本 v24.10（versionCode 251），执行器 24.8。当前版本已在 iQOO 13（V2408A）上实测。iQOO 15（V2505A）为理论适配：未在任何 iQOO 15 真机测试，仅通过海外版 OOS6 全量包静态反推，不能视为已验证支持。
+当前版本 v25.0（versionCode 261），执行器 25.0。当前版本已在 iQOO 13（V2408A）上实测。iQOO 15（V2505A）为理论适配：未在任何 iQOO 15 真机测试，仅通过海外版 OOS6 全量包静态反推，不能视为已验证支持。
 
 ## 支持矩阵
 
@@ -20,7 +20,7 @@
 - 另已验证：Android 16 / OriginOS 6（`PD2408D_A_16.1.15.3.W10`，抖音 @抉择）
 - root：KernelSU 临时内核 root
 - 内核版本：OriginOS 7 / Android 17 为 6.6.127；OriginOS 6 / Android 16 为 6.6.89；OriginOS 5 / Android 15 为 6.6.57
-- 执行器：`halo_hook_pub` 24.8（包名 `com.monsterhalo.pub`）。当前版本已在 iQOO 13（V2408A）真机使用验证；Android 16 / OriginOS 6 另有真机验证记录；Android 15 与 iQOO 15 仍未真机测试。
+- 执行器：`halo_hook_pub` 25.0（包名 `com.monsterhalo.pub`）。当前版本已在 iQOO 13（V2408A）真机使用验证；Android 16 / OriginOS 6 另有真机验证记录；Android 15 与 iQOO 15 仍未真机测试。
 - iQOO 15（V2505A）：仅海外 OOS6 全量包静态反推，未在任何 iQOO 15 真机测试
 
 v23.0 的独立「实时动画」功能已在 v24.0 彻底移除（普通灯效与后盖预览不受影响）；v23.1 起只维护单版本执行器。v24.0 的浅色模式、预览机身与系统切换后的界面重建由用户在 iQOO 13 上使用。

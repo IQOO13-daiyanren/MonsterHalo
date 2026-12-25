@@ -35,6 +35,8 @@ mkdir -p "$JAVA_OUT"
 "$JAVAC" -encoding UTF-8 --release 8 -Xlint:-options -d "$JAVA_OUT" \
   "$ROOT/app/java/com/monsterhalo/Stage.java" \
   "$ROOT/app/java/com/monsterhalo/StageCodec.java" \
+  "$ROOT/app/java/com/monsterhalo/ChargeEffect.java" \
+  "$ROOT/app/java/com/monsterhalo/ChargeRule.java" \
   "$ROOT/app/java/com/monsterhalo/HaloStatus.java" \
   "$ROOT/app/java/com/monsterhalo/HealthReport.java" \
   "$ROOT/tests/HaloLogicTest.java"

@@ -73,7 +73,7 @@ static void on_sig(int s) { (void)s; g_stop = 1; }
 #define CMD_SET_V6 0xc1307612UL   /* Android 15/16 / OriginOS 5/6：304 字节包 */
 #define CMD_STOP   0x0000760fUL
 #define SZ 312
-#define HALO_VERSION "24.8"
+#define HALO_VERSION "25.0"
 #ifndef HALO_SOURCE_SHA
 #define HALO_SOURCE_SHA "unknown"
 #endif
@@ -98,7 +98,7 @@ static int g_proto_strict_312 = 0;  // 1=V2505A：只接受 312，不回退 304
 #define OWNED_PATH "/data/adb/monster_halo_pub/light_owned"
 #endif
 #define PREFS_LOST_GRACE_MS 5000
-#define PREFS_MAX 65536
+#define PREFS_MAX 262144
 #define VLIGHT_EXE "/vendor/bin/hw/vendor.vivo.hardware.vlight-service"
 #define VLIGHT_UID 1000
 
@@ -121,6 +121,12 @@ struct halo_syscall_info {
 #endif
 #ifndef PTRACE_SYSCALL_INFO_ENTRY
 #define PTRACE_SYSCALL_INFO_ENTRY 1
+#endif
+
+/* 诊断开关：默认关闭。为排查官方灯效只读记录 vlight-service 收到的 ioctl
+ * 负载；不改变下发或拦截逻辑，不应在正式包里开启。 */
+#ifndef HALO_DIAG_IOCTL
+#define HALO_DIAG_IOCTL 0
 #endif
 
 
@@ -168,6 +174,73 @@ static int is_official_effect_cmd(unsigned int cmd) {
 
 static int is_stop_cmd(unsigned int cmd) {
     return (cmd & 0xffffu) == 0x760fu;
+}
+
+static int ioctl_payload_size(unsigned int cmd) {
+    return (int)((cmd >> 16) & 0x3fffu);
+}
+
+static int read_remote_memory(pid_t pid, unsigned long addr, void *buf, size_t n) {
+    if (addr == 0 || n == 0) return -1;
+    struct iovec local = { buf, n };
+    struct iovec remote = { (void *)(uintptr_t)addr, n };
+    ssize_t got = process_vm_readv(pid, &local, 1, &remote, 1, 0);
+    return got == (ssize_t)n ? 0 : -1;
+}
+
+// 只匹配本机 OOS7 充电 0x320 实际下发过的 0x7612 特征：
+// 0-3 档 type3、四灯同色、1900/100/1900/1100ms、duration=0；
+// 100%   type4、四灯同色、 500/9000/500/20ms、duration=1。
+// 这些值来自真机日志，普通通知的 type4/多色/1000-480-1000-640 不会命中。
+static int is_charge_effect_signature(const unsigned char *raw, size_t len) {
+    if (len < 304 || len > 312) return 0;
+    uint32_t w[76];
+    memcpy(w, raw, sizeof(w));
+    if (w[1] != 4) return 0;
+    uint32_t color = w[3];
+    for (int i = 0; i < 4; i++) {
+        const uint32_t *led = &w[2 + i * 7];
+        if (led[0] != (uint32_t)i || led[1] != color) return 0;
+    }
+    for (int i = 4; i < 10; i++) {
+        const uint32_t *led = &w[2 + i * 7];
+        for (int j = 0; j < 7; j++) if (led[j] != 0) return 0;
+    }
+    if (w[73] != 0xFFFFFFFFu || w[74] != 0 || w[75] != 0) return 0;
+    if (w[0] == 3) {
+        static const uint32_t palette[4] = {
+            0xFFFF0D00u, 0xFFFF4D00u, 0xFFFF8C00u, 0xFF1A66FFu
+        };
+        int ok = 0;
+        for (int i = 0; i < 4; i++) if (color == palette[i]) ok = 1;
+        if (!ok || w[72] != 0) return 0;
+        for (int i = 0; i < 4; i++) {
+            const uint32_t *led = &w[2 + i * 7];
+            if (led[2] != 1900 || led[3] != 100 ||
+                led[4] != 1900 || led[5] != 1100 || led[6] != 20) return 0;
+        }
+        return 1;
+    }
+    if (w[0] == 4) {
+        if (color != 0xFF1AFF00u || w[72] != 1) return 0;
+        for (int i = 0; i < 4; i++) {
+            const uint32_t *led = &w[2 + i * 7];
+            if (led[2] != 500 || led[3] != 9000 ||
+                led[4] != 500 || led[5] != 20 || led[6] != 20) return 0;
+        }
+        return 1;
+    }
+    return 0;
+}
+
+static int is_official_charge_set(pid_t pid, unsigned int cmd,
+                                  unsigned long arg) {
+    if ((cmd & 0xffffu) != 0x7612u) return 0;
+    int sz = ioctl_payload_size(cmd);
+    if (sz < 304 || sz > 312) return 0;
+    unsigned char buf[312];
+    if (read_remote_memory(pid, arg, buf, (size_t)sz) != 0) return 0;
+    return is_charge_effect_signature(buf, (size_t)sz);
 }
 
 // vlight-service 最近一次 SET 的时间
@@ -230,6 +303,50 @@ static int stages_n = 0;
 static stage_item g_stages[MAX_STAGES];
 static int stage_loop = 1;
 static int stages_on = 1;    // 多段总开关；App 可在手动选效果/试听时暂停它
+
+// ---------- 充电灯效 ----------
+#define MAX_CHARGE_RULES 12
+#define CHARGE_FULL_SLOT MAX_CHARGE_RULES
+typedef struct {
+    int mode;
+    uint32_t colors[4];
+    int bright[4];
+    int amp;
+    int period;
+    int u18_ms;
+    int lamp_off_mask;
+    int work_mode_on;
+    int work_mode;
+    int work_timing_on;
+    int work_timing[4][5];
+    int stages_n;
+    stage_item stages[MAX_STAGES];
+    int stage_loop;
+    int stages_on;
+} charge_effect;
+typedef struct {
+    int valid;
+    int start;
+    int end;
+    charge_effect effect;
+} charge_rule;
+static int g_charge_enabled = 0;
+static int g_charge_configured = 0;   // 至少有一条有效区间或充满效果
+static int g_charge_count = 0;
+static charge_rule g_charge_rules[MAX_CHARGE_RULES];
+static int g_charge_full_valid = 0;
+static charge_effect g_charge_full;
+
+// 充电配置由执行器自己按电池节点驱动；ptrace 线程只用下面两个原子值。
+static _Atomic int g_charge_ctrl = 0;    // 允许按官方充电特征选择性拦截
+static _Atomic int g_charge_active = 0;  // 充电自定义覆盖正在生效
+static int g_charge_effect = -1;         // -1=普通效果；0..N-1 区间；CHARGE_FULL_SLOT 充满
+static int g_charge_stage_idx = 0;
+static long long g_charge_stage_at = 0;
+static int g_charge_full_played = 0;
+static long long g_charge_full_until = 0;
+static long long g_charge_full_started = 0;
+
 static char g_eff_fp[512] = "";   // 仅在 g_apply_lock 内访问
 // 写入在 g_apply_lock 内；ptrace 线程原子读取，用于关闭交接期间暂时继续拦截。
 static _Atomic int g_may_own_light = 0;
@@ -257,6 +374,14 @@ static long long now_ms(void) {
 static int effective_mode_snapshot(void) {
     pthread_mutex_lock(&g_lock);
     int m = mode_code;
+    // 充电自定义正在接管时，它有自己的开关，不再受主“光环”开关影响。
+    // 主光环关闭时用 0 表示“有自定义灯效在接管”，避免 ptrace 按关闭态
+    // 放行官方 STOP；否则官方会立刻把充电效果抢回去。
+    if (atomic_load(&g_charge_active)) {
+        if (m == 11) m = 0;
+        pthread_mutex_unlock(&g_lock);
+        return m;
+    }
     if (m != 11 && !work_mode_on && stages_n > 0 && stages_on) {
         int idx = g_stage_idx;
         if (idx >= 0 && idx < stages_n) {
@@ -533,6 +658,48 @@ static int read_small(const char *path, char *buf, int n) {
     return 0;
 }
 
+#if HALO_DIAG_IOCTL
+// 诊断构建专用：读取 vlight-service 的 ioctl 参数缓冲区并输出到执行器日志。
+static size_t diag_ioctl_arglen(unsigned int cmd) {
+    size_t n = (cmd >> 16) & 0x3fffu;
+    if (n > 512) n = 512;
+    return n;
+}
+
+static void diag_log_ioctl(pid_t pid, unsigned int cmd, unsigned long arg) {
+    char st[32] = "?";
+    char cap[16] = "?";
+    read_small("/sys/class/power_supply/battery/status", st, sizeof st);
+    read_small("/sys/class/power_supply/battery/capacity", cap, sizeof cap);
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    struct tm tm;
+    localtime_r(&ts.tv_sec, &tm);
+    char tbuf[32];
+    strftime(tbuf, sizeof tbuf, "%H:%M:%S", &tm);
+    long ms = ts.tv_nsec / 1000000L;
+    size_t n = diag_ioctl_arglen(cmd);
+    if (n == 0 || arg == 0) {
+        fprintf(stderr, "[diag] %s.%03ld cap=%s status=%s cmd=0x%x arg=0x%lx no_buffer\n",
+                tbuf, ms, cap, st, cmd, arg);
+        return;
+    }
+    unsigned char buf[512];
+    struct iovec local = { buf, n };
+    struct iovec remote = { (void *)(uintptr_t)arg, n };
+    ssize_t got = process_vm_readv(pid, &local, 1, &remote, 1, 0);
+    if (got < 0) {
+        fprintf(stderr, "[diag] %s.%03ld cap=%s status=%s cmd=0x%x arg=0x%lx read_errno=%d (%s)\n",
+                tbuf, ms, cap, st, cmd, arg, errno, strerror(errno));
+        return;
+    }
+    fprintf(stderr, "[diag] %s.%03ld cap=%s status=%s cmd=0x%x len=%zd hex=",
+            tbuf, ms, cap, st, cmd, got);
+    for (ssize_t i = 0; i < got; i++) fprintf(stderr, "%02x", buf[i]);
+    fprintf(stderr, "\n");
+}
+#endif
+
 
 
 
@@ -650,6 +817,183 @@ fail:
         }
         errno = e;
     }
+}
+
+// ---------- 充电状态机 ----------
+static const charge_effect *charge_slot_effect_locked(int slot) {
+    if (slot == CHARGE_FULL_SLOT) {
+        return g_charge_full_valid ? &g_charge_full : NULL;
+    }
+    if (slot >= 0 && slot < MAX_CHARGE_RULES && g_charge_rules[slot].valid) {
+        return &g_charge_rules[slot].effect;
+    }
+    return NULL;
+}
+
+static int charge_stage_list_active(const charge_effect *ce) {
+    return ce && ce->mode != 11 && !ce->work_mode_on &&
+           ce->stages_n > 0 && ce->stages_on;
+}
+
+// 只读电池节点，不改任何系统状态。plugged 同时参考 online 节点和 status；
+// 100% 插着电时 status 可能是 Full，不能只看 Charging。
+static int read_battery_charge_state(int *plugged, int *capacity) {
+    char buf[64];
+    if (read_small("/sys/class/power_supply/battery/capacity", buf, sizeof(buf)) != 0) {
+        return -1;
+    }
+    errno = 0;
+    char *end = NULL;
+    long c = strtol(buf, &end, 10);
+    if (errno != 0 || end == buf || *end != 0 || c < 0 || c > 100) return -1;
+    int p = 0;
+    static const char *online_paths[] = {
+        "/sys/class/power_supply/usb/online",
+        "/sys/class/power_supply/ac/online",
+        "/sys/class/power_supply/wireless/online",
+        "/sys/class/power_supply/battery/online",
+    };
+    for (size_t i = 0; i < sizeof(online_paths) / sizeof(online_paths[0]); i++) {
+        if (read_small(online_paths[i], buf, sizeof(buf)) == 0 && atoi(buf) > 0) {
+            p = 1;
+            break;
+        }
+    }
+    if (read_small("/sys/class/power_supply/battery/status", buf, sizeof(buf)) == 0) {
+        if (!strcmp(buf, "Charging") || !strcmp(buf, "Full") ||
+            !strcmp(buf, "Not charging")) {
+            p = 1;
+        }
+    }
+    *plugged = p;
+    *capacity = (int)c;
+    return 0;
+}
+
+// 通用多段推进；原普通多段和充电多段共用，避免两套计时行为漂移。
+static int advance_stage_list(const stage_item *stages, int n, int loop,
+                              int *idx, long long *at, long long now) {
+    if (!stages || n <= 0) {
+        *at = 0;
+        return 0;
+    }
+    if (*idx < 0 || *idx >= n) *idx = 0;
+    if (!*at || now < *at) *at = now;
+    if (now - *at < stages[*idx].ms) return 0;
+    if (loop) {
+        long long cycle = 0;
+        for (int i = 0; i < n; i++) cycle += stages[i].ms;
+        if (cycle <= 0) return 0;
+        *at += ((now - *at) / cycle) * cycle;
+    }
+    int start = *idx;
+    while (now - *at >= stages[*idx].ms) {
+        if (!loop && *idx + 1 == n) {
+            *at = now;
+            break;
+        }
+        *at += stages[*idx].ms;
+        *idx = (*idx + 1) % n;
+    }
+    return start != *idx;
+}
+
+static long long charge_full_duration_ms(const charge_effect *ce) {
+    if (!ce) return 0;
+    if (charge_stage_list_active(ce)) {
+        long long sum = 0;
+        for (int i = 0; i < ce->stages_n; i++) sum += ce->stages[i].ms;
+        if (sum < 500) sum = 500;
+        if (sum > 600000) sum = 600000;
+        return sum;
+    }
+    // 与官方充满段一致：不是常亮，默认播一次约 10 秒后回到普通灯效。
+    return 10000;
+}
+
+// 执行器自己按电池状态选择充电效果。返回值表示调用方需要强制重发。
+static int charge_update_locked(int plugged, int capacity, long long now) {
+    int force = 0;
+    int active = g_charge_enabled && g_charge_configured && plugged && capacity >= 0;
+    int was_active = atomic_load(&g_charge_active);
+    if (!active) {
+        if (was_active) {
+            fprintf(stderr, "[charge] inactive cap=%d plugged=%d\n", capacity, plugged);
+        }
+        if (was_active || g_charge_effect >= 0) {
+            g_charge_effect = -1;
+            g_charge_stage_idx = 0;
+            g_charge_stage_at = 0;
+            force = 1;
+        }
+        atomic_store(&g_charge_active, 0);
+        g_charge_full_played = 0;
+        g_charge_full_until = 0;
+        g_charge_full_started = 0;
+        return force;
+    }
+    atomic_store(&g_charge_active, 1);
+    if (!was_active) {
+        fprintf(stderr, "[charge] active cap=%d plugged=%d\n", capacity, plugged);
+        force = 1;
+    }
+    if (capacity < 100) g_charge_full_played = 0;
+
+    int desired = -1;
+    if (capacity == 100 && g_charge_full_valid) {
+        if (!g_charge_full_played) {
+            g_charge_full_played = 1;
+            desired = CHARGE_FULL_SLOT;
+            g_charge_full_started = now;
+            g_charge_full_until = now + charge_full_duration_ms(&g_charge_full);
+            g_charge_stage_idx = 0;
+            g_charge_stage_at = 0;
+            fprintf(stderr, "[charge] full start duration_ms=%lld\n",
+                    g_charge_full_until - now);
+            force = 1;
+        } else if (g_charge_effect == CHARGE_FULL_SLOT) {
+            if (now >= g_charge_full_until) {
+                desired = -1;
+                fprintf(stderr, "[charge] full end\n");
+                force = 1;
+            } else {
+                desired = CHARGE_FULL_SLOT;
+            }
+        } else {
+            desired = -1;
+        }
+    } else if (capacity >= 0) {
+        for (int i = 0; i < g_charge_count; i++) {
+            const charge_rule *r = &g_charge_rules[i];
+            if (r->valid && capacity >= r->start && capacity <= r->end) {
+                desired = i;
+                break;
+            }
+        }
+    } else {
+        desired = g_charge_effect;
+    }
+    if (desired != g_charge_effect) {
+        fprintf(stderr, "[charge] cap=%d effect=%d\n", capacity, desired);
+        g_charge_effect = desired;
+        g_charge_stage_idx = 0;
+        g_charge_stage_at = 0;
+        force = 1;
+    }
+    return force;
+}
+
+static int advance_charge_stage_locked(long long now) {
+    if (g_charge_effect < 0) return 0;
+    const charge_effect *ce = charge_slot_effect_locked(g_charge_effect);
+    if (!ce || !charge_stage_list_active(ce)) {
+        g_charge_stage_at = 0;
+        return 0;
+    }
+    // 充满效果只播一轮：即使快照里 stage_loop 为真，也不允许满电后无限循环。
+    int loop = (g_charge_effect == CHARGE_FULL_SLOT) ? 0 : ce->stage_loop;
+    return advance_stage_list(ce->stages, ce->stages_n, loop,
+                              &g_charge_stage_idx, &g_charge_stage_at, now);
 }
 
 // ---------- 生效效果 ----------
@@ -820,6 +1164,41 @@ static void apply_effective(const char *why) {
         cfg.work_mode = work_mode;
         cfg.work_timing_on = work_timing_on;
         memcpy(cfg.work_timing, work_timing, sizeof(cfg.work_timing));
+    }
+    // 充电自定义效果：生效时完全替换普通效果，普通多段/底层类型都不再参与。
+    int charge_slot = atomic_load(&g_charge_active) ? g_charge_effect : -1;
+    const charge_effect *ce = charge_slot >= 0
+            ? charge_slot_effect_locked(charge_slot) : NULL;
+    if (ce) {
+        cfg.mode = ce->mode;
+        memcpy(cfg.colors, ce->colors, sizeof(cfg.colors));
+        memcpy(cfg.bright, ce->bright, sizeof(cfg.bright));
+        cfg.amp = ce->amp;
+        cfg.period = ce->period >= 300 ? ce->period : 2000;
+        cfg.u18_ms = ce->u18_ms;
+        cfg.lamp_off_mask = ce->lamp_off_mask;
+        cfg.work_mode_on = ce->work_mode_on;
+        cfg.work_mode = ce->work_mode;
+        cfg.work_timing_on = ce->work_timing_on;
+        memcpy(cfg.work_timing, ce->work_timing, sizeof(cfg.work_timing));
+        tag = charge_slot == CHARGE_FULL_SLOT ? "charge-full" : "charge";
+        if (charge_stage_list_active(ce)) {
+            int cidx = g_charge_stage_idx;
+            if (cidx < 0 || cidx >= ce->stages_n) cidx = 0;
+            const stage_item *si = &ce->stages[cidx];
+            cfg.mode = si->kind == STAGE_PRESET ? si->value : 0;
+            memcpy(cfg.colors, si->colors, sizeof(cfg.colors));
+            cfg.work_mode_on = si->kind == STAGE_WORKMODE ? 1 : 0;
+            cfg.work_mode = si->kind == STAGE_WORKMODE ? si->value : 0;
+            cfg.work_timing_on = 0;
+            if (si->kind == STAGE_WORKMODE ||
+                (si->kind == STAGE_PRESET && si->timing_on && si->value != 11)) {
+                cfg.work_timing_on = 1;
+                memcpy(cfg.work_timing, si->timing, sizeof(cfg.work_timing));
+            }
+            tag = charge_slot == CHARGE_FULL_SLOT
+                    ? "charge-full-stage" : "charge-stage";
+        }
     }
     int previous_apply_ok = g_apply_ok;
     int force = g_force_reapply;
@@ -1076,28 +1455,22 @@ static void parse_stages(const char *s) {
     }
 }
 
-// 新格式（stages2）：
-// kind,value,ms,timingOn,c0,c1,c2,c3,t0,t1,...,t19;...
+// 新格式（stages2）：kind,value,ms,timingOn,c0,c1,c2,c3,t0,t1,...,t19;...
 // kind=0 预设 mode，value 取 EFF_MODE；kind=1 底层灯效，value 取 0-10（当前 App 只写 0-6）。
-// 每个 stage 必须正好 28 个字段；任何字段非法都返回 -1，让调用方回退旧 stages。
-static int parse_stages2(const char *s) {
-    if (!s || !*s) {
-        stages_n = 0;
-        memset(g_stages, 0, sizeof(g_stages));
-        return 0;
-    }
+// 每个 stage 必须正好 28 个字段；任何字段非法都返回 -1。
+// out 由调用方提供，使普通灯效和每条充电规则各有一份独立的段列表。
+static int parse_stages2_into(const char *s, stage_item *out, int *out_n) {
+    memset(out, 0, sizeof(stage_item) * MAX_STAGES);
+    *out_n = 0;
+    if (!s || !*s) return 0;
     if (strlen(s) >= 4096) return -1;
     char buf[4096];
     snprintf(buf, sizeof(buf), "%s", s);
     size_t blen = strlen(buf);
     while (blen > 0 && buf[blen - 1] == ';') buf[--blen] = 0;
-    if (blen == 0) {
-        stages_n = 0;
-        memset(g_stages, 0, sizeof(g_stages));
-        return 0;
-    }
-    stage_item out[MAX_STAGES];
-    memset(out, 0, sizeof(out));
+    if (blen == 0) return 0;
+    stage_item tmp[MAX_STAGES];
+    memset(tmp, 0, sizeof(tmp));
     int n = 0;
     char *tok = buf;
     while (tok) {
@@ -1129,7 +1502,7 @@ static int parse_stages2(const char *s) {
         } else {
             return -1;
         }
-        stage_item *si = &out[n];
+        stage_item *si = &tmp[n];
         si->kind = (int)kind;
         si->value = (int)value;
         si->ms = (int)ms;
@@ -1147,12 +1520,132 @@ static int parse_stages2(const char *s) {
         n++;
     }
     if (n == 0) return -1;
-    memcpy(g_stages, out, sizeof(out));
+    memcpy(out, tmp, sizeof(tmp));
+    *out_n = n;
+    return 0;
+}
+
+static int parse_stages2(const char *s) {
+    stage_item tmp[MAX_STAGES];
+    int n = 0;
+    int r = parse_stages2_into(s, tmp, &n);
+    if (r != 0) return -1;
+    memcpy(g_stages, tmp, sizeof(tmp));
     stages_n = n;
     return 0;
 }
 
-#define PREFS_MAX_KEYS 128
+// ---------- 充电规则 prefs ----------
+static int pref_int_opt(const char *xml, const char *prefix, const char *name, int *out) {
+    char key[64];
+    int n = snprintf(key, sizeof(key), "%s%s", prefix, name);
+    if (n <= 0 || n >= (int)sizeof(key)) return -1;
+    return parse_int_elem(xml, key, out);
+}
+
+static const char *pref_str(const char *xml, const char *prefix, const char *name,
+                            char *out, int n) {
+    char key[64];
+    int kn = snprintf(key, sizeof(key), "%s%s", prefix, name);
+    if (kn <= 0 || kn >= (int)sizeof(key)) return NULL;
+    return str_in(xml, key, out, n);
+}
+
+// 一条充电效果快照（区间或 100% 充满效果共用）。
+// 1=有效，0=缺字段或非法。所有字段都由 App 写入；缺字段不猜默认值，避免把损坏配置
+// 当成另一套灯效。
+static int parse_charge_effect(const char *xml, const char *prefix, charge_effect *out) {
+    memset(out, 0, sizeof(*out));
+    int v;
+    if (pref_int_opt(xml, prefix, "mode", &v) != 1 || !is_preset_mode_value(v)) return 0;
+    out->mode = v;
+    for (int i = 0; i < 4; i++) {
+        char name[16];
+        snprintf(name, sizeof(name), "p%d", i);
+        if (pref_int_opt(xml, prefix, name, &v) != 1) return 0;
+        out->colors[i] = (uint32_t)v;
+        snprintf(name, sizeof(name), "b%d", i);
+        if (pref_int_opt(xml, prefix, name, &v) != 1 || v < 1 || v > 100) return 0;
+        out->bright[i] = v;
+    }
+    if (pref_int_opt(xml, prefix, "amp", &v) != 1 || v < 0 || v > 100) return 0;
+    out->amp = v;
+    if (pref_int_opt(xml, prefix, "speed_ms", &v) != 1 || v < 0 || v > 60000) return 0;
+    out->period = v;
+    if (pref_int_opt(xml, prefix, "u18", &v) != 1 || v < 0 || v > 60000) return 0;
+    out->u18_ms = v;
+    if (pref_int_opt(xml, prefix, "lamp_off_mask", &v) != 1 || v < 0 || v > 15) return 0;
+    out->lamp_off_mask = v;
+    if (pref_int_opt(xml, prefix, "work_mode_on", &v) != 1 || v < 0 || v > 1) return 0;
+    out->work_mode_on = v;
+    if (pref_int_opt(xml, prefix, "work_mode", &v) != 1 || v < 0 || v > 10) return 0;
+    out->work_mode = v;
+    out->work_timing_on = 0;
+    if (out->work_mode_on) {
+        char ts[512];
+        ts[0] = 0;
+        if (pref_str(xml, prefix, "work_timing", ts, sizeof(ts)) &&
+            parse_work_timing(ts, out->work_timing)) {
+            out->work_timing_on = 1;
+        }
+    }
+    if (pref_int_opt(xml, prefix, "stage_loop", &v) == 1) {
+        if (v < 0 || v > 1) return 0;
+        out->stage_loop = v;
+    } else {
+        return 0;
+    }
+    if (pref_int_opt(xml, prefix, "stage_on", &v) == 1) {
+        if (v < 0 || v > 1) return 0;
+        out->stages_on = v;
+    } else {
+        return 0;
+    }
+    char s2[4096];
+    s2[0] = 0;
+    (void)pref_str(xml, prefix, "stages2", s2, sizeof(s2));
+    if (parse_stages2_into(s2, out->stages, &out->stages_n) != 0) return 0;
+    return 1;
+}
+
+static void charge_reset_runtime_locked(void) {
+    g_charge_effect = -1;
+    g_charge_stage_idx = 0;
+    g_charge_stage_at = 0;
+    g_charge_full_played = 0;
+    g_charge_full_until = 0;
+    g_charge_full_started = 0;
+    atomic_store(&g_charge_active, 0);
+}
+
+// 配置丢失/损坏或执行器退出时必须真正释放，不能因为主光环关闭了
+// 还继续按充电开关接管（此时 prefs 已不可信）。
+static void charge_disable_locked(void) {
+    g_charge_enabled = 0;
+    g_charge_configured = 0;
+    atomic_store(&g_charge_ctrl, 0);
+    charge_reset_runtime_locked();
+}
+
+// 兜底：就算 prefs 被手改/旧版本写坏，重叠档位也只保留先出现的一条，
+// 后面的标为无效，避免把不明确的状态送进状态机。
+static int charge_filter_overlaps(charge_rule *rules, int n) {
+    int dropped = 0;
+    for (int i = 0; i < n; i++) {
+        if (!rules[i].valid) continue;
+        for (int j = 0; j < i; j++) {
+            if (!rules[j].valid) continue;
+            if (rules[i].start <= rules[j].end && rules[i].end >= rules[j].start) {
+                rules[i].valid = 0;
+                dropped = 1;
+                break;
+            }
+        }
+    }
+    return dropped;
+}
+
+#define PREFS_MAX_KEYS 1024
 
 static int xml_is_ws(char c) {
     return c == ' ' || c == '\t' || c == '\r' || c == '\n';
@@ -1446,6 +1939,68 @@ static int parse_prefs_buf(const char *buf, int *stages2_fallback) {
     stages_on = parse_int(buf, "stage_on", 1) ? 1 : 0;
     if (stages_n != old_n) changed = 1;
 
+    // 充电效果：声明的区间数有限；每条规则的字段独立保存，缺字段即视为无效。
+    {
+        int c_enabled = 0;
+        if (parse_int_elem(buf, "charge_enabled", &v) == 1 && (v == 0 || v == 1)) {
+            c_enabled = v;
+        }
+        int c_count = 0;
+        if (parse_int_elem(buf, "charge_count", &v) == 1 && v >= 0) {
+            c_count = v;
+        }
+        if (c_count > MAX_CHARGE_RULES) c_count = MAX_CHARGE_RULES;
+
+        charge_rule new_rules[MAX_CHARGE_RULES];
+        memset(new_rules, 0, sizeof(new_rules));
+        int any_valid = 0;
+        for (int i = 0; i < c_count; i++) {
+            char prefix[16];
+            snprintf(prefix, sizeof(prefix), "c%d_", i);
+            charge_rule *r = &new_rules[i];
+            int s0 = 0, s1 = 0;
+            if (pref_int_opt(buf, prefix, "start", &s0) == 1 &&
+                pref_int_opt(buf, prefix, "end", &s1) == 1 &&
+                s0 >= 0 && s0 <= 100 && s1 >= 0 && s1 <= 100 && s0 <= s1 &&
+                parse_charge_effect(buf, prefix, &r->effect)) {
+                r->start = s0;
+                r->end = s1;
+                r->valid = 1;
+                any_valid = 1;
+            }
+        }
+        charge_effect new_full;
+        int full_valid = 0;
+        int full_flag = 0;
+        if (parse_int_elem(buf, "charge_full", &v) == 1 && (v == 0 || v == 1)) {
+            full_flag = v;
+        }
+        if (full_flag && parse_charge_effect(buf, "cf_", &new_full)) {
+            full_valid = 1;
+            any_valid = 1;
+        }
+        if (charge_filter_overlaps(new_rules, c_count)) {
+            fprintf(stderr, "[charge] overlapping rules ignored\n");
+        }
+
+        g_charge_enabled = c_enabled;
+        g_charge_count = c_count;
+        memcpy(g_charge_rules, new_rules, sizeof(new_rules));
+        g_charge_full_valid = full_valid;
+        if (full_valid) memcpy(&g_charge_full, &new_full, sizeof(new_full));
+        else memset(&g_charge_full, 0, sizeof(g_charge_full));
+        g_charge_configured = any_valid;
+        if (!g_charge_enabled || !g_charge_configured) {
+            charge_reset_runtime_locked();
+        }
+        int block = g_charge_enabled && g_charge_configured;
+        if (atomic_load(&g_charge_ctrl) != block) {
+            atomic_store(&g_charge_ctrl, block);
+            fprintf(stderr, "[hook] charge_ctrl=%d rules=%d full=%d\n",
+                    block, c_count, full_valid);
+        }
+    }
+
     return changed;
 }
 
@@ -1475,25 +2030,8 @@ static int advance_stage(long long now) {
         g_stage_at = 0;
         return 0;
     }
-    if (g_stage_idx < 0 || g_stage_idx >= stages_n) g_stage_idx = 0;
-    if (!g_stage_at || now < g_stage_at) g_stage_at = now;
-    if (now - g_stage_at < g_stages[g_stage_idx].ms) return 0;
-    if (stage_loop) {
-        long long cycle = 0;
-        for (int i = 0; i < stages_n; i++) cycle += g_stages[i].ms;
-        if (cycle <= 0) return 0;
-        g_stage_at += ((now - g_stage_at) / cycle) * cycle;
-    }
-    int start = g_stage_idx;
-    while (now - g_stage_at >= g_stages[g_stage_idx].ms) {
-        if (!stage_loop && g_stage_idx + 1 == stages_n) {
-            g_stage_at = now;
-            break;
-        }
-        g_stage_at += g_stages[g_stage_idx].ms;
-        g_stage_idx = (g_stage_idx + 1) % stages_n;
-    }
-    return start != g_stage_idx;
+    return advance_stage_list(g_stages, stages_n, stage_loop,
+                              &g_stage_idx, &g_stage_at, now);
 }
 
 // ---------- watcher ----------
@@ -1513,6 +2051,7 @@ static void *watcher(void *arg) {
     long long pending_at = 0;
     long long last_status = 0;
     long long last_thread_check = 0;
+    long long last_charge_poll = 0;
     int stat_was_ok = 0;
     long long prefs_lost_at = 0;
     int prefs_forced_off = 0;
@@ -1568,6 +2107,7 @@ static void *watcher(void *arg) {
                 prefs_lost_at = 0;
                 pthread_mutex_lock(&g_lock);
                 mode_code = 11;
+                charge_disable_locked();
                 pthread_mutex_unlock(&g_lock);
                 {
                     static long long last_invalid_log = 0;
@@ -1594,17 +2134,49 @@ static void *watcher(void *arg) {
             prefs_forced_off = 1;
             pthread_mutex_lock(&g_lock);
             mode_code = 11;
+            charge_disable_locked();
             pthread_mutex_unlock(&g_lock);
             fprintf(stderr, "[hook] prefs missing >%dms, turning off and passing official controls\n",
                     PREFS_LOST_GRACE_MS);
             apply_effective("prefs-lost");
         }
+        // 充电灯效由电池节点驱动。和官方一样，只在插入/拔出或跨档时换效果；
+        // 同一档位内轮询不会重发（apply_effective 的指纹兜底）。
+        long long charge_now = now_ms();
+        if (charge_now - last_charge_poll >= 500) {
+            last_charge_poll = charge_now;
+            int plugged = 0;
+            int capacity = -1;
+            if (read_battery_charge_state(&plugged, &capacity) == 0) {
+                static int charge_read_logged = 0;
+                int force = 0;
+                pthread_mutex_lock(&g_lock);
+                if (!charge_read_logged) {
+                    charge_read_logged = 1;
+                    fprintf(stderr, "[charge] battery read plugged=%d cap=%d\n",
+                            plugged, capacity);
+                }
+                force = charge_update_locked(plugged, capacity, charge_now);
+                pthread_mutex_unlock(&g_lock);
+                if (force) apply_effective("charge");
+            } else {
+                static long long last_charge_read_err = 0;
+                if (charge_now - last_charge_read_err >= 60000) {
+                    last_charge_read_err = charge_now;
+                    fprintf(stderr, "[charge] battery read failed\n");
+                }
+            }
+        }
         // stages 到点切段。stage_loop=0 时只播一轮，停在最后一段。
-        // 光环关掉（mode=11）或多段总开关关掉时切段暂停，重新打开后从当前段重新计时。
+        // 充电自定义效果生效时推进它自己的段，普通段暂停；不在自定义效果中
+        // 则继续普通多段（例如区间空档）。
         pthread_mutex_lock(&g_lock);
-        int tick = advance_stage(now_ms());
+        int charge_controls = g_charge_effect >= 0;
+        int tick = charge_controls
+                ? advance_charge_stage_locked(charge_now)
+                : advance_stage(charge_now);
         pthread_mutex_unlock(&g_lock);
-        if (tick) apply_effective("stage-tick");
+        if (tick) apply_effective(charge_controls ? "charge-tick" : "stage-tick");
         // 官方场景接管后由执行器自己收尾：它结束时只允许那一次 STOP，
         // 等 STOP 真正退出后再把我们的效果重新下发；其他官方 STOP 继续保护。
         if (effective_mode_snapshot() == 11) {
@@ -1858,6 +2430,7 @@ static void shutdown_release_light(void) {
     if (owned) {
         pthread_mutex_lock(&g_lock);
         mode_code = 11;
+        charge_disable_locked();
         pthread_mutex_unlock(&g_lock);
     }
     pthread_mutex_unlock(&g_apply_lock);
@@ -2153,12 +2726,26 @@ int main(int argc, char **argv) {
                         int stop_cmd = is_stop_cmd(cmd);
                         if ((effect_cmd || stop_cmd)
                                 && fd_is_vlight(pid, (unsigned long)si.entry.args[0])) {
+#if HALO_DIAG_IOCTL
+                            diag_log_ioctl(pid, cmd, (unsigned long)si.entry.args[2]);
+#endif
                             int em = effective_mode_snapshot();
                             int owned = atomic_load(&g_may_own_light);
                             int closing = (em == 11 && owned);
                             int official = atomic_load(&g_official_takeover);
                             int block = atomic_load(&g_block_set);
                             hit = ptrace_block_decision(em, block, owned, official, cmd);
+                            // 自定义充电开启时，仅按充电 0x320 的底层签名拦官方充电灯效，
+                            // 普通通知/来电等仍按原“跟随系统”流程放行。
+                            if (!hit && effect_cmd &&
+                                atomic_load(&g_charge_ctrl)) {
+                                if (is_official_charge_set(pid, cmd,
+                                        (unsigned long)si.entry.args[2])) {
+                                    hit = 1;
+                                    fprintf(stderr,
+                                            "[hook] blocked official charge set cmd=0x%x\n", cmd);
+                                }
+                            }
                             if (effect_cmd) {
                                 if (!hit && !closing && em != 11 && !block) {
                                     if (!atomic_exchange(&g_official_takeover, 1)) {

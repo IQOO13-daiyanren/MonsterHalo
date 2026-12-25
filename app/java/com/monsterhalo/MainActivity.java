@@ -63,6 +63,8 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.HashMap;
@@ -92,7 +94,7 @@ public class MainActivity extends Activity {
     // 颜色区显示顺序：前两颗的球互换，编号仍按从左到右 1、2、3、4。
     private static final int[] LAMP_DISPLAY_ORDER = {1, 0, 2, 3};
     private static final String[] WORK_MODE_EFFECT_NAME = {
-            "常亮", "呼吸", "呼吸循环", "跑马", "跑马循环", "流光", "流光循环"
+            "常亮", "呼吸", "呼吸循环", "呼吸", "跑马循环", "流光", "流光循环"
     };
     // App 里默认叫 Type 0…Type 10，名字可自定义；编号原样下发。
     private final String[] workModeNames = {
@@ -105,6 +107,8 @@ public class MainActivity extends Activity {
     private final boolean[] workTimingOn = new boolean[11];
     // 效果区模块顺序：p<mode> 是原有预设，w<type> 是自定义 Type 模块。
     private final List<String> moduleOrder = new ArrayList<String>();
+    private static final int MAX_CHARGE_RULES = 12;
+    private static final int CHARGE_DEFAULTS_VERSION = 2;
 
     private Ui ui;
     private SharedPreferences sp;
@@ -131,6 +135,23 @@ public class MainActivity extends Activity {
     private boolean activityResumed = false;
     private boolean stageLoop = true;
     private boolean stagesOn = true;
+    private boolean chargeEnabled;
+    private final List<ChargeRule> chargeRules = new ArrayList<ChargeRule>();
+    private ChargeEffect chargeFull;
+    private boolean chargeEditActive;
+    private boolean chargeEditFull;
+    private int chargeEditRule = -1;
+    private ChargeRule chargeEditNewRule;
+    private ChargeRule chargeEditSplitRule;
+    private int chargeEditSplitOldStart;
+    private int chargeEditSplitOldEnd;
+    private int chargeEditStart;
+    private int chargeEditEnd;
+    private int chargeEditReturnScroll;
+    private ChargeEditBackup chargeEditBackup;
+    private TextView chargeSummary;
+    private ToggleView chargeToggle;
+    private LinearLayout chargeBody;
     private boolean savePending = false;
     private TextView retrySave;
     private final List<Dialog> activeDialogs = new ArrayList<Dialog>();
@@ -321,6 +342,15 @@ public class MainActivity extends Activity {
     protected void onStop() {
         flushSave();
         super.onStop();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (chargeEditActive) {
+            finishChargeEffectEdit(false);
+            return;
+        }
+        super.onBackPressed();
     }
 
     @Override
@@ -616,6 +646,13 @@ public class MainActivity extends Activity {
         sv.addView(root, new ViewGroup.LayoutParams(-1, -2));
         contentRoot = root;
 
+        if (chargeEditActive) {
+            buildChargeEditorUi(root);
+            setContentView(sv);
+            refreshState();
+            return;
+        }
+
         entranceHeader = header();
         root.addView(entranceHeader, ui.lp(-1, -2, 0, 18));
         retrySave = ui.chip("设置未保存 · 点此重试", false);
@@ -650,6 +687,7 @@ public class MainActivity extends Activity {
         root.addView(entranceEffectCard, ui.lp(-1, -2, 0, 12));
         entranceStageCard = stageCard();
         root.addView(entranceStageCard, ui.lp(-1, -2, 0, 12));
+        root.addView(chargeCard(), ui.lp(-1, -2, 0, 12));
 
         tourBtn = ui.chip(tourRunning ? "停止试听" : "试听全部效果", false);
         if (tourRunning) styleChip(tourBtn, true);
@@ -1107,6 +1145,729 @@ public class MainActivity extends Activity {
                 : "已切换：跟随系统（官方灯效结束后自动恢复）", Toast.LENGTH_SHORT).show();
     }
 
+    // ---------------- 充电灯效 ----------------
+
+    private View chargeCard() {
+        LinearLayout card = ui.card();
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(ui.title("充电灯效", 16.5f, Ui.TEXT),
+                new LinearLayout.LayoutParams(0, -2, 1f));
+
+        chargeToggle = new ToggleView(this);
+        chargeToggle.setChecked(chargeEnabled);
+        chargeToggle.setContentDescription("充电灯效开关");
+        chargeToggle.setOnChange(new ToggleView.OnChange() {
+            @Override public void on(boolean on) {
+                setChargeEnabled(on);
+            }
+        });
+        attachCardTap(chargeToggle, Haptics.MEDIUM);
+        row.addView(chargeToggle);
+        card.addView(row);
+
+        chargeSummary = ui.text("", 11.5f, Ui.SUB);
+        card.addView(chargeSummary, ui.lp(-1, -2, 6, 0));
+
+        chargeBody = new LinearLayout(this);
+        chargeBody.setOrientation(LinearLayout.VERTICAL);
+        card.addView(chargeBody, ui.lp(-1, -2, 10, 0));
+        buildChargeBody();
+        refreshChargeUi();
+        return card;
+    }
+
+    private void refreshChargeUi() {
+        if (chargeToggle != null && chargeToggle.isChecked() != chargeEnabled) {
+            chargeToggle.setChecked(chargeEnabled);
+        }
+        if (chargeSummary == null) return;
+        String text;
+        if (!chargeEnabled) text = "未开启。打开后充电时按下面区间生效。";
+        else if (chargeRules.isEmpty() && chargeFull == null) text = "已开启。还没有区间或充满效果。";
+        else text = "已开启，充电时按下面区间切换（不用开上面的“光环”开关）。";
+        chargeSummary.setText(text);
+    }
+
+    private void setChargeEnabled(boolean on) {
+        if (chargeEditActive) return;
+        if (on) seedDefaultChargeRulesIfNeeded();
+        chargeEnabled = on;
+        refreshChargeUi();
+        refreshChargeCardBody();
+        save();
+        flushSave();
+        Toast.makeText(this, on ? "充电灯效已开启" : "充电灯效已关闭",
+                Toast.LENGTH_SHORT).show();
+    }
+
+    private void refreshChargeCardLater() {
+        uiThread.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (chargeEditActive || isFinishing() || isDestroyed()) return;
+                refreshChargeUi();
+                refreshChargeCardBody();
+            }
+        }, 80L);
+    }
+
+    private void refreshChargeCardBody() {
+        if (chargeEditActive || chargeBody == null) return;
+        chargeBody.removeAllViews();
+        buildChargeBody();
+    }
+
+    private void buildChargeBody() {
+        LinearLayout body = chargeBody;
+        if (body == null) return;
+        for (int i = 0; i < chargeRules.size(); i++) {
+            final ChargeRule rule = chargeRules.get(i);
+            final int index = i;
+            LinearLayout row = chargeTierRow(rule.effect,
+                    rule.start + "%–" + rule.end + "%",
+                    rule.effect.summary(),
+                    new Runnable() {
+                        @Override public void run() {
+                            startChargeEffectEdit(false, index);
+                        }
+                    },
+                    new Runnable() {
+                        @Override public void run() {
+                            confirmDeleteChargeRule(rule);
+                        }
+                    },
+                    "删除 " + rule.start + "%–" + rule.end + "% 这一档");
+            body.addView(row, ui.lp(-1, -2, 0, 6));
+        }
+
+        LinearLayout fullRow = chargeTierRow(chargeFull, "100% 充满",
+                chargeEffectLine(chargeFull, true),
+                new Runnable() {
+                    @Override public void run() {
+                        startChargeEffectEdit(true, -1);
+                    }
+                },
+                chargeFull == null ? null : new Runnable() {
+                    @Override public void run() {
+                        confirmDeleteChargeFull();
+                    }
+                },
+                "删除 100% 充满档");
+        body.addView(fullRow, ui.lp(-1, -2, 0, 6));
+
+        TextView add = ui.chip("+ 添加区间", false);
+        add.setTextSize(12.5f);
+        add.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                addChargeRule();
+            }
+        });
+        attachTap(add, Haptics.MEDIUM);
+        body.addView(add, ui.lp(-1, ui.dp(42), 6, 6));
+
+        body.addView(ui.text("只替换充电灯效；没覆盖到的区间显示普通灯效。",
+                        10.5f, Ui.FAINT),
+                ui.lp(-1, -2, 4, 0));
+    }
+
+    /** 列表一行：四个色点 + 区间 + 效果摘要 + 进入 + 删除。 */
+    private LinearLayout chargeTierRow(ChargeEffect effect, String rangeLabel, String summary,
+                                       final Runnable editAction, final Runnable deleteAction,
+                                       String deleteDescription) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(ui.dp(10), ui.dp(9), ui.dp(6), ui.dp(9));
+        row.setBackground(ui.round(Ui.INSET, 15));
+
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-2, -2);
+        dlp.rightMargin = ui.dp(10);
+        row.addView(chargeColorTag(effect), dlp);
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView range = ui.text(rangeLabel, 13.5f, Ui.TEXT);
+        range.setTypeface(Ui.MEDIUM);
+        texts.addView(range);
+        TextView desc = ui.text(summary, 11.5f, Ui.SUB);
+        desc.setSingleLine(true);
+        desc.setEllipsize(TextUtils.TruncateAt.END);
+        texts.addView(desc, ui.lp(-1, -2, 2, 0));
+        row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-2, -2);
+        alp.leftMargin = ui.dp(4);
+        row.addView(ui.text("›", 20f, Ui.FAINT), alp);
+        if (deleteAction != null) {
+            TextView del = ui.text("✕", 14f, Ui.WARN);
+            del.setGravity(Gravity.CENTER);
+            del.setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8));
+            del.setContentDescription(deleteDescription);
+            del.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    deleteAction.run();
+                }
+            });
+            attachTap(del, Haptics.LIGHT);
+            row.addView(del, new LinearLayout.LayoutParams(ui.dp(34), ui.dp(34)));
+        }
+        attachCardTap(row, Haptics.LIGHT);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                editAction.run();
+            }
+        });
+        return row;
+    }
+
+    private TextView chargeColorTag(ChargeEffect effect) {
+        TextView tag = ui.text(chargeColorLabel(effect), 11.5f, Ui.TEXT);
+        tag.setTypeface(Ui.MEDIUM);
+        tag.setGravity(Gravity.CENTER);
+        tag.setMinWidth(ui.dp(38));
+        tag.setSingleLine(true);
+        tag.setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(6));
+        tag.setBackground(ui.round(Ui.CARD_HI, 10));
+        return tag;
+    }
+
+    private String chargeColorLabel(ChargeEffect effect) {
+        if (effect == null) return "未设";
+        int[] colors = effect.colors;
+        boolean off = effect.mode == 11;
+        if (effect.stagesActive() && effect.stages != null && !effect.stages.isEmpty()) {
+            Stage first = effect.stages.get(0);
+            colors = first.colors;
+            off = first.kind == Stage.KIND_PRESET && first.value == 11;
+        }
+        if (off || colors == null) return "关闭";
+        int firstColor = 0;
+        boolean haveColor = false;
+        boolean anyOff = false;
+        boolean sameColor = true;
+        for (int i = 0; i < 4; i++) {
+            if ((effect.lampOffMask & (1 << i)) != 0 || colors[i] == 0) {
+                anyOff = true;
+                continue;
+            }
+            if (!haveColor) {
+                firstColor = colors[i];
+                haveColor = true;
+            } else if (colors[i] != firstColor) {
+                sameColor = false;
+            }
+        }
+        if (!haveColor) return "关闭";
+        if (anyOff || !sameColor) return "多色";
+        return chargeColorName(firstColor);
+    }
+
+    private String chargeColorName(int color) {
+        int r = (color >> 16) & 0xFF;
+        int g = (color >> 8) & 0xFF;
+        int b = color & 0xFF;
+        int max = Math.max(r, Math.max(g, b));
+        int min = Math.min(r, Math.min(g, b));
+        if (max - min <= 18) {
+            if (max >= 230) return "白";
+            if (max <= 40) return "黑";
+            return "灰";
+        }
+        float hue;
+        if (max == r) {
+            hue = 60f * ((g - b) / (float)(max - min));
+        } else if (max == g) {
+            hue = 60f * (2f + (b - r) / (float)(max - min));
+        } else {
+            hue = 60f * (4f + (r - g) / (float)(max - min));
+        }
+        if (hue < 0) hue += 360f;
+        if (hue < 10f || hue >= 345f) return "红";
+        if (hue < 25f) return "橙";
+        if (hue < 45f) return "橙黄";
+        if (hue < 70f) return "黄";
+        if (hue < 160f) return "绿";
+        if (hue < 200f) return "青";
+        if (hue < 260f) return "蓝";
+        if (hue < 300f) return "紫";
+        return "粉";
+    }
+
+    private void confirmDeleteChargeRule(final ChargeRule rule) {
+        AlertDialog confirm = showDialog(new AlertDialog.Builder(this)
+                .setTitle("删除档位")
+                .setMessage("删除 " + rule.start + "%–" + rule.end + "% 这一档？")
+                .setPositiveButton("删除", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dia, int which) {
+                        chargeRules.remove(rule);
+                        if (chargeRules.isEmpty() && chargeFull == null) chargeEnabled = false;
+                        save();
+                        flushSave();
+                        refreshChargeUi();
+                        refreshChargeCardBody();
+                        Toast.makeText(MainActivity.this, "已删除", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("取消", null));
+        attachDialogButtons(confirm);
+    }
+
+    private void confirmDeleteChargeFull() {
+        AlertDialog confirm = showDialog(new AlertDialog.Builder(this)
+                .setTitle("删除档位")
+                .setMessage("删除 100% 充满这一档？")
+                .setPositiveButton("删除", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dia, int which) {
+                        chargeFull = null;
+                        if (chargeRules.isEmpty()) chargeEnabled = false;
+                        save();
+                        flushSave();
+                        refreshChargeUi();
+                        refreshChargeCardBody();
+                        Toast.makeText(MainActivity.this, "已删除", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("取消", null));
+        attachDialogButtons(confirm);
+    }
+
+    /** 官方充电 0–6 档用 Type 3；100% 是一次性 Type 4。 */
+    private ChargeEffect officialChargeEffect(int workType, int color, String name) {
+        ChargeEffect e = new ChargeEffect();
+        e.mode = 0;
+        for (int i = 0; i < 4; i++) {
+            e.colors[i] = color;
+            e.bright[i] = 100;
+        }
+        e.brightAll = 100;
+        e.periodMs = 2000;
+        e.amp = 100;
+        e.u18ms = 0;
+        e.lampOffMask = 0;
+        e.workModeOn = true;
+        e.workMode = workType;
+        e.workModeName = name;
+        e.workTimingOn = true;
+        int[] values = workType == 4
+                ? new int[]{500, 9000, 500, 20, 20}
+                : new int[]{1900, 100, 1900, 1100, 20};
+        for (int lamp = 0; lamp < 4; lamp++) {
+            System.arraycopy(values, 0, e.workTiming[lamp], 0, 5);
+        }
+        e.stages.clear();
+        e.stageLoop = true;
+        e.stagesOn = true;
+        return e;
+    }
+
+    /** 官方 5 档：0–20 / 21–49 / 50–79 / 80–99 四段 + 100% 充满。 */
+    private void fillOfficialChargeDefaults() {
+        chargeRules.clear();
+        int[][] defs = {
+                {0, 20, 0xFFFF0D00},
+                {21, 49, 0xFFFF4D00},
+                {50, 79, 0xFFFF8C00},
+                {80, 99, 0xFF1A66FF},
+        };
+        for (int[] d : defs) {
+            ChargeRule r = new ChargeRule();
+            r.start = d[0];
+            r.end = d[1];
+            r.effect = officialChargeEffect(3, d[2], "官方充电");
+            chargeRules.add(r);
+        }
+        chargeFull = officialChargeEffect(4, 0xFF1AFF00, "官方充满");
+        sortChargeRules();
+    }
+
+    private void seedDefaultChargeRulesIfNeeded() {
+        if (!chargeRules.isEmpty() || chargeFull != null) return;
+        fillOfficialChargeDefaults();
+    }
+
+    private String chargeEffectLine(ChargeEffect e, boolean full) {
+        if (e == null) return "未设置";
+        return e.summary() + (full ? " · 一次性" : "");
+    }
+
+    private boolean chargeRangeValid(int start, int end, ChargeRule exclude) {
+        if (start < 0 || end > 99 || start > end) return false;
+        for (ChargeRule other : chargeRules) {
+            if (other == exclude) continue;
+            if (start <= other.end && end >= other.start) return false;
+        }
+        return true;
+    }
+
+    private int[] findFreeChargeRange() {
+        sortChargeRules();
+        int cursor = 0;
+        for (ChargeRule r : chargeRules) {
+            if (cursor < r.start) return new int[]{cursor, r.start - 1};
+            if (cursor <= r.end) cursor = r.end + 1;
+            if (cursor > 99) break;
+        }
+        if (cursor <= 99) return new int[]{cursor, 99};
+        return null;
+    }
+
+    private ChargeEffect newChargeRuleEffect() {
+        ChargeEffect e = captureChargeEffect();
+        if (e.mode == 11 && !e.workModeOn) {
+            e = chargeRules.isEmpty()
+                    ? officialChargeEffect(3, 0xFF1A66FF, "官方充电")
+                    : chargeRules.get(0).effect.copy();
+        }
+        return e;
+    }
+
+    private void addChargeRule() {
+        if (chargeRules.size() >= MAX_CHARGE_RULES) {
+            Toast.makeText(this, "最多 " + MAX_CHARGE_RULES + " 个区间", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int[] gap = findFreeChargeRange();
+        if (gap == null) {
+            chooseChargeRuleToSplit();
+            return;
+        }
+        ChargeRule r = new ChargeRule();
+        r.start = gap[0];
+        r.end = gap[1];
+        r.effect = newChargeRuleEffect();
+        startNewChargeRuleEdit(r, null, 0, 0);
+    }
+
+    private void chooseChargeRuleToSplit() {
+        if (chargeEditActive) return;
+        final List<ChargeRule> candidates = new ArrayList<ChargeRule>();
+        final List<String> labels = new ArrayList<String>();
+        for (ChargeRule r : chargeRules) {
+            if (r.end > r.start) {
+                candidates.add(r);
+                labels.add(r.start + "%–" + r.end + "%  " + r.effect.summary());
+            }
+        }
+        if (candidates.isEmpty()) {
+            Toast.makeText(this, "每档都只有 1%；先删掉一个再添加", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        AlertDialog d = showDialog(new AlertDialog.Builder(this)
+                .setTitle("添加档位：选一个来拆分")
+                .setItems(labels.toArray(new String[labels.size()]),
+                        new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dia, int which) {
+                        startSplitChargeRule(candidates.get(which));
+                    }
+                })
+                .setNegativeButton("取消", null));
+        attachDialogButtons(d);
+    }
+
+    private void startSplitChargeRule(final ChargeRule rule) {
+        if (rule == null || rule.end <= rule.start) return;
+        if (chargeRules.size() >= MAX_CHARGE_RULES) {
+            Toast.makeText(this, "最多 " + MAX_CHARGE_RULES + " 个区间", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        // 先把普通灯效的待保存改动落盘，避免后面临时缩短区间被顺手写进 prefs。
+        flushSave();
+        uiThread.removeCallbacks(saveTask);
+        int oldStart = rule.start;
+        int oldEnd = rule.end;
+        int split = oldStart + (oldEnd - oldStart + 1) / 2;
+        ChargeRule added = new ChargeRule();
+        added.start = split;
+        added.end = oldEnd;
+        added.effect = rule.effect.copy();
+        rule.end = split - 1;
+        Toast.makeText(this, "已从 " + oldStart + "%–" + oldEnd + "% 拆出一档；保存后生效",
+                Toast.LENGTH_SHORT).show();
+        startNewChargeRuleEdit(added, rule, oldStart, oldEnd);
+    }
+
+    private void startNewChargeRuleEdit(ChargeRule rule, ChargeRule splitRule,
+                                        int splitOldStart, int splitOldEnd) {
+        if (chargeEditActive) return;
+        if (rule == null || chargeRules.size() >= MAX_CHARGE_RULES) {
+            if (splitRule != null) {
+                splitRule.start = splitOldStart;
+                splitRule.end = splitOldEnd;
+            }
+            return;
+        }
+        if (!chargeRangeValid(rule.start, rule.end, rule)) {
+            if (splitRule != null) {
+                splitRule.start = splitOldStart;
+                splitRule.end = splitOldEnd;
+            }
+            Toast.makeText(this, "这一档和已有区间重叠了", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        chargeEditNewRule = rule;
+        chargeEditSplitRule = splitRule;
+        chargeEditSplitOldStart = splitOldStart;
+        chargeEditSplitOldEnd = splitOldEnd;
+        chargeEditStart = rule.start;
+        chargeEditEnd = rule.end;
+        beginChargeEdit(false, -1, rule.effect);
+    }
+
+    private void startChargeEffectEdit(boolean full, int index) {
+        if (chargeEditActive) return;
+        chargeEditSplitRule = null;
+        chargeEditSplitOldStart = 0;
+        chargeEditSplitOldEnd = 0;
+        if (full) {
+            chargeEditNewRule = null;
+            ChargeEffect target = chargeFull != null
+                    ? chargeFull : officialChargeEffect(4, 0xFF1AFF00, "官方充满");
+            beginChargeEdit(true, -1, target);
+            return;
+        }
+        if (index < 0 || index >= chargeRules.size()) return;
+        ChargeRule rule = chargeRules.get(index);
+        chargeEditNewRule = null;
+        chargeEditStart = rule.start;
+        chargeEditEnd = rule.end;
+        beginChargeEdit(false, index, rule.effect);
+    }
+
+    private void beginChargeEdit(boolean full, int index, ChargeEffect target) {
+        if (chargeEditActive || target == null) return;
+        dismissActiveDialogs();
+        chargeEditReturnScroll = mainScroll != null ? mainScroll.getScrollY() : 0;
+        finishEntranceAnimation();
+        stopTour();
+        flushSave();
+        uiThread.removeCallbacks(saveTask);
+        chargeEditBackup = captureChargeEditBackup();
+        applyChargeEffectToUi(target);
+        chargeEditActive = true;
+        chargeEditFull = full;
+        chargeEditRule = index;
+        buildUi();
+        refreshState();
+        if (mainScroll != null) {
+            mainScroll.post(new Runnable() {
+                @Override public void run() {
+                    mainScroll.scrollTo(0, 0);
+                }
+            });
+        }
+    }
+
+    private void finishChargeEffectEdit(boolean saveEffect) {
+        if (!chargeEditActive) return;
+        ChargeRule targetRule = null;
+        if (!chargeEditFull) {
+            if (chargeEditNewRule != null) {
+                targetRule = chargeEditNewRule;
+            } else if (chargeEditRule >= 0 && chargeEditRule < chargeRules.size()) {
+                targetRule = chargeRules.get(chargeEditRule);
+            }
+        }
+        if (saveEffect && !chargeEditFull) {
+            if (targetRule == null) {
+                Toast.makeText(this, "充电区间已变化，请退出重试", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (!chargeRangeValid(chargeEditStart, chargeEditEnd, targetRule)) {
+                Toast.makeText(this, chargeEditStart > chargeEditEnd
+                        ? "起始电量不能大于结束电量" : "区间和已有区间重叠了",
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+        }
+        ChargeEffect captured = saveEffect ? captureChargeEffect() : null;
+        if (saveEffect) {
+            if (chargeEditFull) {
+                chargeFull = captured;
+            } else if (targetRule != null) {
+                targetRule.start = chargeEditStart;
+                targetRule.end = chargeEditEnd;
+                targetRule.effect = captured;
+                if (chargeEditNewRule != null && !chargeRules.contains(targetRule)) {
+                    chargeRules.add(targetRule);
+                }
+                sortChargeRules();
+            }
+        } else if (chargeEditNewRule != null && chargeEditSplitRule != null) {
+            chargeEditSplitRule.start = chargeEditSplitOldStart;
+            chargeEditSplitRule.end = chargeEditSplitOldEnd;
+            sortChargeRules();
+        }
+        chargeEditActive = false;
+        chargeEditFull = false;
+        chargeEditRule = -1;
+        chargeEditNewRule = null;
+        chargeEditSplitRule = null;
+        chargeEditSplitOldStart = 0;
+        chargeEditSplitOldEnd = 0;
+        chargeEditStart = 0;
+        chargeEditEnd = 0;
+        restoreChargeEditBackup(chargeEditBackup);
+        chargeEditBackup = null;
+        buildUi();
+        refreshState();
+        updateStatusUi();
+        if (mainScroll != null) {
+            final int y = chargeEditReturnScroll;
+            mainScroll.post(new Runnable() {
+                @Override public void run() {
+                    if (mainScroll != null) mainScroll.scrollTo(0, y);
+                }
+            });
+        }
+        if (saveEffect) {
+            save();
+            flushSave();
+        }
+        Toast.makeText(this, saveEffect ? "已保存充电灯效" : "已取消编辑", Toast.LENGTH_SHORT).show();
+    }
+
+    private String chargeEditTitle() {
+        if (chargeEditFull) return "正在编辑 100% 充满灯效";
+        return chargeEditNewRule != null ? "正在添加充电区间" : "正在编辑充电区间";
+    }
+
+    private void addChargeEditActions(LinearLayout root, boolean top) {
+        LinearLayout card = ui.card();
+        if (top) {
+            card.addView(ui.eyebrow("充电灯效"));
+            card.addView(ui.title(chargeEditTitle(), 18f, Ui.TEXT), ui.lp(-1, -2, 6, 0));
+            card.addView(ui.sub(chargeEditFull
+                            ? "只改 100% 充满灯效；保存后生效。"
+                            : "改电量范围和灯效；不会动普通灯效，保存后生效。"),
+                    ui.lp(-1, -2, 4, 0));
+        } else {
+            card.addView(ui.sub("编辑完成后记得保存，取消会原样回到刚才的灯效。"));
+        }
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        TextView cancel = ui.chip("取消", false);
+        cancel.setTextSize(13f);
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                finishChargeEffectEdit(false);
+            }
+        });
+        attachTap(cancel, Haptics.LIGHT);
+        TextView save = ui.chip("保存灯效", true);
+        save.setTextSize(13f);
+        save.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                finishChargeEffectEdit(true);
+            }
+        });
+        attachTap(save, Haptics.MEDIUM);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ui.dp(44), 1f);
+        clp.rightMargin = ui.dp(8);
+        row.addView(cancel, clp);
+        row.addView(save, new LinearLayout.LayoutParams(0, ui.dp(44), 1f));
+        card.addView(row, ui.lp(-1, -2, top ? 12 : 10, 0));
+        root.addView(card, ui.lp(-1, -2, 0, top ? 14 : 12));
+    }
+
+    private View chargeTuningCard() {
+        LinearLayout card = ui.card();
+        card.addView(ui.label("细节"));
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(ui.text("u18 叠加", 12.5f, Ui.SUB),
+                new LinearLayout.LayoutParams(0, -2, 1f));
+        final TextView val = ui.text(u18ms + " ms", 12.5f, Ui.SUB);
+        head.addView(val);
+        card.addView(head, ui.lp(-1, -2, 12, 0));
+        card.addView(ui.text("叠加进芯片周期，调大会拖慢一轮。", 11f, Ui.FAINT),
+                ui.lp(-1, -2, 4, 0));
+        SeekBar s = ui.slider(3000, Math.max(0, Math.min(3000, u18ms)), "u18 叠加");
+        s.setOnSeekBarChangeListener(new SimpleSeek() {
+            @Override public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
+                u18ms = progress;
+                val.setText(u18ms + " ms");
+                setSliderState(sb, u18ms + " ms");
+                save();
+            }
+        });
+        card.addView(s, ui.lp(-1, -2, 8, 0));
+        return card;
+    }
+
+    private View chargeRangeCard() {
+        LinearLayout card = ui.card();
+        card.addView(ui.label("电量范围"));
+        final TextView startText = ui.text("起始电量  " + chargeEditStart + "%", 13f, Ui.TEXT);
+        card.addView(startText, ui.lp(-1, -2, 10, 0));
+        SeekBar ss = ui.slider(99, Math.max(0, Math.min(99, chargeEditStart)), "起始电量");
+        ss.setOnSeekBarChangeListener(new SimpleSeek() {
+            @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
+                chargeEditStart = progress;
+                startText.setText("起始电量  " + progress + "%");
+            }
+        });
+        card.addView(ss, ui.lp(-1, -2, 0, 0));
+
+        final TextView endText = ui.text("结束电量  " + chargeEditEnd + "%", 13f, Ui.TEXT);
+        card.addView(endText, ui.lp(-1, -2, 10, 0));
+        SeekBar es = ui.slider(99, Math.max(0, Math.min(99, chargeEditEnd)), "结束电量");
+        es.setOnSeekBarChangeListener(new SimpleSeek() {
+            @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
+                chargeEditEnd = progress;
+                endText.setText("结束电量  " + progress + "%");
+            }
+        });
+        card.addView(es, ui.lp(-1, -2, 0, 0));
+        card.addView(ui.text("0–99% 区间；100% 用“充满档”处理。区间不能重叠。",
+                        10.5f, Ui.FAINT),
+                ui.lp(-1, -2, 2, 0));
+        return card;
+    }
+
+    private void buildChargeEditorUi(LinearLayout root) {
+        // 编辑器页面不创建主屏的状态/电源/模式卡片，清掉旧引用，避免后台刷新碰旧 View。
+        retrySave = null;
+        connectBtn = null;
+        redeployBtn = null;
+        stopBtn = null;
+        packBtn = null;
+        power = null;
+        chargeSummary = null;
+        chargeToggle = null;
+        chargeBody = null;
+        tourBtn = null;
+        advToggle = null;
+        advPanel = null;
+        modeAlwaysRow = null;
+        modeFollowRow = null;
+        modeAlwaysMark = null;
+        modeFollowMark = null;
+        speedSlider = null;
+        advancedSpeedSlider = null;
+        advancedPeriodValue = null;
+        brightSlider = null;
+        preview = null;
+        previewCap = null;
+
+        addChargeEditActions(root, true);
+        if (!chargeEditFull) {
+            root.addView(chargeRangeCard(), ui.lp(-1, -2, 0, 12));
+        }
+        entrancePreviewCard = previewCard();
+        root.addView(entrancePreviewCard, ui.lp(-1, -2, 0, 8));
+        previewCap = ui.text("", 12f, Ui.SUB);
+        previewCap.setGravity(Gravity.CENTER);
+        root.addView(previewCap, ui.lp(-1, -2, 0, 12));
+        entranceEffectCard = effectCard();
+        root.addView(entranceEffectCard, ui.lp(-1, -2, 0, 12));
+        entranceStageCard = stageCard();
+        root.addView(entranceStageCard, ui.lp(-1, -2, 0, 12));
+        root.addView(chargeTuningCard(), ui.lp(-1, -2, 0, 0));
+        addChargeEditActions(root, false);
+    }
+
     private View effectCard() {
         LinearLayout card = ui.card();
 
@@ -1150,6 +1911,7 @@ public class MainActivity extends Activity {
         TextView moduleHint = ui.text("长按拖动排序 · 拖到底部删除", 10f, Ui.FAINT);
         moduleHint.setGravity(Gravity.CENTER);
         card.addView(moduleHint, ui.lp(-1, -2, 6, 0));
+        if (chargeEditActive) moduleHint.setVisibility(View.GONE);
 
         card.addView(ui.divider());
 
@@ -2290,6 +3052,7 @@ public class MainActivity extends Activity {
     }
 
     private void startModuleDrag(View cell, String token) {
+        if (chargeEditActive) return;
         if (moduleDragging) return;
         List<String> visible = visibleModuleTokens();
         if (!visible.contains(token)) return;
@@ -3168,6 +3931,7 @@ public class MainActivity extends Activity {
 
     /** 状态点：未连接灰；旧执行器/拦截异常/未生效为琥珀；新执行器健康且成功为绿。 */
     private void updateStatusUi() {
+        if (chargeEditActive) return;
         updateSaveWarning();
         syncRootBusyUi();
         final ExecutorService exec = statusExec;
@@ -3197,6 +3961,7 @@ public class MainActivity extends Activity {
     }
 
     private void applyStatusUi(boolean fresh, String s) {
+        if (chargeEditActive) return;
         statusSnapshotValid = true;
         statusSnapshotFresh = fresh;
         statusSnapshotRaw = s;
@@ -3307,6 +4072,256 @@ public class MainActivity extends Activity {
         } catch (RuntimeException e) {
             return def;
         }
+    }
+
+    private Integer prefInt(String k) {
+        Object raw = loadedPrefs.get(k);
+        return raw instanceof Integer ? (Integer)raw : null;
+    }
+
+    private String prefString(String k) {
+        Object raw = loadedPrefs.get(k);
+        return raw instanceof String ? (String)raw : null;
+    }
+
+    private static List<Stage> copyStages(List<Stage> src) {
+        List<Stage> out = new ArrayList<Stage>();
+        if (src != null) for (Stage s : src) if (s != null) out.add(s.copy());
+        return out;
+    }
+
+    /** 读一条充电灯效快照。字段不全会返回 null，执行器那边也会同样判无效。 */
+    private ChargeEffect readChargeEffect(String prefix) {
+        try {
+            Integer mode = prefInt(prefix + "mode");
+            if (mode == null || !StageCodec.isPresetModeValue(mode)) return null;
+            ChargeEffect e = new ChargeEffect();
+            e.mode = mode;
+            for (int i = 0; i < 4; i++) {
+                Integer c = prefInt(prefix + "p" + i);
+                Integer b = prefInt(prefix + "b" + i);
+                if (c == null || b == null || b < 1 || b > 100) return null;
+                e.colors[i] = c;
+                e.bright[i] = b;
+            }
+            Integer v = prefInt(prefix + "bright_all");
+            if (v != null) {
+                if (v < 1 || v > 100) return null;
+                e.brightAll = v;
+            }
+            v = prefInt(prefix + "amp");
+            if (v == null || v < 0 || v > 100) return null;
+            e.amp = v;
+            v = prefInt(prefix + "speed_ms");
+            if (v == null || v < 0 || v > 60000) return null;
+            e.periodMs = v;
+            v = prefInt(prefix + "u18");
+            if (v == null || v < 0 || v > 60000) return null;
+            e.u18ms = v;
+            v = prefInt(prefix + "lamp_off_mask");
+            if (v == null || v < 0 || v > 15) return null;
+            e.lampOffMask = v;
+            v = prefInt(prefix + "work_mode_on");
+            if (v == null || v < 0 || v > 1) return null;
+            e.workModeOn = v == 1;
+            v = prefInt(prefix + "work_mode");
+            if (v == null || v < 0 || v > 10) return null;
+            e.workMode = v;
+            String wn = prefString(prefix + "work_mode_name");
+            if (wn != null) {
+                wn = wn.trim();
+                if (wn.length() > 20) wn = wn.substring(0, 20);
+                e.workModeName = wn;
+            }
+            StageCodec.fillDefaultTiming(e.workTiming);
+            String ts = prefString(prefix + "work_timing");
+            if (e.workModeOn && ts != null && ts.length() > 0) {
+                int[][] wt = new int[4][5];
+                if (StageCodec.parseWorkTiming(ts, wt)) {
+                    e.workTiming = wt;
+                    e.workTimingOn = true;
+                }
+            }
+            v = prefInt(prefix + "stage_loop");
+            if (v == null || v < 0 || v > 1) return null;
+            e.stageLoop = v == 1;
+            v = prefInt(prefix + "stage_on");
+            if (v == null || v < 0 || v > 1) return null;
+            e.stagesOn = v == 1;
+            String s2 = prefString(prefix + "stages2");
+            List<Stage> list = StageCodec.parseStages2(s2 == null ? "" : s2);
+            if (list == null) return null;
+            e.stages.addAll(list);
+            return e;
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
+    private ChargeRule readChargeRule(int index) {
+        String prefix = "c" + index + "_";
+        Integer start = prefInt(prefix + "start");
+        Integer end = prefInt(prefix + "end");
+        if (start == null || end == null || start < 0 || end > 99 || start > end) return null;
+        ChargeEffect e = readChargeEffect(prefix);
+        if (e == null) return null;
+        ChargeRule r = new ChargeRule();
+        r.start = start;
+        r.end = end;
+        r.effect = e;
+        return r;
+    }
+
+    private static void putChargeEffect(Map<String, Object> values, String prefix,
+                                        ChargeEffect e) {
+        values.put(prefix + "mode", e.mode);
+        for (int i = 0; i < 4; i++) {
+            values.put(prefix + "p" + i, e.colors[i]);
+            values.put(prefix + "b" + i, e.bright[i]);
+        }
+        values.put(prefix + "bright_all", e.brightAll);
+        values.put(prefix + "amp", e.amp);
+        values.put(prefix + "speed_ms", e.periodMs);
+        values.put(prefix + "u18", e.u18ms);
+        values.put(prefix + "lamp_off_mask", e.lampOffMask);
+        values.put(prefix + "work_mode_on", e.workModeOn ? 1 : 0);
+        values.put(prefix + "work_mode", e.workMode);
+        values.put(prefix + "work_mode_name",
+                e.workModeOn && e.workModeName != null && e.workModeName.length() > 0
+                        ? e.workModeName : null);
+        values.put(prefix + "work_timing",
+                e.workModeOn && e.workTimingOn ? StageCodec.formatWorkTiming(e.workTiming) : null);
+        StringBuilder sb2 = new StringBuilder();
+        for (int i = 0; i < e.stages.size(); i++) {
+            if (i > 0) sb2.append(';');
+            sb2.append(StageCodec.stage2String(e.stages.get(i)));
+        }
+        values.put(prefix + "stages2", sb2.toString());
+        values.put(prefix + "stage_loop", e.stageLoop ? 1 : 0);
+        values.put(prefix + "stage_on", e.stagesOn ? 1 : 0);
+    }
+
+    private ChargeEffect captureChargeEffect() {
+        ChargeEffect e = new ChargeEffect();
+        e.mode = mode;
+        e.colors = cols.clone();
+        e.bright = bright.clone();
+        e.brightAll = brightAll;
+        e.periodMs = periodMs;
+        e.amp = amp;
+        e.u18ms = u18ms;
+        e.lampOffMask = lampOffMask;
+        e.workModeOn = workModeOn;
+        e.workMode = workMode;
+        e.workModeName = workModeOn ? workModeNames[workMode] : "";
+        e.workTimingOn = workModeOn && workTimingOn[workMode];
+        StageCodec.fillDefaultTiming(e.workTiming);
+        if (workModeOn) {
+            for (int lamp = 0; lamp < 4; lamp++) {
+                System.arraycopy(workTiming[workMode][lamp], 0, e.workTiming[lamp], 0, 5);
+            }
+        }
+        e.stages = copyStages(stages);
+        e.stageLoop = stageLoop;
+        e.stagesOn = stagesOn;
+        return e;
+    }
+
+    private void applyChargeEffectToUi(ChargeEffect e) {
+        mode = e.mode;
+        cols[0] = e.colors[0]; cols[1] = e.colors[1];
+        cols[2] = e.colors[2]; cols[3] = e.colors[3];
+        bright[0] = e.bright[0]; bright[1] = e.bright[1];
+        bright[2] = e.bright[2]; bright[3] = e.bright[3];
+        brightAll = e.brightAll;
+        periodMs = e.periodMs;
+        amp = e.amp;
+        u18ms = e.u18ms;
+        lampOffMask = e.lampOffMask;
+        workModeOn = e.workModeOn;
+        workMode = e.workMode;
+        if (e.workModeOn) {
+            if (e.workModeName != null && e.workModeName.length() > 0) {
+                workModeNames[workMode] = e.workModeName;
+            }
+            int[][] wt = e.workTiming == null ? new int[4][5] : e.workTiming;
+            for (int lamp = 0; lamp < 4; lamp++) {
+                System.arraycopy(wt[lamp], 0, workTiming[workMode][lamp], 0, 5);
+            }
+            workTimingOn[workMode] = e.workTimingOn;
+            String token = "w" + workMode;
+            if (!moduleOrder.contains(token)) moduleOrder.add(token);
+        }
+        stages.clear();
+        stages.addAll(copyStages(e.stages));
+        stageLoop = e.stageLoop;
+        stagesOn = e.stagesOn;
+    }
+
+    private ChargeEditBackup captureChargeEditBackup() {
+        ChargeEditBackup b = new ChargeEditBackup();
+        b.mode = mode;
+        b.lastMode = lastMode;
+        b.periodMs = periodMs;
+        b.amp = amp;
+        b.u18ms = u18ms;
+        b.brightAll = brightAll;
+        b.lampOffMask = lampOffMask;
+        b.cols = cols.clone();
+        b.bright = bright.clone();
+        b.workModeOn = workModeOn;
+        b.workMode = workMode;
+        b.workTimingOn = workTimingOn.clone();
+        b.workTiming = new int[11][4][5];
+        for (int t = 0; t < 11; t++) {
+            for (int lamp = 0; lamp < 4; lamp++) {
+                System.arraycopy(workTiming[t][lamp], 0, b.workTiming[t][lamp], 0, 5);
+            }
+        }
+        b.workModeNames = workModeNames.clone();
+        b.moduleOrder = new ArrayList<String>(moduleOrder);
+        b.stages = copyStages(stages);
+        b.stageLoop = stageLoop;
+        b.stagesOn = stagesOn;
+        return b;
+    }
+
+    private void restoreChargeEditBackup(ChargeEditBackup b) {
+        if (b == null) return;
+        mode = b.mode;
+        lastMode = b.lastMode;
+        periodMs = b.periodMs;
+        amp = b.amp;
+        u18ms = b.u18ms;
+        brightAll = b.brightAll;
+        lampOffMask = b.lampOffMask;
+        System.arraycopy(b.cols, 0, cols, 0, 4);
+        System.arraycopy(b.bright, 0, bright, 0, 4);
+        workModeOn = b.workModeOn;
+        workMode = b.workMode;
+        System.arraycopy(b.workTimingOn, 0, workTimingOn, 0, 11);
+        for (int t = 0; t < 11; t++) {
+            for (int lamp = 0; lamp < 4; lamp++) {
+                System.arraycopy(b.workTiming[t][lamp], 0, workTiming[t][lamp], 0, 5);
+            }
+        }
+        System.arraycopy(b.workModeNames, 0, workModeNames, 0, 11);
+        moduleOrder.clear();
+        moduleOrder.addAll(b.moduleOrder);
+        stages.clear();
+        stages.addAll(copyStages(b.stages));
+        stageLoop = b.stageLoop;
+        stagesOn = b.stagesOn;
+    }
+
+    private void sortChargeRules() {
+        Collections.sort(chargeRules, new Comparator<ChargeRule>() {
+            @Override public int compare(ChargeRule a, ChargeRule b) {
+                if (a.start != b.start) return a.start < b.start ? -1 : 1;
+                if (a.end != b.end) return a.end < b.end ? -1 : 1;
+                return 0;
+            }
+        });
     }
 
     private void load() {
@@ -3438,6 +4453,52 @@ public class MainActivity extends Activity {
                 migrated = true;
             }
         }
+
+        chargeRules.clear();
+        chargeFull = null;
+        int chargeOn = readInt("charge_enabled", 0);
+        if (chargeOn == 1) chargeEnabled = true;
+        else {
+            chargeEnabled = false;
+            if (chargeOn != 0) migrated = true;
+        }
+        int chargeCount = readInt("charge_count", 0);
+        if (chargeCount < 0 || chargeCount > MAX_CHARGE_RULES) {
+            chargeCount = Math.max(0, Math.min(MAX_CHARGE_RULES, chargeCount));
+            migrated = true;
+        }
+        for (int i = 0; i < chargeCount; i++) {
+            ChargeRule r = readChargeRule(i);
+            if (r != null) chargeRules.add(r);
+            else if (prefInt("c" + i + "_start") != null || prefInt("c" + i + "_mode") != null) {
+                migrated = true;
+            }
+        }
+        int fullFlag = readInt("charge_full", 0);
+        if (fullFlag != 0 && fullFlag != 1) migrated = true;
+        if (fullFlag == 1) {
+            ChargeEffect full = readChargeEffect("cf_");
+            if (full != null) chargeFull = full;
+            else migrated = true;
+        }
+        sortChargeRules();
+        for (int i = 1; i < chargeRules.size();) {
+            if (chargeRules.get(i - 1).end >= chargeRules.get(i).start) {
+                chargeRules.remove(i);
+                migrated = true;
+            } else {
+                i++;
+            }
+        }
+        if (readInt("charge_defaults_version", 0) < CHARGE_DEFAULTS_VERSION) {
+            // 充电功能第一版先把官方 5 档放进列表，用户可以再改/删/加。
+            fillOfficialChargeDefaults();
+            migrated = true;
+        }
+        if (chargeEnabled && chargeRules.isEmpty() && chargeFull == null) {
+            chargeEnabled = false;
+            migrated = true;
+        }
         if (migrated) save();
     }
 
@@ -3449,12 +4510,14 @@ public class MainActivity extends Activity {
     };
 
     private void save() {
+        if (chargeEditActive) return;
         savePending = true;
         uiThread.removeCallbacks(saveTask);
         uiThread.postDelayed(saveTask, 250L);
     }
 
     private void flushSave() {
+        if (chargeEditActive) return;
         if (!savePending) return;
         uiThread.removeCallbacks(saveTask);
         doSave();
@@ -3536,6 +4599,19 @@ public class MainActivity extends Activity {
         values.put("stages2", sb2.toString());
         values.put("stage_loop", stageLoop ? 1 : 0);
         values.put("stage_on", stagesOn ? 1 : 0);
+        sortChargeRules();
+        values.put("charge_enabled", chargeEnabled ? 1 : 0);
+        values.put("charge_defaults_version", CHARGE_DEFAULTS_VERSION);
+        values.put("charge_count", chargeRules.size());
+        for (int i = 0; i < chargeRules.size(); i++) {
+            ChargeRule r = chargeRules.get(i);
+            String prefix = "c" + i + "_";
+            values.put(prefix + "start", r.start);
+            values.put(prefix + "end", r.end);
+            putChargeEffect(values, prefix, r.effect);
+        }
+        values.put("charge_full", chargeFull == null ? 0 : 1);
+        if (chargeFull != null) putChargeEffect(values, "cf_", chargeFull);
         loadedPrefs = values;
         PreferenceWriter.save(sp, values, new PreferenceWriter.Completion() {
             @Override public void done(boolean ok, boolean current) {
@@ -3630,6 +4706,7 @@ public class MainActivity extends Activity {
         setSliderState(brightSlider, brightness);
         updateStageOnChip();
         refreshModeUi();
+        refreshChargeUi();
     }
 
     private static void setTextIfChanged(TextView v, CharSequence text) {
@@ -3708,6 +4785,28 @@ public class MainActivity extends Activity {
     }
 
     // ---------------- 便捷 SeekBar ----------------
+
+    /** 进入充电灯效编辑器前的普通灯效现场，取消/保存后原样恢复。 */
+    private static final class ChargeEditBackup {
+        int mode;
+        int lastMode;
+        int periodMs;
+        int amp;
+        int u18ms;
+        int brightAll;
+        int lampOffMask;
+        int[] cols;
+        int[] bright;
+        boolean workModeOn;
+        int workMode;
+        boolean[] workTimingOn;
+        int[][][] workTiming;
+        String[] workModeNames;
+        List<String> moduleOrder;
+        List<Stage> stages;
+        boolean stageLoop;
+        boolean stagesOn;
+    }
 
     /** 记录卡片子项入场前的不透明度/位移，提前结束开场时恢复，不覆盖业务状态。 */
     private static final class EntranceChild {

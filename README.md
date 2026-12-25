@@ -4,9 +4,9 @@
 
 iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。App 写参数；root 执行器读 SharedPreferences，通过 `/dev/vlight` 控制四颗 RGB，并 ptrace `vlight-service` 拦截官方 STOP。
 
-当前版本：v24.10（versionCode 251），执行器 24.8。包名 `com.monsterhalo.pub`；v21.17 起更换包名和签名，旧版不能覆盖安装，旧配置也不会迁移。
+当前版本：v25.0（versionCode 261），执行器 25.0。包名 `com.monsterhalo.pub`；v21.17 起更换包名和签名，旧版不能覆盖安装，旧配置也不会迁移。
 
-v24.10 新增逐灯关闭：每个调色盘底部都有「关闭此灯」/「打开此灯」，只切换当前那颗灯珠，颜色保留；关闭后色球显示「关」，预览同步熄灭，再打开恢复原颜色。执行器 24.8 用独立位图，所有效果和多段都生效。真机实测确认：关闭指定灯珠后，它所在区域仍会被相邻灯的光照亮，看起来是邻灯颜色的暗版；这是硬件导光漏光，暂时无法用软件手段彻底压黑。v24.9 的官方场景回收、模式选择，以及 v24.7 的开场动画、高清预览、按压回弹与模块拖动排序保留。升级前先关闭光环并等灯灭，覆盖安装后点一次「重装 / 重启执行器」。本版通过离线测试与签名构建，逐灯关闭与漏光现象已在 iQOO 13 真机实测；下表为历次兼容记录。
+v25.0 新增「充电灯效」：卡片右上角直接开关，首次升级自动填入官方五档 0–20/21–49/50–79/80–99/100% 充满；列表用中文颜色名（多色显示「多色」），点整行在同一页改电量区间和灯效，可删除或拆分现有档位添加新档。灯效执行器 25.0 读取电池节点，插电接管、跨档切换、拔电恢复普通灯效；100% 充满只播一次；不依赖主「光环」开关，只拦官方充电灯效，通知等其它官方灯效仍按「模式选择」处理。重叠档位在保存、加载、执行器解析三层拦截。v24.10 的逐灯关闭与硬件漏光说明、v24.9 的官方场景回收和模式选择、v24.7 的开场动画等保留。升级后点一次「重装 / 重启执行器」。充电状态机与默认五档已在 iQOO 13 上实测；最终颜色文字与重叠兜底经本地回归和签名构建验证；下表为历次兼容记录。
 
 ## 支持情况
 
@@ -34,7 +34,7 @@ v24.10 新增逐灯关闭：每个调色盘底部都有「关闭此灯」/「打
 2. 打开 App，点击「一键启动」，在 root 管理器中授权。
 3. 在 App 里设置效果、颜色和亮度。效果区下方的“+”可选 Type 0–6；多段最多 8 段；长按模块后直接拖动排序，拖到底部带垃圾桶图标的删除区、松手后可确认删除。
 
-升级前先关闭光环并等灯灭；升级 APK 后点一次「重装 / 重启执行器」。临时 root 重启后失效。
+升级前先关闭光环并等灯灭（若开启充电灯效，同时拔掉充电器）；升级 APK 后点一次「重装 / 重启执行器」。临时 root 重启后失效。
 
 ## 深浅色
 
@@ -54,7 +54,7 @@ v24.10 新增逐灯关闭：每个调色盘底部都有「关闭此灯」/「打
 
 App 只申请 `VIBRATE`，没有 `INTERNET`。状态文件写在 App 的外部私有目录。高级参数里可以生成本地体检包，内容含设备信息、状态、`filter` 和日志；只在本机生成，由用户手动复制、保存或分享，不会自动上传。执行器不联网。
 
-执行器读 SharedPreferences、`/dev/vlight`、`/sys/class/leds/aw22xxx_led/effect`、`/data/adb/monster_halo_pub/filter`，写状态文件、日志、锁文件和 root-only 的 owned 标记，并对 `vlight-service` 做 ptrace；也读 `ro.product.model`、`ro.build.display.id`、`ro.build.version.sdk`。effect 节点为 `0x00` 时写 `1`。完整访问范围见 [docs/USAGE.md](docs/USAGE.md)。
+执行器读 SharedPreferences、`/dev/vlight`、`/sys/class/leds/aw22xxx_led/effect`、`/sys/class/power_supply/` 下电池/充电只读节点、`/data/adb/monster_halo_pub/filter`，写状态文件、日志、锁文件和 root-only 的 owned 标记，并对 `vlight-service` 做 ptrace；也读 `ro.product.model`、`ro.build.display.id`、`ro.build.version.sdk`。effect 节点为 `0x00` 时写 `1`。完整访问范围见 [docs/USAGE.md](docs/USAGE.md)。
 
 它不访问 `/dev/block/*`、分区、`/system`、`/sys/class/leds/aw22xxx_led/reg` 和寄存器 `0x05`/`0x0E`，也不终止或重启 `vlight-service`。
 

@@ -257,6 +257,179 @@ int main(void) {
         assert(pkt.colors[1] != 0 && pkt.colors[3] != 0);
     }
 
+    // 充电灯效 prefs 与状态机：一条区间（21–49%）+ 100% 充满效果。
+    put_file("<?xml version='1.0' ?><map>"
+             "<int name=\"mode\" value=\"1\" />"
+             "<int name=\"charge_enabled\" value=\"1\" />"
+             "<int name=\"charge_count\" value=\"1\" />"
+             "<int name=\"c0_start\" value=\"21\" />"
+             "<int name=\"c0_end\" value=\"49\" />"
+             "<int name=\"c0_mode\" value=\"1\" />"
+             "<int name=\"c0_p0\" value=\"1\" />"
+             "<int name=\"c0_p1\" value=\"2\" />"
+             "<int name=\"c0_p2\" value=\"3\" />"
+             "<int name=\"c0_p3\" value=\"4\" />"
+             "<int name=\"c0_b0\" value=\"80\" />"
+             "<int name=\"c0_b1\" value=\"70\" />"
+             "<int name=\"c0_b2\" value=\"60\" />"
+             "<int name=\"c0_b3\" value=\"50\" />"
+             "<int name=\"c0_amp\" value=\"90\" />"
+             "<int name=\"c0_speed_ms\" value=\"1500\" />"
+             "<int name=\"c0_u18\" value=\"20\" />"
+             "<int name=\"c0_lamp_off_mask\" value=\"3\" />"
+             "<int name=\"c0_work_mode_on\" value=\"1\" />"
+             "<int name=\"c0_work_mode\" value=\"3\" />"
+             "<string name=\"c0_work_mode_name\">MyType</string>"
+             "<string name=\"c0_work_timing\">1900,100,1900,1100,20;1900,100,1900,1100,20;1900,100,1900,1100,20;1900,100,1900,1100,20</string>"
+             "<int name=\"c0_stage_loop\" value=\"1\" />"
+             "<int name=\"c0_stage_on\" value=\"1\" />"
+             "<int name=\"charge_full\" value=\"1\" />"
+             "<int name=\"cf_mode\" value=\"0\" />"
+             "<int name=\"cf_p0\" value=\"11\" />"
+             "<int name=\"cf_p1\" value=\"12\" />"
+             "<int name=\"cf_p2\" value=\"13\" />"
+             "<int name=\"cf_p3\" value=\"14\" />"
+             "<int name=\"cf_b0\" value=\"100\" />"
+             "<int name=\"cf_b1\" value=\"100\" />"
+             "<int name=\"cf_b2\" value=\"100\" />"
+             "<int name=\"cf_b3\" value=\"100\" />"
+             "<int name=\"cf_amp\" value=\"100\" />"
+             "<int name=\"cf_speed_ms\" value=\"2000\" />"
+             "<int name=\"cf_u18\" value=\"0\" />"
+             "<int name=\"cf_lamp_off_mask\" value=\"0\" />"
+             "<int name=\"cf_work_mode_on\" value=\"0\" />"
+             "<int name=\"cf_work_mode\" value=\"0\" />"
+             "<int name=\"cf_stage_loop\" value=\"1\" />"
+             "<int name=\"cf_stage_on\" value=\"1\" />"
+             "</map>");
+    assert(load_prefs_once() >= 0);
+    assert(g_charge_enabled == 1 && g_charge_configured == 1 && g_charge_count == 1);
+    assert(g_charge_rules[0].valid);
+    assert(g_charge_rules[0].start == 21 && g_charge_rules[0].end == 49);
+    assert(g_charge_rules[0].effect.mode == 1);
+    assert(g_charge_rules[0].effect.colors[3] == 4);
+    assert(g_charge_rules[0].effect.bright[0] == 80);
+    assert(g_charge_rules[0].effect.period == 1500);
+    assert(g_charge_rules[0].effect.u18_ms == 20);
+    assert(g_charge_rules[0].effect.amp == 90);
+    assert(g_charge_rules[0].effect.lamp_off_mask == 3);
+    assert(g_charge_rules[0].effect.work_mode_on == 1);
+    assert(g_charge_rules[0].effect.work_mode == 3);
+    assert(g_charge_rules[0].effect.work_timing_on == 1);
+    assert(g_charge_rules[0].effect.work_timing[0][0] == 1900);
+    assert(g_charge_rules[0].effect.work_timing[3][4] == 20);
+    assert(g_charge_rules[0].effect.stages_n == 0);
+    assert(g_charge_full_valid && g_charge_full.mode == 0);
+    assert(g_charge_full.colors[0] == 11 && g_charge_full.bright[2] == 100);
+    assert(atomic_load(&g_charge_ctrl) == 1);
+
+    charge_reset_runtime_locked();
+    assert(charge_update_locked(0, 40, 1000) == 0);
+    assert(charge_update_locked(1, 40, 2000) == 1);
+    assert(atomic_load(&g_charge_active) == 1 && g_charge_effect == 0);
+    assert(charge_update_locked(1, 41, 2500) == 0);
+    assert(charge_update_locked(1, 50, 3000) == 1);
+    assert(g_charge_effect == -1);
+    assert(charge_update_locked(1, 49, 3500) == 1);
+    assert(g_charge_effect == 0);
+    assert(charge_update_locked(1, 100, 4000) == 1);
+    assert(g_charge_effect == CHARGE_FULL_SLOT && g_charge_full_played == 1);
+    assert(charge_update_locked(1, 100, 5000) == 0);
+    assert(charge_update_locked(1, 100, 14001) == 1);
+    assert(g_charge_effect == -1);
+    assert(charge_update_locked(1, 100, 15000) == 0);
+    assert(charge_update_locked(0, 100, 16000) == 1);
+    assert(atomic_load(&g_charge_active) == 0 && g_charge_full_played == 0);
+    assert(charge_update_locked(1, 100, 17000) == 1);
+    assert(g_charge_effect == CHARGE_FULL_SLOT);
+
+    // 官方充电 0x320 底层特征：type3 四灯同色、type4 绿光、以及通知多色不命中。
+    {
+        uint32_t w[76];
+        memset(w, 0, sizeof(w));
+        w[0] = 3;
+        w[1] = 4;
+        for (int i = 0; i < 4; i++) {
+            uint32_t *led = &w[2 + i * 7];
+            led[0] = (uint32_t)i;
+            led[1] = 0xFFFF0D00u;
+            led[2] = 1900;
+            led[3] = 100;
+            led[4] = 1900;
+            led[5] = 1100;
+            led[6] = 20;
+        }
+        w[72] = 0;
+        w[73] = 0xFFFFFFFFu;
+        assert(is_charge_effect_signature((const unsigned char *)w, 312) == 1);
+        assert(is_charge_effect_signature((const unsigned char *)w, 304) == 1);
+
+        w[0] = 4;
+        for (int i = 0; i < 4; i++) {
+            uint32_t *led = &w[2 + i * 7];
+            led[1] = 0xFF1AFF00u;
+            led[2] = 500;
+            led[3] = 9000;
+            led[4] = 500;
+            led[5] = 20;
+            led[6] = 20;
+        }
+        w[72] = 1;
+        assert(is_charge_effect_signature((const unsigned char *)w, 312) == 1);
+
+        // 通知：type4 多色、1000/480/1000/640、duration=5，不能被当成充电。
+        w[2 + 1 * 7 + 1] = 0xFF9900FFu;
+        for (int i = 0; i < 4; i++) {
+            uint32_t *led = &w[2 + i * 7];
+            led[2] = 1000;
+            led[3] = 480;
+            led[4] = 1000;
+            led[5] = 640;
+        }
+        w[72] = 5;
+        assert(is_charge_effect_signature((const unsigned char *)w, 312) == 0);
+    }
+
+    // 主光环关闭（mode=11）时，充电自己的开关仍然必须接管；
+    // 否则用户看到的就是官方充电灯效。
+    {
+        FILE *pf = fopen(PREFS, "rb");
+        assert(pf != NULL);
+        char doc[16384];
+        size_t dn = fread(doc, 1, sizeof(doc) - 1, pf);
+        assert(!ferror(pf));
+        fclose(pf);
+        doc[dn] = 0;
+        const char *old_mode = "<int name=\"mode\" value=\"1\" />";
+        char *mp = strstr(doc, old_mode);
+        assert(mp != NULL);
+        char offdoc[16384];
+        int n = snprintf(offdoc, sizeof(offdoc),
+                         "%.*s<int name=\"mode\" value=\"11\" />%s",
+                         (int)(mp - doc), doc, mp + strlen(old_mode));
+        assert(n > 0 && n < (int)sizeof(offdoc));
+        put_file(offdoc);
+        charge_reset_runtime_locked();
+        assert(load_prefs_once() >= 0);
+        assert(mode_code == 11);
+        assert(g_charge_enabled && g_charge_configured);
+        assert(atomic_load(&g_charge_ctrl) == 1);
+        assert(charge_update_locked(1, 40, 30000) == 1);
+        assert(atomic_load(&g_charge_active) == 1 && g_charge_effect == 0);
+        assert(effective_mode_snapshot() == 0);
+    }
+
+    // 手改/旧版本留下的重叠档位只保留先出现的一条，不能把重叠状态送进状态机。
+    {
+        charge_rule ov[3];
+        memset(ov, 0, sizeof(ov));
+        ov[0].valid = 1; ov[0].start = 0;  ov[0].end = 20;
+        ov[1].valid = 1; ov[1].start = 15; ov[1].end = 30;
+        ov[2].valid = 1; ov[2].start = 21; ov[2].end = 40;
+        assert(charge_filter_overlaps(ov, 3) == 1);
+        assert(ov[0].valid && !ov[1].valid && ov[2].valid);
+    }
+
     puts("prefs + iQOO 15 interface tests: OK");
     return 0;
 }

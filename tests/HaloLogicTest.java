@@ -40,6 +40,7 @@ public final class HaloLogicTest {
         testVersionDisplay();
         testHealthReportFull();
         testHealthReportMissingAndEdgeCases();
+        testChargeEffectSnapshots();
         System.out.println("halo logic tests: OK (" + checks + " checks)");
     }
 
@@ -641,5 +642,49 @@ public final class HaloLogicTest {
         HealthReport.Input percent = fullReportInput();
         percent.model = "100% %s %n";
         contains(HealthReport.render(percent), "型号：100% %s %n\n", "格式化字符原样输出");
+    }
+
+    private static void testChargeEffectSnapshots() {
+        ChargeEffect e = ChargeEffect.defaults();
+        e.mode = 0;
+        e.lampOffMask = 5;
+        eq(e.summary(), "常亮 · 2 灯", "充电常亮摘要 + 逐灯关闭");
+        e.workModeOn = true;
+        e.workMode = 3;
+        eq(e.summary(), "Type 3 · 2 灯", "充电 Type 摘要");
+        e.workModeName = "流光";
+        eq(e.summary(), "流光 · 2 灯", "充电 Type 名称摘要");
+        e.workModeOn = false;
+        e.workModeName = "";
+        e.mode = 1;
+        Stage st = new Stage();
+        st.kind = Stage.KIND_PRESET;
+        st.value = 1;
+        st.ms = 1200;
+        e.stages.add(st);
+        eq(e.summary(), "多段 1 段", "多段摘要");
+
+        ChargeEffect c = e.copy();
+        c.colors[0] = 0x7F010203;
+        c.workModeName = "别的名字";
+        c.stages.get(0).ms = 9999;
+        c.stages.get(0).timing[1][2] = 777;
+        check(e.colors[0] != 0x7F010203, "快照颜色必须深拷贝");
+        check(!"别的名字".equals(e.workModeName), "快照 Type 名称必须深拷贝");
+        check(e.stages.get(0).ms == 1200, "快照多段时长必须深拷贝");
+        check(st.timing[1][2] != 777, "Stage.copy 必须深拷贝时序");
+        check(c.stagesActive(), "多段快照应处于激活态");
+        c.mode = 11;
+        check(!c.stagesActive(), "关闭态不应视为多段激活");
+
+        ChargeRule rule = new ChargeRule();
+        rule.start = 21;
+        rule.end = 49;
+        rule.effect = e;
+        ChargeRule copy = rule.copy();
+        copy.start = 99;
+        copy.effect.mode = 5;
+        eq(rule.start, 21, "ChargeRule.copy 不应改原区间");
+        eq(rule.effect.mode, 1, "ChargeRule.copy 不应改原效果");
     }
 }
