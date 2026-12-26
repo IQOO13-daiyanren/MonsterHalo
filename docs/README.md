@@ -1,6 +1,6 @@
 # 文档索引
 
-当前版本 v25.0（versionCode 261），执行器 `halo_hook_pub` 25.0。
+当前版本 v25.1（versionCode 262），执行器 `halo_hook_pub` 25.1。
 
 ## 使用文档
 

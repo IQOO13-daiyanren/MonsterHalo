@@ -25,7 +25,7 @@
 //
 // 注意：
 //   - 只在效果指纹变化时 SET，绝不逐帧下发
-//   - 亮度 = 颜色 ARGB 的 A 通道；每通道压到 200
+//   - 亮度 = 颜色 ARGB 的 A 通道；RGB 通道原样下发（最高 255）
 //   - 时间参数是原始毫秒
 //
 // 用法: halo_hook [vlight-service pid]
@@ -73,7 +73,7 @@ static void on_sig(int s) { (void)s; g_stop = 1; }
 #define CMD_SET_V6 0xc1307612UL   /* Android 15/16 / OriginOS 5/6：304 字节包 */
 #define CMD_STOP   0x0000760fUL
 #define SZ 312
-#define HALO_VERSION "25.0"
+#define HALO_VERSION "25.1"
 #ifndef HALO_SOURCE_SHA
 #define HALO_SOURCE_SHA "unknown"
 #endif
@@ -1034,15 +1034,8 @@ static void prepare_effect(const effect_cfg *cfg, effect_packet *out) {
         if (v && cfg->amp < 100) v = scale_a(v, cfg->amp);
         c[i] = v;
     }
-    // 每通道压到 200：满值 255 触发 pwm_x over 0xff，芯片反而把通道压暗
-    uint32_t cc[4];
-    for (int i = 0; i < 4; i++) {
-        int r = (int)((c[i] >> 16) & 0xff), g = (int)((c[i] >> 8) & 0xff), b = (int)(c[i] & 0xff);
-        if (r > 200) r = 200;
-        if (g > 200) g = 200;
-        if (b > 200) b = 200;
-        cc[i] = (c[i] & 0xFF000000u) | ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
-    }
+    // RGB 通道原样下发（最高 255）。历史上压到 200 的原因（255 会被芯片压暗）
+    // 没有实测亮度依据；当时极暗是时间参数误用了 Q8 编码，不是通道溢出。
     int mode = cfg->mode;
     int type = 3;
     int tt = 0x7FFFFFFF;
@@ -1080,7 +1073,7 @@ static void prepare_effect(const effect_cfg *cfg, effect_packet *out) {
     out->q8 = 0;
     out->tt = tt;
     out->repeat = -1;
-    memcpy(out->colors, cc, sizeof(cc));
+    memcpy(out->colors, c, sizeof(c));
 }
 
 static int apply_light(const effect_cfg *cfg, int *last_type) {

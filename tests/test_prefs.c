@@ -255,6 +255,9 @@ int main(void) {
         prepare_effect(&cfg, &pkt);
         assert(pkt.colors[0] == 0 && pkt.colors[2] == 0);
         assert(pkt.colors[1] != 0 && pkt.colors[3] != 0);
+        // 不再把 RGB 通道压到 200；满通道 255 必须按原值下发。
+        assert(((pkt.colors[1] >> 16) & 0xff) == 0xff);
+        assert(((pkt.colors[3] >> 16) & 0xff) == 0xff);
     }
 
     // 充电灯效 prefs 与状态机：一条区间（21–49%）+ 100% 充满效果。
