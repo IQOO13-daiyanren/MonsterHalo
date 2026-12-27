@@ -23,7 +23,7 @@ import java.util.List;
 /**
  * 免 root 灯光的前台服务。
  *
- * 官方 startLightJson 只接受单次灯效，HaloLab 当年在 Activity 里用 Handler
+ * 官方 startLightJson 只接受单次灯效，早期原型在 Activity 里用 Handler
  * 逐段续播；这里把同一套续播搬进前台 Service，App 退到后台后灯效仍然保持。
  * 多段/循环都靠 App 自己一帧一帧重发，不把循环交给不可控的系统 repeat。
  */

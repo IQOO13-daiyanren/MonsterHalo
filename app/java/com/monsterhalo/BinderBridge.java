@@ -10,7 +10,7 @@ import java.lang.reflect.Method;
 /**
  * 普通 App 身份直接调用系统后置灯光服务。
  *
- * 协议来自 HaloLab 的 HaloBinder / monster_halo 包：
+ * 协议来自 monster_halo 包（MIT，amarnathcjd）：
  *   ServiceManager.getService("vivo_light_service")
  *   → IVivoLightManager.startLightJson(IBinder, String pkg, String json)
  *

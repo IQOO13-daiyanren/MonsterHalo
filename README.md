@@ -96,7 +96,6 @@ Root 执行器读取 SharedPreferences、`/dev/vlight`、`/sys/class/leds/aw22xx
 
 ## 协议参考与致谢
 
-- 抖音 @抉择：OriginOS 6 / Android 16（304 字节）协议适配与真机验证。
 - [monster_halo](https://pub.dev/packages/monster_halo) 0.1.0（MIT，作者 amarnathcjd，源码：[github.com/amarnathcjd/monster_halo](https://github.com/amarnathcjd/monster_halo)）：本项目 Binder 路线的 `vivo_light_service` 调用协议与已用 marquee 子类型取值参考了该项目。该 Flutter/Kotlin 包不随 APK 分发，不是本 App 的运行时依赖；本项目的 Binder 实现为独立原生 Java 代码。
 
 ## 许可证

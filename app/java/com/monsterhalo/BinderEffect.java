@@ -21,7 +21,7 @@ final class BinderEffect {
     static final String T_MARQUEE = "marquee";
     static final String T_BREATHING = "breathing";
 
-    // marquee 的 subType，来自 HaloLab / monster_halo 的已用值。
+    // marquee 的 subType，参考 monster_halo 的已用值。
     static final int M_CHASE = 0;
     static final int M_PAIR = 1;
     static final int M_PULSE = 2;
