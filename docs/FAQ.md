@@ -1,6 +1,15 @@
 # FAQ
 
-当前版本 v25.1（versionCode 262），执行器 25.1。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，操作细节见 [USAGE.md](USAGE.md)。
+当前版本 **V26.0**（versionCode 286），内置执行器 **26.0**。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，操作细节见 [USAGE.md](USAGE.md)。
+
+### V26.0 还需要 root 吗？
+
+不再一定需要。首次启动会在「是否使用 Root？」里选一次：
+
+- **是，Root**：进入 Root 完整模式，需要 root 授权；底层 Type、逐灯时序、多段、充电灯效、逐灯关闭和「自定义 Ultra！」等完整能力在这里。
+- **否，免 root**：进入 Binder 模式，不需要 root、不需要 Shizuku；直接调用系统 `vivo_light_service`，支持 17 个内置光效、1–8 段自制光效模板、四灯颜色/亮度/速度、循环次数和持续循环。
+
+选择可在「设置 → 控制方式」里改；切换时会先关闭另一条路线的灯光。两种模式共用同一个 App 和同一套配色。
 
 ## 安装与升级
 
@@ -19,16 +28,18 @@ pm install -r -t /data/local/tmp/h.apk
 
 - 同包名（`com.monsterhalo.pub`）的后续版本可直接覆盖安装。模块、多段与设置保存在 SharedPreferences 中，覆盖安装不丢失。
 - v21.17 起包名与签名证书更换。v21.16 及更早版本不能直接覆盖到新包，需安装新包；旧包中的模块与配置不迁移。
-- 升级前先关闭光环并等灯灭（若开启充电灯效，同时拔掉充电器）；升级 App 后点一次「重装 / 重启执行器」。
-- 当前版本 v25.1，versionCode 262。APK 哈希与仓库根目录 `SHA256SUMS` 对照。
+- Root 路线升级前先关闭光环并等灯灭（若开启充电灯效，同时拔掉充电器）；升级 App 后点一次「重装 / 重启执行器」。Binder 路线升级后重新进入 App 即可，不需要 root 执行器。
+- 当前版本 V26.0，versionCode 286，内置执行器 26.0。APK 哈希与仓库根目录 `SHA256SUMS` 对照。
 
 ## 执行器与系统控制
+
+以下「执行器」相关条目默认为 **Root 完整模式**；免 root Binder 路线不运行 root 执行器，由 App 的直接 Binder 调用和前台服务控制灯光。
 
 ### 升级 App 后仍显示旧执行器
 
 执行器是 `/data/adb/monster_halo_pub` 下的独立 root 进程，升级 APK 不替换运行中的旧进程。
 
-- v22.9 起，「高级参数」小字显示 App 版本、内置执行器版本、运行中执行器版本与协议。例：第一行 `App 25.1（262） · 内置执行器 25.1`，第二行 `运行执行器 25.1 · 协议 312B`。运行版本与内置不一致时，运行版本后加「（可更新）」。
+- v22.9 起，「高级参数」小字显示 App 版本、内置执行器版本、运行中执行器版本与协议。例：第一行 `App 26.0（286） · 内置执行器 26.0`，第二行 `运行执行器 26.0 · 协议 312B`。运行版本与内置不一致时，运行版本后加「（可更新）」。
 - 运行版本缺失或与内置不一致时，状态胶囊第二行显示「执行器可更新」（未连接时不显示），不弹窗。
 - 更旧的执行器缺少 `attached` / `intercept_ok` 字段时显示「旧执行器 · 未验证」。
 - 处理：点「重装 / 重启执行器」。重装部署 APK 内置执行器，不覆盖已有 `filter`。
@@ -60,12 +71,12 @@ pm install -r -t /data/local/tmp/h.apk
 ### 充电灯效需要执行器吗？为什么插电还是官方灯效？
 
 - 需要。充电灯效由 root 执行器读取电池节点、拦截官方充电命令并驱动后盖；App 只保存设置。划掉 App、锁屏、系统清后台不会停止执行器；手机重启、手动停止执行器、卸载 App 或清空 App 数据后才会失效。
-- 执行器必须在运行且版本足够新（当前 25.1）。开启充电卡片开关后不用再开主「光环」；如果插电仍是官方灯效，先检查执行器状态/版本和充电卡片开关。
+- 执行器必须在运行且版本足够新（当前 26.0）。开启充电卡片开关后不用再开主「光环」；如果插电仍是官方灯效，先检查执行器状态/版本和充电卡片开关。
 - 电量档位不能重叠。保存时会拒绝重叠，加载和执行器解析时也会丢弃重叠档位，不会把重叠配置送进状态机。
 
 ### 重启手机后不工作
 
-本工具依赖 root。当前验证环境为 KernelSU 临时内核 root；重启后 root 失效，执行器进程不跨重启运行。
+Root 完整模式依赖 root。当前验证环境为 KernelSU 临时内核 root；重启后 root 失效，执行器进程不跨重启运行。Binder 路线不需要 root，但重启后前台服务不会自动恢复，需要重新打开 App 启动灯效。
 
 - 重启后重新获取 root、重新授权，再点「一键启动」。
 - App 中的效果、模块与多段配置保留。
@@ -89,7 +100,9 @@ pm install -r -t /data/local/tmp/h.apk
 
 ### Type 7–10 与官方 FLASH / LASER 不可用
 
-当前控制方式未接入 Type 7–10（官方 WorkMode 的 FLASH / FLASH_CYCLE / LASER / LASER_CYCLE）。界面置灰，不能选择；旧版本保存的 Type 7–10 模块不再显示，旧分段中使用 7–10 的官方段在打开 App 时清理。OriginOS 6 的 WorkMode 为 0–8，无激光模式；OriginOS 7 为 0–10；当前控制方式同样未接入 9/10。
+当前 Root 控制方式未接入 Type 7–10（官方 WorkMode 的 FLASH / FLASH_CYCLE / LASER / LASER_CYCLE）。界面置灰，不能选择；旧版本保存的 Type 7–10 模块不再显示，旧分段中使用 7–10 的官方段在打开 App 时清理。
+
+V26.0 按驱动反汇编修正了 Type 0–6 的语义：T0 常亮；T1/T2 同一呼吸引擎（只用第一颗灯）；T3/T4 同一 marquee 引擎；T5/T6 同一 flowing 引擎；T7/T8 是驱动空操作。Type 1/2、3/4、5/6 不是六种独立效果；自定义 Ultra 的选择已合并为常亮/呼吸/跑马/流光。官方 WorkMode 是另一套编号，编号对照见 [USAGE.md](USAGE.md)。
 
 本机 OOS7 的 HAL 与驱动没有可用的官方 FLASH / LASER 路径：HAL 拒绝 WorkMode 0/3；WorkMode 9/10 被映射成 312 字节包的底层 type 7/8，而 `leds-aw22xxx.ko` 只处理 type 0–6。官方 `startLightJson` 也不能表达 0/3/9/10。激光等官方灯效当前使用系统自带灯光控制。详见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md) 第 3 条。
 
@@ -103,7 +116,7 @@ v23.0 引入的独立「实时动画」功能已在 v24.0 彻底移除：约 30f
 
 ### 预览与实际灯效不一致
 
-`HaloPreview` 为界面示意，不读取硬件状态，也不代表实际动画。模式 1–4 对应 type 3 渐变，模式 5/6 对应 type 5 流光。
+`HaloPreview` 为界面示意，不读取硬件状态，也不代表实际动画。预览按当前效果模式与灯位做近似显示，实际以执行器下发与灯环显示为准。
 
 显示层中前两颗颜色互换（红色在左上、紫色在右上），颜色区前两颗颜色球也互换，编号仍从左到右 1–4；底色数据、时序与下发通道不变。详见 [USAGE.md](USAGE.md)。
 
@@ -142,7 +155,7 @@ v22.9 起，在「高级参数」底部点「生成本地体检包」。生成�
 
 ### App 的联网与权限
 
-App 只申请 `VIBRATE` 权限，没有 `INTERNET` 权限。执行器不联网、不上传数据。状态文件写在 App 自己的外部私有目录，不需要存储权限；体检包只在本机生成，由用户手动分享。
+App 申请 `VIBRATE`、`WAKE_LOCK`、`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE` 权限，**没有 `INTERNET`、没有存储权限**。Binder 路线的前台服务用常驻通知保持灯效；Android 13+ 未授予通知权限时灯效仍可用，但常驻通知可能不显示。状态文件写在 App 自己的外部私有目录；体检包只在本机生成，由用户手动分享。Root 执行器不联网、不上传数据。
 
 ### APK 完整性校验
 
@@ -152,19 +165,21 @@ App 只申请 `VIBRATE` 权限，没有 `INTERNET` 权限。执行器不联网�
 
 ### 支持机型与固件提示
 
-只验证了 iQOO 13（V2408A）：OriginOS 7 / Android 17 为主测试环境，OriginOS 6 / Android 16 有真机验证记录；OriginOS 5 / Android 15 仅静态核对；iQOO 15（V2505A）仅海外 OOS6 全量包静态反推，未真机测试。其它机型被 App 拒绝启动。完整矩阵见 [COMPATIBILITY.md](COMPATIBILITY.md)。
+公开验证以 iQOO 13（V2408A）为主：OriginOS 7 / Android 17 为主测试环境，OriginOS 6 / Android 16 有真机验证记录；OriginOS 5 / Android 15 仅静态核对。iQOO 15（V2505A）只在海外 OOS6 全量包上静态反推，**理论可行，未经真机验证，不构成保证**；其它机型与系统版本未验证；免 root 路线还取决于设备是否能提供 `vivo_light_service`。完整矩阵见 [COMPATIBILITY.md](COMPATIBILITY.md)。
 
 App 启动固件矩阵本版不做：启动时不扫描固件版本，也不弹固件提示。系统构建号按兼容性表核对。
 
 ### 启动时的机型与系统检查
 
-- `V2505A`（iQOO 15）：每次启动前强制确认「仅通过全量包反推，未真机测试」，取消则不启动。
-- 其它机型（`Build.MODEL` 非 `V2408A` / `V2505A`）：拒绝启动。
+- Root 路线读取 `Build.MODEL` 并走内置机型校验；公开验证以 iQOO 13（V2408A）为主，其它机型未验证。`V2505A`（iQOO 15）在每次启动 Root 执行器前会提示「仅海外 OOS6 全量包静态反推、理论可行、未经真机、不构成保证」，取消则不启动；它只在机型白名单里，不代表已支持。
+- 免 root 路线不启动 root 执行器；只要系统提供 `vivo_light_service` 并能成功调用，就可以尝试使用。
 - Android 15、16、17 放行；其它 Android 版本显示「未验证」提示，确认后可继续。
 
 ### 系统修改范围与 root 需求
 
-执行器不访问 `/dev/block/*`、任何分区、`/system`、`/sys/class/leds/aw22xxx_led/reg` 和系统设置，不终止或重启 `vlight-service`。执行器只读 SharedPreferences、向 `/dev/vlight` 下发命令、ptrace 修改需要拦截的 ioctl 参数。这些访问需要 root。完整访问范围见 [USAGE.md](USAGE.md)。
+Root 执行器不访问 `/dev/block/*`、任何分区、`/system`、`/sys/class/leds/aw22xxx_led/reg` 和系统设置，不终止或重启 `vlight-service`；它只读 SharedPreferences、向 `/dev/vlight` 下发命令、ptrace 修改需要拦截的 ioctl 参数，这些访问需要 root。
+
+免 root（Binder）路线不运行 root 执行器、不 ptrace、不访问 `/dev/vlight` 或 `/data/adb`；它只以普通 App 身份调用系统 `vivo_light_service`，并运行自己的前台服务/WakeLock/通知。Binder 不需要 root，也不需要 Shizuku。完整访问范围见 [USAGE.md](USAGE.md)。
 
 ### 反馈所需信息
 

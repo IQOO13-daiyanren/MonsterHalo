@@ -15,7 +15,7 @@ body:
     id: device_model
     attributes:
       label: 机型
-      description: App 只支持 iQOO 13（V2408A）与 iQOO 15（V2505A）；填完整型号
+      description: 填完整型号。V26.0 有 Root / 免 root 两条路线；公开验证以 iQOO 13（V2408A）为主；iQOO 15（V2505A）仅全量包静态反推、理论可行、未经真机；其它机型未验证
       placeholder: iQOO 13（V2408A）
     validations:
       required: true
@@ -51,7 +51,7 @@ body:
     id: running_hook_version
     attributes:
       label: 运行中执行器版本
-      description: 高级参数里的「运行中执行器版本」；没有运行就写「未运行」
+      description: 高级参数里的「运行中执行器版本」；免 root Binder 路线没有执行器，写「免 root / 无执行器」
       placeholder: 执行器版本 / 未运行 / 不显示
     validations:
       required: true
@@ -73,10 +73,11 @@ body:
     id: mode
     attributes:
       label: 模式选择
-      description: App 中「模式选择」选的是哪一种
+      description: Root 路线中「模式选择」选的是哪一种；免 root 路线选「不适用」
       options:
         - 跟随系统
         - 永远亮
+        - 不适用（免 root 路线）
         - 不清楚 / 旧版没有
     validations:
       required: true
@@ -94,11 +95,12 @@ body:
     id: rooted
     attributes:
       label: 是否 root
-      description: 本项目需要临时内核 root（如 KernelSU），重启后会失效
+      description: Root 完整模式需要 root（当前验证环境为 KernelSU 临时内核 root，重启后会失效）；免 root（Binder）路线不需要 root
       options:
         - 是（临时内核 root）
         - 是（其他 root 方式）
-        - 否
+        - 否（免 root Binder 路线）
+        - 否（但选了 Root 路线）
         - 不确定
     validations:
       required: true
@@ -109,7 +111,7 @@ body:
       label: 复现步骤
       description: 按顺序写操作步骤，以及大概多久 / 多大概率出现
       placeholder: |
-        1. 打开 App，点击「一键启动」
+        1. 打开 App，选择 Root 或免 root
         2. ...
     validations:
       required: true

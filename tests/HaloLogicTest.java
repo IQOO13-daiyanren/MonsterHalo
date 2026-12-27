@@ -41,6 +41,8 @@ public final class HaloLogicTest {
         testHealthReportFull();
         testHealthReportMissingAndEdgeCases();
         testChargeEffectSnapshots();
+        testUltraCodec();
+        testWorkTypeSemantics();
         System.out.println("halo logic tests: OK (" + checks + " checks)");
     }
 
@@ -163,7 +165,42 @@ public final class HaloLogicTest {
         eq(StageCodec.parseStages2("1,7,1500"), null, "字段不足应非法");
         eq(StageCodec.parseStages2(stage2(2, 0, 1000, 0, COLORS, 0)), null, "未知 kind 应非法");
         eq(StageCodec.parseStages2(stage2(0, 7, 1000, 0, COLORS, 0)), null, "预设模式 7 应非法");
-        eq(StageCodec.parseStages2(stage2(0, 12, 1000, 0, COLORS, 0)), null, "预设模式 12 应非法");
+        check(StageCodec.parseStages2(stage2(0, 12, 1000, 0, COLORS, 0)) != null,
+                "预设模式 12（官方同款频闪）应合法");
+        check(StageCodec.parseStages2(stage2(0, 21, 1000, 0, COLORS, 0)) != null,
+                "预设模式 21（星火）应合法");
+        for (int m = 22; m <= 30; m++) {
+            check(StageCodec.parseStages2(stage2(0, m, 1000, 0, COLORS, 0)) != null,
+                    "自研预设模式 " + m + " 应合法");
+        }
+        List<Stage> stairGone = StageCodec.parseStages2(stage2(0, 31, 1000, 0, COLORS, 0));
+        check(stairGone != null && stairGone.size() == 1 && stairGone.get(0).value == 30,
+                "旧 31（阶梯）回读归一为 30（风铃）");
+        for (int m = 32; m <= 39; m++) {
+            check(StageCodec.parseStages2(stage2(0, m, 1000, 0, COLORS, 0)) != null,
+                    "自制光效保留模式 " + m + " 应合法");
+        }
+        for (int m = 40; m <= 47; m++) {
+            check(StageCodec.parseStages2(stage2(0, m, 1000, 0, COLORS, 0)) != null,
+                    "自定义 Plus 保留模式 " + m + " 应合法");
+        }
+        eq(StageCodec.parseStages2(stage2(0, 48, 1000, 0, COLORS, 0)), null,
+                "预设模式 48 应非法");
+        check(StageCodec.isCustomPlusMode(40) && StageCodec.isCustomPlusMode(47), "Plus 区间判断");
+        check(!StageCodec.isCustomPlusMode(39) && !StageCodec.isCustomPlusMode(48), "Plus 区间边界");
+        List<Stage> oldModes = StageCodec.parseStages2(
+                stage2(0, 2, 1000, 0, COLORS, 0) + ";" +
+                stage2(0, 15, 1000, 0, COLORS, 0) + ";" +
+                stage2(0, 19, 1000, 0, COLORS, 0));
+        check(oldModes != null && oldModes.size() == 3, "旧模式 2/15/19 结构可读");
+        for (Stage st : oldModes) eq(st.value, 1, "旧模式 2/15/19 归一为呼吸 1");
+        eq(StageCodec.normalizePresetMode(2), 1, "normalize 2 -> 1");
+        eq(StageCodec.normalizePresetMode(15), 1, "normalize 15 -> 1");
+        eq(StageCodec.normalizePresetMode(19), 1, "normalize 19 -> 1");
+        eq(StageCodec.PRESET_MODES.length, 24, "Root 预设模块 24 个（含关闭）");
+        for (int m : StageCodec.PRESET_MODES) {
+            check(m != 2 && m != 15 && m != 19, "已删除的心跳/重复模式不在预设表");
+        }
         eq(StageCodec.parseStages2(stage2(1, -1, 1000, 0, COLORS, 0)), null, "官方值 -1 应非法");
         eq(StageCodec.parseStages2(stage2(1, 11, 1000, 0, COLORS, 0)), null, "官方值 11 应非法");
         eq(StageCodec.parseStages2(stage2(0, 0, 499, 0, COLORS, 0)), null, "499ms 应非法");
@@ -216,7 +253,7 @@ public final class HaloLogicTest {
         eq(stages.size(), 2, "旧 stages 两段");
         Stage a = stages.get(0);
         eq(a.kind, Stage.KIND_PRESET, "旧段 kind");
-        eq(a.value, 2, "旧段 value");
+        eq(a.value, 1, "旧段 2（心跳）归一为呼吸 1");
         eq(a.ms, 1200, "旧段 ms");
         eq(a.colors[0], 0xFF00FF00, "旧段颜色 0");
         eq(a.colors[3], 0xFF00FF00, "旧段四灯同色");
@@ -281,7 +318,7 @@ public final class HaloLogicTest {
         check(round != null && round.size() == 1, "序列化应能回读");
         Stage back = round.get(0);
         eq(back.kind, st.kind, "回读 kind");
-        eq(back.value, st.value, "回读 value");
+        eq(back.value, 1, "旧 2 回读归一为呼吸 1");
         eq(back.ms, st.ms, "回读 ms");
         eq(back.colors[0], 0xFFFF0000, "回读颜色 0");
         eq(back.colors[3], 0xFFFFFFFF, "回读颜色 3（无符号高位）");
@@ -686,5 +723,149 @@ public final class HaloLogicTest {
         copy.effect.mode = 5;
         eq(rule.start, 21, "ChargeRule.copy 不应改原区间");
         eq(rule.effect.mode, 1, "ChargeRule.copy 不应改原效果");
+    }
+
+    // ---------------- 自定义 Ultra！ / 312 Type 语义 ----------------
+
+    private static String ultraString(int type, int tt, int legacyRepeat, int offMask) {
+        return type + "," + tt + "," + legacyRepeat + "," + offMask + ";"
+                + "FFFFFFFF,FFFF0000,FF00FF00,FF0000FF;"
+                + "50,100,0,100;"
+                + "100,200,300,400,50;"
+                + "250,0,250,0,0;"
+                + "1,2,3,4,5;"
+                + "60000,0,0,1,2";
+    }
+
+    private static void testUltraCodec() {
+        UltraCodec.Fx fx = new UltraCodec.Fx();
+        check(UltraCodec.parse(ultraString(4, 12345, 3, 1), fx),
+                "旧 Ultra 格式（第三字段=3）应可读");
+        eq(fx.type, 4, "Ultra type");
+        eq(fx.tt, 57, "旧大数只取硬件实际收下的 57");
+        eq(fx.offMask, 1, "Ultra offMask");
+        eq(fx.colors[0], 0xFFFFFFFF, "Ultra color0");
+        eq(fx.colors[3], 0xFF0000FF, "Ultra color3");
+        eq(fx.bright[2], 0, "Ultra bright2");
+        eq(fx.tl[0][0], 100, "Ultra tl0");
+        eq(fx.tl[3][0], 60000, "Ultra tl3");
+        eq(fx.ul[3], 2, "Ultra ul3");
+
+        // 旧循环字段 -1、1、999 都兼容读入，但格式化永远写 -1。
+        for (int repeat : new int[]{-1, 1, 3, 999}) {
+            UltraCodec.Fx old = new UltraCodec.Fx();
+            check(UltraCodec.parse(ultraString(4, 12345, repeat, 1), old),
+                    "旧循环字段 " + repeat + " 应兼容读取");
+            eq(old.type, 4, "旧循环字段 " + repeat + " 解析 type");
+            String encoded = UltraCodec.format(old);
+            String[] rows = encoded.split(";");
+            eq(rows.length, 7, "Ultra 仍写 7 行");
+            eq(rows[0], "4,57,-1,1", "Ultra 第三字段固定 -1");
+        }
+        check(!UltraCodec.parse(ultraString(4, 12345, -2, 0), new UltraCodec.Fx()),
+                "旧循环字段 -2 应拒绝");
+        check(!UltraCodec.parse(ultraString(4, 12345, 1000, 0), new UltraCodec.Fx()),
+                "旧循环字段 1000 应拒绝");
+        check(!UltraCodec.parse(ultraString(7, 12345, -1, 0), new UltraCodec.Fx()),
+                "Ultra type 7 应拒绝（不可用）");
+        check(!UltraCodec.parse("4,12345", new UltraCodec.Fx()), "Ultra 少行应拒绝");
+        check(!UltraCodec.parse(null, new UltraCodec.Fx()), "Ultra null 应拒绝");
+
+        // 旧 Type 2/3/5 合并；旧大数按硬件实际收下的宽度折算；旧 0x7FFFFFFF 迁成持续 0。
+        int[][] legacy = {
+                {2, 300, 1, 255},
+                {3, 12345, 4, 0},
+                {5, 12345, 6, 0},
+                {1, 2147483647, 1, 0},
+                {4, 2147483647, 4, 0},
+                {6, 2147483647, 6, 0},
+                {4, 257, 4, 1},
+                {1, 257, 1, 255},
+                {4, 300, 4, 44},
+                {0, 123, 0, 0}
+        };
+        for (int[] row : legacy) {
+            UltraCodec.Fx old = new UltraCodec.Fx();
+            check(UltraCodec.parse(ultraString(row[0], row[1], -1, 0), old),
+                    "旧 Ultra 数据应可读: type=" + row[0] + " tt=" + row[1]);
+            eq(old.type, row[2], "旧数据合并后 type: " + row[0] + "/" + row[1]);
+            eq(old.tt, row[3], "旧数据折算后 tt: " + row[0] + "/" + row[1]);
+        }
+        // 新格式往返：0（持续）与 255 都能保留。
+        for (int tt : new int[]{0, 1, 128, 255}) {
+            UltraCodec.Fx v = new UltraCodec.Fx();
+            v.type = 4;
+            v.tt = tt;
+            UltraCodec.Fx back = new UltraCodec.Fx();
+            check(UltraCodec.parse(UltraCodec.format(v), back), "新 Ultra 格式应往返一致 tt=" + tt);
+            eq(back.type, 4, "新格式 type 保持");
+            eq(back.tt, tt, "新格式 tt 保持");
+        }
+        // format 也会把旧编号/旧大数写成合并后的格式。
+        UltraCodec.Fx oldFormat = new UltraCodec.Fx();
+        oldFormat.type = 3;
+        oldFormat.tt = 12345;
+        eq(UltraCodec.format(oldFormat).split(";")[0], "4,0,-1,0", "旧 type3/大数格式化后落成 跑马+持续");
+        eq(UltraCodec.CONTROL_MAX, 255, "控制值上限 255");
+        eq(UltraCodec.TYPES.length, 4, "Ultra 界面只留 4 个类型");
+
+        // format/parse 往返。
+        UltraCodec.Fx round = new UltraCodec.Fx();
+        check(UltraCodec.parse(UltraCodec.format(fx), round), "Ultra 应往返一致");
+        eq(round.type, fx.type, "Ultra 往返 type");
+        eq(round.tt, fx.tt, "Ultra 往返 tt");
+        eq(round.offMask, fx.offMask, "Ultra 往返 offMask");
+        eq(round.tl[3][3], fx.tl[3][3], "Ultra 往返 tl");
+        eq(round.ul[3], fx.ul[3], "Ultra 往返 ul");
+        // copy 必须深拷贝。
+        UltraCodec.Fx c = fx.copy();
+        c.colors[0] = 0x7F010203;
+        c.bright[0] = 7;
+        c.tl[0][0] = 999;
+        c.ul[0] = 888;
+        check(fx.colors[0] != 0x7F010203, "Ultra copy 颜色深拷贝");
+        check(fx.bright[0] != 7, "Ultra copy 亮度深拷贝");
+        check(fx.tl[0][0] != 999, "Ultra copy 时序深拷贝");
+        check(fx.ul[0] != 888, "Ultra copy 偏移深拷贝");
+
+        eq(UltraCodec.PACKET_REPEAT, -1, "312 +292 正常分发固定 -1");
+    }
+
+    private static void testWorkTypeSemantics() {
+        eq(StageCodec.WORK_TYPE_MAX, 6, "可用 Type 只到 6");
+        eq(StageCodec.workTypeEffectName(0), "常亮", "T0 效果名");
+        eq(StageCodec.workTypeEffectName(1), "呼吸", "T1 效果名");
+        eq(StageCodec.workTypeEffectName(2), "呼吸", "T2 与 T1 同引擎");
+        eq(StageCodec.workTypeEffectName(3), "跑马", "T3 效果名");
+        eq(StageCodec.workTypeEffectName(4), "跑马", "T4 与 T3 同引擎");
+        eq(StageCodec.workTypeEffectName(5), "流光", "T5 效果名");
+        eq(StageCodec.workTypeEffectName(6), "流光", "T6 与 T5 同引擎");
+        eq(StageCodec.workTypeEffectName(7), "无效果", "T7 驱动空操作");
+        eq(StageCodec.workTypeEffectName(8), "无效果", "T8 驱动空操作");
+        eq(StageCodec.workTypeEffectName(9), "暂不支持", "T9 不可用");
+        eq(StageCodec.workTypeEffectName(10), "暂不支持", "T10 不可用");
+
+        check(StageCodec.isWorkTypeUsable(0) && StageCodec.isWorkTypeUsable(6), "0–6 可用");
+        check(!StageCodec.isWorkTypeUsable(7) && !StageCodec.isWorkTypeUsable(-1), "7 及以上不可用");
+        eq(StageCodec.workTypeTimingSupport(0), 0, "T0 不看时序");
+        eq(StageCodec.workTypeTimingSupport(1), 1, "T1 只用第一灯");
+        eq(StageCodec.workTypeTimingSupport(2), 1, "T2 只用第一灯");
+        for (int t = 3; t <= 6; t++) {
+            eq(StageCodec.workTypeTimingSupport(t), 4, "T" + t + " 四灯时序");
+        }
+        eq(StageCodec.workTypeTimingSupport(7), 0, "T7 不可用");
+
+        check(!StageCodec.workTypeUsesDuration(0), "T0 不用 durationOrCycle");
+        check(StageCodec.workTypeUsesDuration(1) && StageCodec.workTypeUsesDuration(2),
+                "T1/T2 内部使用 durationOrCycle");
+        check(!StageCodec.workTypeUsesDuration(3), "T3 不用 durationOrCycle");
+        check(StageCodec.workTypeUsesDuration(4), "T4 使用 durationOrCycle");
+        check(!StageCodec.workTypeUsesDuration(5), "T5 不用 durationOrCycle");
+        check(StageCodec.workTypeUsesDuration(6), "T6 使用 durationOrCycle");
+
+        contains(StageCodec.workTypeDurationHint(0), "不需要", "T0 提示");
+        contains(StageCodec.workTypeDurationHint(2), "持续", "T2 提示持续 0");
+        contains(StageCodec.workTypeDurationHint(4), "持续", "T4 提示持续 0");
+        contains(StageCodec.workTypeDurationHint(6), "持续", "T6 提示持续 0");
     }
 }

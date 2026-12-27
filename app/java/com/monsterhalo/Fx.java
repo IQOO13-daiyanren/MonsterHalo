@@ -4,6 +4,8 @@ import android.animation.ValueAnimator;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.animation.DecelerateInterpolator;
 
 /**
@@ -33,6 +35,54 @@ public final class Fx {
     private static final float SMALL_PRESS_SCALE = 1.15f;
     private static final float MIN_SAFE_SCALE = 0.80f;
     private static final float MAX_SAFE_SCALE = 1.20f;
+    private static final float PRESS_LIFT_Z = 8f;
+    private static final java.util.WeakHashMap<View, Float> BASE_Z =
+            new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<View, Runnable> Z_RESET =
+            new java.util.WeakHashMap<>();
+
+    /** 按钮按下会放大到 1.14 倍；父容器不能再把超出部分裁回方框。 */
+    private static void allowOverflow(View v) {
+        ViewParent p = v.getParent();
+        while (p != null) {
+            if (p instanceof ViewGroup) {
+                ViewGroup g = (ViewGroup) p;
+                if (g.getClipChildren() || g.getClipToPadding()) {
+                    g.setClipChildren(false);
+                    g.setClipToPadding(false);
+                }
+            }
+            p = p.getParent();
+        }
+    }
+
+    /** 按下的按钮临时抬高，避免被同排后绘制的邻居盖住边缘。 */
+    private static void liftForPress(View v) {
+        Runnable old = Z_RESET.remove(v);
+        if (old != null) v.removeCallbacks(old);
+        Float base = BASE_Z.get(v);
+        if (base == null) {
+            base = v.getTranslationZ();
+            BASE_Z.put(v, base);
+        }
+        v.setTranslationZ(base + PRESS_LIFT_Z);
+    }
+
+    private static void settleAfterRelease(View v) {
+        if (!BASE_Z.containsKey(v)) return;
+        Runnable old = Z_RESET.remove(v);
+        if (old != null) v.removeCallbacks(old);
+        final float base = BASE_Z.get(v);
+        Runnable r = new Runnable() {
+            @Override public void run() {
+                v.setTranslationZ(base);
+                BASE_Z.remove(v);
+                if (Z_RESET.get(v) == this) Z_RESET.remove(v);
+            }
+        };
+        Z_RESET.put(v, r);
+        v.postDelayed(r, 700L);
+    }
 
     private static void cancelOnDetach(final View v, final ValueAnimator a) {
         final View.OnAttachStateChangeListener l = new View.OnAttachStateChangeListener() {
@@ -172,9 +222,16 @@ public final class Fx {
                 int a = e.getActionMasked();
                 if (a == MotionEvent.ACTION_DOWN) {
                     LONG_PRESSED.remove(view);
-                    if (view.isEnabled()) press(view, style);
+                    if (view.isEnabled()) {
+                        if (style != STYLE_NONE) {
+                            allowOverflow(view);
+                            liftForPress(view);
+                        }
+                        press(view, style);
+                    }
                 } else if (a == MotionEvent.ACTION_UP) {
                     release(view, style);
+                    if (style != STYLE_NONE) settleAfterRelease(view);
                     Boolean longPressed = LONG_PRESSED.remove(view);
                     if (view.isEnabled()) {
                         float x = e.getX(), y = e.getY();
@@ -186,6 +243,7 @@ public final class Fx {
                     }
                 } else if (a == MotionEvent.ACTION_CANCEL) {
                     release(view, style);
+                    if (style != STYLE_NONE) settleAfterRelease(view);
                     LONG_PRESSED.remove(view);
                 }
                 return false;

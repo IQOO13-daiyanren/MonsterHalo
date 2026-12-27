@@ -109,25 +109,29 @@ public class ColorPicker extends Dialog {
         });
         root.addView(valBar);
 
-        TextView offBtn = new TextView(ctx);
-        offBtn.setText(lampOff ? "打开此灯" : "关闭此灯");
-        offBtn.setTextColor(lampOff ? Ui.PINK : Ui.TEXT);
-        offBtn.setTextSize(15);
-        offBtn.setGravity(Gravity.CENTER);
-        GradientDrawable offBg = new GradientDrawable();
-        offBg.setColor(Ui.CARD_HI);
-        offBg.setCornerRadius(dp(12));
-        offBg.setStroke(dp(1), Ui.LINE);
-        offBtn.setBackground(offBg);
-        LinearLayout.LayoutParams offLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
-        offLp.topMargin = dp(10);
-        root.addView(offBtn, offLp);
-        Fx.pressable(offBtn, Haptics.LIGHT);
-        offBtn.setOnClickListener(v -> {
-            if (offCb != null) offCb.onOff();
-            dismiss();
-        });
+        // Binder 模式暂不支持逐灯关闭（官方 JSON 的 ledMask 尚未验证），
+        // 没有回调时直接不展示这个按钮，避免出现按了没反应的假功能。
+        if (offCb != null) {
+            TextView offBtn = new TextView(ctx);
+            offBtn.setText(lampOff ? "打开此灯" : "关闭此灯");
+            offBtn.setTextColor(lampOff ? Ui.PINK : Ui.TEXT);
+            offBtn.setTextSize(15);
+            offBtn.setGravity(Gravity.CENTER);
+            GradientDrawable offBg = new GradientDrawable();
+            offBg.setColor(Ui.CARD_HI);
+            offBg.setCornerRadius(dp(12));
+            offBg.setStroke(dp(1), Ui.LINE);
+            offBtn.setBackground(offBg);
+            LinearLayout.LayoutParams offLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+            offLp.topMargin = dp(10);
+            root.addView(offBtn, offLp);
+            Fx.pressable(offBtn, Haptics.LIGHT);
+            offBtn.setOnClickListener(v -> {
+                offCb.onOff();
+                dismiss();
+            });
+        }
 
         LinearLayout btnRow = new LinearLayout(ctx);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);

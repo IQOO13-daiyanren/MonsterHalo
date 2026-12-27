@@ -85,7 +85,10 @@ final class ChargeEffect {
             what = workModeName != null && workModeName.length() > 0
                     ? workModeName : "Type " + workMode;
         } else {
-            String[] names = {"常亮", "呼吸", "心跳", "脉冲", "闪烁", "流光", "跑马", "关闭"};
+            String[] names = {"常亮", "呼吸", "脉冲", "闪烁", "流光", "跑马",
+                    "频闪", "追逐", "双闪", "方波", "彗星", "交替",
+                    "潮汐", "星火", "涟漪", "萤火", "极光", "星环", "月相",
+                    "旋涡", "浪涌", "幻影", "风铃", "关闭"};
             String name = "效果";
             for (int i = 0; i < StageCodec.PRESET_MODES.length; i++) {
                 if (StageCodec.PRESET_MODES[i] == mode) {

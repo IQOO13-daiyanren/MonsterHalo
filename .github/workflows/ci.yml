@@ -145,8 +145,16 @@ jobs:
             exit 1
           fi
           perms="$(printf '%s\n' "$badging" | grep '^uses-permission:' || true)"
-          if [ "$perms" != "uses-permission: name='android.permission.VIBRATE'" ]; then
-            echo "APK 权限必须且只能是 VIBRATE，实际：" >&2
+          expected_perms="$(cat <<'PERMS'
+          uses-permission: name='android.permission.VIBRATE'
+          uses-permission: name='android.permission.WAKE_LOCK'
+          uses-permission: name='android.permission.POST_NOTIFICATIONS'
+          uses-permission: name='android.permission.FOREGROUND_SERVICE'
+          uses-permission: name='android.permission.FOREGROUND_SERVICE_SPECIAL_USE'
+          PERMS
+          )"
+          if [ "$perms" != "$expected_perms" ]; then
+            echo "APK 权限列表与预期不一致，实际：" >&2
             printf '%s\n' "$perms" >&2
             exit 1
           fi

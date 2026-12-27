@@ -39,5 +39,11 @@ mkdir -p "$JAVA_OUT"
   "$ROOT/app/java/com/monsterhalo/ChargeRule.java" \
   "$ROOT/app/java/com/monsterhalo/HaloStatus.java" \
   "$ROOT/app/java/com/monsterhalo/HealthReport.java" \
-  "$ROOT/tests/HaloLogicTest.java"
+  "$ROOT/app/java/com/monsterhalo/UltraCodec.java" \
+  "$ROOT/app/java/com/monsterhalo/BinderEffect.java" \
+  "$ROOT/app/java/com/monsterhalo/BinderPresets.java" \
+  "$ROOT/app/java/com/monsterhalo/BinderCustom.java" \
+  "$ROOT/tests/HaloLogicTest.java" \
+  "$ROOT/tests/BinderLogicTest.java"
 timeout 15 "$JAVA" -cp "$JAVA_OUT" com.monsterhalo.HaloLogicTest
+timeout 15 "$JAVA" -cp "$JAVA_OUT" com.monsterhalo.BinderLogicTest

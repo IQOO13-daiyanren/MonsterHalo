@@ -47,7 +47,7 @@ body:
       options:
         - 不方便测试
         - iQOO 13（V2408A）
-        - iQOO 15（V2505A）
+        - iQOO 15（V2505A，理论/未真机）
         - 其他机型（未验证）
 
   - type: checkboxes

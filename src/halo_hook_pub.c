@@ -73,7 +73,7 @@ static void on_sig(int s) { (void)s; g_stop = 1; }
 #define CMD_SET_V6 0xc1307612UL   /* Android 15/16 / OriginOS 5/6：304 字节包 */
 #define CMD_STOP   0x0000760fUL
 #define SZ 312
-#define HALO_VERSION "25.1"
+#define HALO_VERSION "26.0"
 #ifndef HALO_SOURCE_SHA
 #define HALO_SOURCE_SHA "unknown"
 #endif
@@ -281,6 +281,25 @@ static int   work_mode_on = 0;
 static int   work_mode = 0;
 static int   work_timing_on = 0;       // 选中的灯效类型是否带自定义逐灯时序
 static int   work_timing[4][5];        // 每灯 t1,t2,t3,t4,u18
+// 用户自制光效（mode 32–39）：每灯 [亮起%, 保持%, 熄灭%, 等待%, 相位偏移%]。
+#define CUSTOM_FX_MAX 8
+#define CUSTOM_FX_START 32
+static int   custom_fx_on[CUSTOM_FX_MAX];
+static int   custom_fx[CUSTOM_FX_MAX][4][5];
+// 开发者模式「自定义 Plus」（mode 40–47）：直接写 312/304 包的每个字段。
+#define CUSTOM_PLUS_MAX 8
+#define CUSTOM_PLUS_START 40
+typedef struct {
+    int type;
+    uint32_t colors[4];
+    int bright[4];
+    int off_mask;
+    int tl[4][4];
+    int ul[4];
+    int tt;
+} custom_plus_cfg;
+static int custom_plus_on[CUSTOM_PLUS_MAX];
+static custom_plus_cfg custom_plus[CUSTOM_PLUS_MAX];
 static int   g_last_type = 0;
 
 // 场景配置
@@ -634,12 +653,8 @@ static void owned_marker_set(int owned) {
 }
 
 
-// 通过官方 AIDL 下发效果：写 JSON 文件 -> app_process 调 HaloInject startfile
-// 不碰裸寄存器，全部参数走官方 IVivoLightManager.startLightJson
-
-// 直接写芯片寄存器（sysfs），不触发 led_init，颜色和状态都能保留
-
-// 官方 32 字节效果命令：mode 1=限时 2=按周期，bright 0-100，dur 毫秒，id 官方效果 id
+// Root 执行器不走 Binder/startLightJson：ptrace 附到系统的 vlight-service，
+// 直接把效果参数编码成 312/304 字节的官方 ioctl 包下发（不写裸 sysfs 寄存器）。
 
 // ---------- 效果翻译 ----------
 // 把 (mode, colors, period, amp/bright) 翻成 type + q8 + 四个时间参数
@@ -1021,26 +1036,325 @@ typedef struct {
     int repeat;
 } effect_packet;
 
+/*
+ * 官方 JsonLightEffect 的 marquee 图案。数值逐项移植自 vivo_light_service
+ * 的 ILightCreator.marqueePoints / marqueeOffsets，单位与 JSON periodTime 相同。
+ * subtype: 0 追逐 1 双闪 2 呼吸 3 方波 4 彗星 5 交替
+ */
+static void marquee_shape(int subtype, int p, int tl[4][4], int ul[4]) {
+    memset(tl, 0, sizeof(int) * 16);
+    memset(ul, 0, sizeof(int) * 4);
+    if (subtype == 1) {
+        int a = p / 7;
+        int b = (p * 3) / 14;
+        int d = p / 2;
+        int even[4] = {a, b, a, d};
+        int odd[4] = {a, b, a, 0};
+        memcpy(tl[0], even, sizeof(even));
+        memcpy(tl[1], odd, sizeof(odd));
+        memcpy(tl[2], even, sizeof(even));
+        memcpy(tl[3], odd, sizeof(odd));
+        ul[0] = 0;
+        ul[1] = p / 2;
+        ul[2] = 0;
+        ul[3] = p / 2;
+        return;
+    }
+    if (subtype == 2) {
+        int stage[4] = {(p * 32) / 100, (p * 15) / 100,
+                        (p * 32) / 100, (p * 21) / 100};
+        for (int i = 0; i < 4; i++) memcpy(tl[i], stage, sizeof(stage));
+        return;
+    }
+    if (subtype == 3) {
+        int stage[4] = {20, p / 2, 20, p / 2};
+        for (int i = 0; i < 4; i++) memcpy(tl[i], stage, sizeof(stage));
+        return;
+    }
+    if (subtype == 4) {
+        int stage[4] = {(p * 4) / 100, (p * 6) / 100,
+                        (p * 32) / 100, (p * 58) / 100};
+        for (int i = 0; i < 4; i++) memcpy(tl[i], stage, sizeof(stage));
+        return;
+    }
+    // subtype 0（追逐）和 5（交替）的 points 同属默认分支，offsets 不同。
+    int q1 = p / 4;
+    int q2 = p / 2;
+    int q3 = (p * 3) / 4;
+    int s0[4] = {0, q1, 0, q3};
+    int s1[4] = {0, q1, 0, q2};
+    int s2[4] = {0, q1, 0, q1};
+    int s3[4] = {0, q1, 0, 0};
+    memcpy(tl[0], s0, sizeof(s0));
+    memcpy(tl[1], s1, sizeof(s1));
+    memcpy(tl[2], s2, sizeof(s2));
+    memcpy(tl[3], s3, sizeof(s3));
+    if (subtype == 0) {
+        ul[0] = 0;
+        ul[1] = q1;
+        ul[2] = q2;
+        ul[3] = q3;
+    }
+    // subtype 5 以及未知值时 offsets 全 0（官方 marqueeOffsets 的 >=2 分支）。
+}
+
+// 自研图案（22–31）：每颗灯四个阶段的时长 = 亮度包络的 rise / hold / fall / close，
+// 再用逐灯 offset 错开相位。百分比之和按 100 计，p 为整轮周期。
+static void self_shape(int mode, int p, int tl[4][4], int ul[4]) {
+    memset(tl, 0, sizeof(int) * 16);
+    memset(ul, 0, sizeof(int) * 4);
+    int st[4];
+    if (mode == 30 || mode == 31) {
+        // 每颗灯包络不同：风铃（零散轻响）/ 阶梯（逐灯加宽）
+        static const int firefly[4][4] = {
+                {3, 5, 10, 82}, {5, 4, 14, 77}, {4, 6, 12, 78}, {6, 3, 16, 75}
+        };
+        static const int stair[4][4] = {
+                {4, 8, 4, 84}, {8, 16, 8, 68}, {12, 24, 12, 52}, {16, 32, 16, 36}
+        };
+        const int (*tbl)[4] = (mode == 30) ? firefly : stair;
+        int offs30[4] = {0, (p * 2) / 7, (p * 4) / 7, (p * 5) / 7};
+        int offs31[4] = {0, p / 4, p / 2, (p * 3) / 4};
+        for (int i = 0; i < 4; i++) {
+            for (int j = 0; j < 4; j++) st[j] = (p * tbl[i][j]) / 100;
+            memcpy(tl[i], st, sizeof(st));
+            ul[i] = (mode == 30) ? offs30[i] : offs31[i];
+        }
+        return;
+    }
+    int r = 0, h = 0, f = 0, c = 0;
+    switch (mode) {
+        case 22: r = 6;  h = 6;  f = 12; c = 76; break; // 涟漪
+        case 23: r = 2;  h = 2;  f = 4;  c = 92; break; // 萤火
+        case 24: r = 35; h = 10; f = 35; c = 20; break; // 极光
+        case 25: r = 10; h = 10; f = 10; c = 70; break; // 星环
+        case 26: r = 15; h = 50; f = 25; c = 10; break; // 月相
+        case 27: r = 12; h = 4;  f = 28; c = 56; break; // 旋涡
+        case 28: r = 40; h = 0;  f = 40; c = 20; break; // 浪涌
+        case 29: r = 5;  h = 10; f = 5;  c = 80; break; // 幻影
+        default: r = 15; h = 15; f = 20; c = 50; break;
+    }
+    for (int j = 0; j < 4; j++) st[j] = (p * (j == 0 ? r : j == 1 ? h : j == 2 ? f : c)) / 100;
+    for (int i = 0; i < 4; i++) memcpy(tl[i], st, sizeof(st));
+    if (mode == 25) {
+        // 星环：0/2 灯与 1/3 灯分成两组交替。
+        ul[0] = 0; ul[1] = p / 2; ul[2] = 0; ul[3] = p / 2;
+    } else if (mode == 29) {
+        // 幻影：两组短脉冲错开，形成回声。
+        ul[0] = 0; ul[1] = p / 8; ul[2] = p / 2; ul[3] = (p * 5) / 8;
+    } else if (mode == 23) {
+        // 萤火：不规则短闪点位。
+        ul[0] = 0; ul[1] = (p * 3) / 8; ul[2] = (p * 5) / 8; ul[3] = (p * 7) / 8;
+    } else if (mode == 22 || mode == 24) {
+        ul[0] = 0; ul[1] = p / 8; ul[2] = p / 4; ul[3] = (p * 3) / 8;
+    } else if (mode == 26 || mode == 28) {
+        ul[0] = 0; ul[1] = p / 4; ul[2] = p / 2; ul[3] = (p * 3) / 4;
+    } else if (mode == 27) {
+        // 旋涡：与涟漪反向传播。
+        ul[0] = 0; ul[1] = (p * 3) / 4; ul[2] = p / 2; ul[3] = p / 4;
+    } else {
+        for (int i = 0; i < 4; i++) ul[i] = (p * i) / 4;
+    }
+}
+
+static void custom_user_shape(int slot, int p, int tl[4][4], int ul[4]) {
+    memset(tl, 0, sizeof(int) * 16);
+    memset(ul, 0, sizeof(int) * 4);
+    if (slot < 0 || slot >= CUSTOM_FX_MAX || !custom_fx_on[slot]) return;
+    for (int i = 0; i < 4; i++) {
+        int sum = 0;
+        for (int j = 0; j < 4; j++) sum += custom_fx[slot][i][j];
+        if (sum <= 0) continue;
+        for (int j = 0; j < 4; j++) {
+            tl[i][j] = (p * custom_fx[slot][i][j]) / sum;
+        }
+        int off = custom_fx[slot][i][4];
+        if (off < 0) off = 0;
+        if (off > 100) off = 100;
+        ul[i] = (p * off) / 100;
+    }
+}
+
+static int strict_fields(char *buf, char sep, char **out, int max);
+static int parse_num_field(const char *s, int base, long min, long max, long *out);
+
+// 旧 Type 2/3/5 合并到 1/4/6；旧 UI 的 0x7FFFFFFF 是“无限”占位，迁成 0（持续）。
+// 其它大数按驱动真正收下的宽度折算：呼吸最多 255，跑马/流光只取低 8 位。
+static void normalize_custom_plus(int *type, int *tt) {
+    if (*type == 2) {
+        *type = 1;
+    } else if (*type == 3) {
+        *type = 4;
+        *tt = 0;
+    } else if (*type == 5) {
+        *type = 6;
+        *tt = 0;
+    }
+    if (*type == 0) {
+        *tt = 0;
+    } else if (*type == 1) {
+        if (*tt == 0x7FFFFFFF) *tt = 0;
+        else if (*tt > 255) *tt = 255;
+    } else if (*type == 4 || *type == 6) {
+        if (*tt == 0x7FFFFFFF) *tt = 0;
+        else *tt &= 0xFF;
+    }
+}
+
+// App 写 custom_plus_<slot>：7 行，分号分隔。
+// 行0=type,tt,legacyRepeat,offmask；行1=4个颜色(8位十六进制)；行2=4灯亮度(0–100)；
+// 行3–6=每灯 t1,t2,t3,t4,offset（毫秒，0–60000）。
+// legacyRepeat 是旧 App 的「循环次数」：312 包 +292 实际是 fallback 配置 id，
+// 只有 -1 走正常 Type 分发，所以只兼容读取旧范围，丢弃不用，永远下发 -1。
+static int parse_custom_plus(const char *s, custom_plus_cfg *out) {
+    char buf[512];
+    if (!s || !*s || strlen(s) >= sizeof(buf)) return 0;
+    memset(out, 0, sizeof(*out));
+    snprintf(buf, sizeof(buf), "%s", s);
+    size_t len = strlen(buf);
+    while (len > 0 && buf[len - 1] == ';') buf[--len] = 0;
+    char *rows[8];
+    if (strict_fields(buf, ';', rows, 8) != 7) return 0;
+    {
+        char *f[5];
+        if (strict_fields(rows[0], ',', f, 5) != 4) return 0;
+        long v0, v1, v2, v3;
+        if (parse_num_field(f[0], 10, 0, 6, &v0) != 0 ||
+            parse_num_field(f[1], 10, 0, 0x7FFFFFFFL, &v1) != 0 ||
+            parse_num_field(f[2], 10, -1, 999, &v2) != 0 ||
+            parse_num_field(f[3], 10, 0, 15, &v3) != 0) return 0;
+        int ptype = (int)v0;
+        int ptt = (int)v1;
+        normalize_custom_plus(&ptype, &ptt);
+        out->type = ptype;
+        out->tt = ptt;
+        out->off_mask = (int)v3;
+        (void)v2; // 旧「循环次数」只做兼容校验，不再进入下发包
+    }
+    {
+        char *f[5];
+        if (strict_fields(rows[1], ',', f, 5) != 4) return 0;
+        for (int i = 0; i < 4; i++) {
+            long v;
+            if (parse_num_field(f[i], 16, 0, 0xFFFFFFFFL, &v) != 0) return 0;
+            out->colors[i] = (uint32_t)v;
+        }
+    }
+    {
+        char *f[5];
+        if (strict_fields(rows[2], ',', f, 5) != 4) return 0;
+        for (int i = 0; i < 4; i++) {
+            long v;
+            if (parse_num_field(f[i], 10, 0, 100, &v) != 0) return 0;
+            out->bright[i] = (int)v;
+        }
+    }
+    for (int lamp = 0; lamp < 4; lamp++) {
+        char *f[6];
+        if (strict_fields(rows[3 + lamp], ',', f, 6) != 5) return 0;
+        for (int j = 0; j < 4; j++) {
+            long v;
+            if (parse_num_field(f[j], 10, 0, 60000, &v) != 0) return 0;
+            out->tl[lamp][j] = (int)v;
+        }
+        long off;
+        if (parse_num_field(f[4], 10, 0, 60000, &off) != 0) return 0;
+        out->ul[lamp] = (int)off;
+    }
+    return 1;
+}
+
 // 把配置归一化成真正会进入 312/304 包的字段；指纹也用它，避免无关参数触发重复 SET。
 static void prepare_effect(const effect_cfg *cfg, effect_packet *out) {
     memset(out, 0, sizeof(*out));
-    // 应用 App 亮度/幅度（0 表示不缩放，沿用 v14 语义）
+    int mode = cfg->mode;
+    int plus_slot = (mode >= CUSTOM_PLUS_START &&
+                     mode < CUSTOM_PLUS_START + CUSTOM_PLUS_MAX &&
+                     custom_plus_on[mode - CUSTOM_PLUS_START])
+            ? mode - CUSTOM_PLUS_START : -1;
+    // 应用 App 亮度/幅度（0 表示不缩放，沿用 v14 语义）；Plus 用自己的四灯颜色/亮度/关闭。
     uint32_t c[4];
-    memcpy(c, cfg->colors, sizeof(c));
+    int src_bright[4];
+    int src_mask;
+    if (plus_slot >= 0) {
+        memcpy(c, custom_plus[plus_slot].colors, sizeof(c));
+        memcpy(src_bright, custom_plus[plus_slot].bright, sizeof(src_bright));
+        src_mask = custom_plus[plus_slot].off_mask;
+    } else {
+        memcpy(c, cfg->colors, sizeof(c));
+        memcpy(src_bright, cfg->bright, sizeof(src_bright));
+        src_mask = cfg->lamp_off_mask;
+    }
     for (int i = 0; i < 4; i++) {
-        if (cfg->lamp_off_mask & (1 << i)) c[i] = 0;
+        if (src_mask & (1 << i)) { c[i] = 0; continue; }
         uint32_t v = c[i];
-        if (v && cfg->bright[i] > 0) v = scale_a(v, cfg->bright[i]);
+        if (plus_slot >= 0) {
+            int pb = src_bright[i];
+            if (pb > 100) pb = 100;
+            if (pb <= 0) { c[i] = 0; continue; }
+            v = scale_a(v, pb);
+            if (v && cfg->amp < 100) v = scale_a(v, cfg->amp);
+            c[i] = v;
+            continue;
+        }
+        if (v && src_bright[i] > 0) v = scale_a(v, src_bright[i]);
         if (v && cfg->amp < 100) v = scale_a(v, cfg->amp);
         c[i] = v;
     }
+    if (plus_slot >= 0) {
+        const custom_plus_cfg *px = &custom_plus[plus_slot];
+        int ptype = px->type;
+        if (ptype < 0) ptype = 0;
+        if (ptype > 6) ptype = 6;
+        int ptt = px->tt;
+        if (ptt < 0) ptt = 0;
+        int ptype_norm = ptype;
+        normalize_custom_plus(&ptype_norm, &ptt);
+        ptype = ptype_norm;
+        out->type = ptype;
+        out->q8 = 0;
+        out->tt = ptt;
+        out->repeat = -1;
+        for (int i = 0; i < 4; i++) {
+            for (int j = 0; j < 4; j++) {
+                int tv = px->tl[i][j];
+                if (tv < 0) tv = 0;
+                if (tv > 60000) tv = 60000;
+                out->tl[i][j] = tv;
+            }
+            int ov = px->ul[i];
+            if (ov < 0) ov = 0;
+            if (ov > 60000) ov = 60000;
+            out->ul[i] = ov;
+        }
+        memcpy(out->colors, c, sizeof(c));
+        return;
+    }
     // RGB 通道原样下发（最高 255）。历史上压到 200 的原因（255 会被芯片压暗）
     // 没有实测亮度依据；当时极暗是时间参数误用了 Q8 编码，不是通道溢出。
-    int mode = cfg->mode;
+    // 旧数据兼容：2（旧心跳）、15（重复呼吸）、19（重复心跳）已从 App 删除，
+    // 一律按 1（官方同款呼吸）播放；新 App 写盘前已经迁移成 1。
+    if (mode == 2 || mode == 15 || mode == 19) mode = 1;
+    int custom_slot = (mode >= CUSTOM_FX_START &&
+                       mode < CUSTOM_FX_START + CUSTOM_FX_MAX &&
+                       custom_fx_on[mode - CUSTOM_FX_START])
+            ? mode - CUSTOM_FX_START : -1;
     int type = 3;
-    int tt = 0x7FFFFFFF;
+    // 0 = 持续循环（官方系统把“结束时间为 0”当无限记录）；普通预设也默认持续。
+    int tt = 0;
     int tz[4] = { 0, 0, 0, 0 };
-    if (mode == 0 || mode == 7) {
+    int tzl[4][4];
+    int tzl_off[4];
+    int use_lamp = 0;
+    memset(tzl, 0, sizeof(tzl));
+    memset(tzl_off, 0, sizeof(tzl_off));
+    if (custom_slot >= 0) {
+        // 用户自制光效：四段包络 + 逐灯相位，全部由 prefs 里的 custom_fx_<slot> 定义。
+        int p = cfg->period >= 300 ? cfg->period : 2000;
+        custom_user_shape(custom_slot, p, tzl, tzl_off);
+        type = 4;
+        use_lamp = 1;
+    } else if (mode == 0 || mode == 7) {
         // 常亮：type 0 单次下发（实测可长时间保持）
         type = 0;
         tz[0] = 1000; tz[1] = 0; tz[2] = 1000; tz[3] = 0;
@@ -1050,25 +1364,67 @@ static void prepare_effect(const effect_cfg *cfg, effect_packet *out) {
         type = 5;
         tt = 0;
         tz[0] = 0; tz[1] = pp; tz[2] = 0; tz[3] = 0;
-    } else {
-        // 呼吸/心跳/脉冲/闪烁：type 3 marquee 四段等分（四色渐变）
+    } else if (mode == 1 || (mode >= 12 && mode <= 31)) {
+        // 1 呼吸 + 12/13/14/16/17/18 的官方同款光效：点位/偏移逐项照抄官方参数表，
+        // 但由本执行器直接走 312/304，不调用 Binder/startLightJson；
+        // 20/21 与 22–31 是自研图案，由 self_shape 生成逐灯包络和相位。
         int p = cfg->period >= 300 ? cfg->period : 2000;
-        if (mode == 2) p = 1200;
-        else if (mode == 3) p = 900;
+        if (mode == 12) {
+            // 官方 strobe：FlowingSegment，LightSingle stages=[0,period,0,0]。
+            type = 6;
+            for (int i = 0; i < 4; i++) {
+                tzl[i][0] = 0; tzl[i][1] = p; tzl[i][2] = 0; tzl[i][3] = 0;
+                tzl_off[i] = 0;
+            }
+        } else if (mode >= 22) {
+            self_shape(mode, p, tzl, tzl_off);
+            type = 4;
+        } else {
+            int sub;
+            switch (mode) {
+                case 1: sub = 2; break;
+                case 13: sub = 0; break;
+                case 14: sub = 1; break;
+                case 16: sub = 3; break;
+                case 17: sub = 4; break;
+                case 18: sub = 5; break;
+                case 20: sub = 2; break;
+                default: sub = 4; break; // 21
+            }
+            marquee_shape(sub, p, tzl, tzl_off);
+            if (mode == 20 || mode == 21) {
+                // 自研：四个灯位依次错开四分之一周期。
+                tzl_off[0] = 0;
+                tzl_off[1] = p / 4;
+                tzl_off[2] = p / 2;
+                tzl_off[3] = (p * 3) / 4;
+            }
+            type = 4;
+        }
+        use_lamp = 1;
+    } else {
+        // 脉冲/闪烁：type 3 marquee 四段等分（四色渐变）
+        int p = cfg->period >= 300 ? cfg->period : 2000;
+        if (mode == 3) p = 900;
         else if (mode == 4) p = 500;
         type = 3;
         tz[0] = p / 4; tz[1] = p / 4; tz[2] = p / 4; tz[3] = p / 4;
     }
     // 只选底层灯效类型时沿用原时间模板；该类型或分段配了逐灯时序则用它，
-    // totalTime 按实验值固定为 0x7FFFFFFF。
+    // 持续效果的控制值用 0。
     int custom = cfg->work_timing_on;
     for (int i = 0; i < 4; i++) {
         for (int j = 0; j < 4; j++)
-            out->tl[i][j] = custom ? cfg->work_timing[i][j] : tz[j];
-        out->ul[i] = custom ? cfg->work_timing[i][4] : cfg->u18_ms;
+            out->tl[i][j] = custom ? cfg->work_timing[i][j]
+                    : (use_lamp ? tzl[i][j] : tz[j]);
+        out->ul[i] = custom ? cfg->work_timing[i][4]
+                : (use_lamp ? tzl_off[i] : cfg->u18_ms);
     }
-    if (cfg->work_mode_on) type = cfg->work_mode;
-    if (custom) tt = 0x7FFFFFFF;
+    // Type 7/8 在驱动里是空操作（不写寄存器），9/10 同样不可用；只接受 0–6，
+    // 旧配置里残留的越界 work_mode 不再覆盖成空操作，退回当前预设类型。
+    if (cfg->work_mode_on && cfg->work_mode >= 0 && cfg->work_mode <= 6)
+        type = cfg->work_mode;
+    if (custom) tt = 0;
     out->type = type;
     out->q8 = 0;
     out->tt = tt;
@@ -1397,8 +1753,37 @@ static int parse_work_timing(const char *s, int out[4][5]) {
     return 1;
 }
 
+// App 写 custom_fx_<slot>：四灯用分号分隔，每灯 亮起%,保持%,熄灭%,等待%,相位偏移%（均 0–100）。
+static int parse_custom_shape(const char *s, int out[4][5]) {
+    char buf[256];
+    if (!s || !*s || strlen(s) >= sizeof(buf)) return 0;
+    snprintf(buf, sizeof(buf), "%s", s);
+    size_t len = strlen(buf);
+    while (len > 0 && buf[len - 1] == ';') buf[--len] = 0;
+    char *rows[5];
+    if (strict_fields(buf, ';', rows, 5) != 4) return 0;
+    for (int lamp = 0; lamp < 4; lamp++) {
+        char row[64];
+        if (strlen(rows[lamp]) >= sizeof(row)) return 0;
+        snprintf(row, sizeof(row), "%s", rows[lamp]);
+        char *f[6];
+        if (strict_fields(row, ',', f, 6) != 5) return 0;
+        int sum = 0;
+        for (int j = 0; j < 5; j++) {
+            long v;
+            if (parse_num_field(f[j], 10, 0, 100, &v) != 0) return 0;
+            out[lamp][j] = (int)v;
+            if (j < 4) sum += (int)v;
+        }
+        if (sum <= 0) return 0;
+    }
+    return 1;
+}
+
 static int is_preset_mode_value(int m) {
-    return (m >= 0 && m <= 6) || m == 11;
+    return (m >= 0 && m <= 6) || m == 11 || (m >= 12 && m <= 31) ||
+           (m >= CUSTOM_FX_START && m < CUSTOM_FX_START + CUSTOM_FX_MAX) ||
+           (m >= CUSTOM_PLUS_START && m < CUSTOM_PLUS_START + CUSTOM_PLUS_MAX);
 }
 
 static int parse_num_field(const char *s, int base, long min, long max, long *out) {
@@ -1482,7 +1867,7 @@ static int parse_stages2_into(const char *s, stage_item *out, int *out_n) {
         if (nf != 28) return -1;
         long kind, value, ms, timing_on;
         if (parse_num_field(f[0], 10, 0, 1, &kind) != 0 ||
-            parse_num_field(f[1], 10, 0, 11, &value) != 0 ||
+            parse_num_field(f[1], 10, 0, 47, &value) != 0 ||
             parse_num_field(f[2], 10, 500, 30000, &ms) != 0 ||
             parse_num_field(f[3], 10, 0, 1, &timing_on) != 0) {
             return -1;
@@ -1903,6 +2288,49 @@ static int parse_prefs_buf(const char *buf, int *stages2_fallback) {
         }
     }
     if (speed_ms >= 100) { t1 = speed_ms; t3 = speed_ms; }
+    // 用户自制光效定义：任何一条变化都要触发重新下发/刷新指纹。
+    for (int i = 0; i < CUSTOM_FX_MAX; i++) {
+        char key[32], cs[256];
+        int on = 0;
+        int tmp[4][5];
+        memset(tmp, 0, sizeof(tmp));
+        snprintf(key, sizeof(key), "custom_fx_%d", i);
+        cs[0] = 0;
+        if (str_in(buf, key, cs, sizeof(cs)) != NULL && parse_custom_shape(cs, tmp)) {
+            on = 1;
+            if (memcmp(tmp, custom_fx[i], sizeof(tmp)) != 0) {
+                memcpy(custom_fx[i], tmp, sizeof(tmp));
+                changed = 1;
+            }
+        } else {
+            memset(custom_fx[i], 0, sizeof(custom_fx[i]));
+        }
+        if (custom_fx_on[i] != on) {
+            custom_fx_on[i] = on;
+            changed = 1;
+        }
+    }
+    for (int i = 0; i < CUSTOM_PLUS_MAX; i++) {
+        char key[32], cs[512];
+        custom_plus_cfg tmp;
+        int on = 0;
+        memset(&tmp, 0, sizeof(tmp));
+        snprintf(key, sizeof(key), "custom_plus_%d", i);
+        cs[0] = 0;
+        if (str_in(buf, key, cs, sizeof(cs)) != NULL && parse_custom_plus(cs, &tmp)) {
+            on = 1;
+            if (memcmp(&tmp, &custom_plus[i], sizeof(tmp)) != 0) {
+                memcpy(&custom_plus[i], &tmp, sizeof(tmp));
+                changed = 1;
+            }
+        } else {
+            memset(&custom_plus[i], 0, sizeof(custom_plus[i]));
+        }
+        if (custom_plus_on[i] != on) {
+            custom_plus_on[i] = on;
+            changed = 1;
+        }
+    }
 
     int old_n = stages_n;
     char st[1024] = "";

@@ -1,74 +1,103 @@
-玩机小白，有漏洞勿喷 😭
-
 # Monster Halo
 
-iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。App 写参数；root 执行器读 SharedPreferences，通过 `/dev/vlight` 控制四颗 RGB，并 ptrace `vlight-service` 拦截官方 STOP。
+iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。**V26.0 起有两条正式路线**：
 
-当前版本：v25.1（versionCode 262），执行器 25.1。包名 `com.monsterhalo.pub`；v21.17 起更换包名和签名，旧版不能覆盖安装，旧配置也不会迁移。
+- **Root 完整模式**：root 执行器直接控制 `/dev/vlight`，支持底层 Type、逐灯时序、多段编排、充电灯效、自定义 Plus 和开发者模式「自定义 Ultra！」。
+- **免 root（Binder）模式**：不申请 root，不需要 Shizuku，直接调用系统 `vivo_light_service`，支持 17 个内置光效、1–8 段自制光效模板、四灯颜色、亮度、速度和循环次数 / 持续循环。
 
-v25.1 修正执行器的 RGB 通道上限：不再把颜色压到 200，按 ARGB 原值下发到 255。历史“255 会触发 `pwm_x over 0xff` 并导致变暗”的结论已复查：当时画面极暗是时间参数误用 Q8（被当成 128 秒渐变），不是通道溢出；官方充电包本身也是满通道 255。升级后点一次「重装 / 重启执行器」。
+首次启动选择一次，之后可在「设置」里切换；切换路线时会先关闭另一条路线的灯光。**Root 不再是使用全部功能的硬门槛**，但如果要底层 Type、逐灯时序、充电灯效和「自定义 Ultra！」等 Root 能力，仍需要 root。
 
-v25.0 新增「充电灯效」：卡片右上角直接开关，首次升级自动填入官方五档 0–20/21–49/50–79/80–99/100% 充满；列表用中文颜色名（多色显示「多色」），点整行在同一页改电量区间和灯效，可删除或拆分现有档位添加新档。灯效执行器 25.0 读取电池节点，插电接管、跨档切换、拔电恢复普通灯效；100% 充满只播一次；不依赖主「光环」开关，只拦官方充电灯效，通知等其它官方灯效仍按「模式选择」处理。重叠档位在保存、加载、执行器解析三层拦截。v24.10 的逐灯关闭与硬件漏光说明、v24.9 的官方场景回收和模式选择、v24.7 的开场动画等保留。升级后点一次「重装 / 重启执行器」。充电状态机与默认五档已在 iQOO 13 上实测；最终颜色文字与重叠兜底经本地回归和签名构建验证；下表为历次兼容记录。
+当前版本：**V26.0**（versionName `26.0`，versionCode **286**），内置执行器 **26.0**。包名 `com.monsterhalo.pub`；v21.17 起更换包名和签名，旧包名版本不能覆盖安装，旧配置也不会迁移。源码、测试和构建脚本全部开源（MIT）。
+
+## V26.0 更新
+
+- **双路线**：首次启动询问「是否使用 Root？」；是 → Root 完整模式，否 → 免 root（Binder）。选择会记住，设置里随时可改，切换时收掉另一条路线的灯光。
+- **Root 光效扩容**：24 项预设（含关闭）。保留并重做原有常亮、呼吸、脉冲、闪烁、流光、跑马；新增 6 个官方同款（频闪、追逐、双闪、方波、彗星、交替）和 11 个自研光效（潮汐、星火、涟漪、萤火、极光、星环、月相、旋涡、浪涌、幻影、风铃）。
+- **Root 自定义升级**：
+  - 「自定义 Plus」：8 个槽位，四灯共用四段亮度曲线 + 四灯相位偏移，4 个模板（呼吸、彗星、方波、涟漪），实时预览。
+  - 「自定义 Ultra！」：8 个槽位，开发者模式。四灯独立颜色、亮度、亮灭，逐灯 t1–t4 与偏移，底层类型合并为常亮 / 呼吸 / 跑马 / 流光；控制值只收 0–255，**0 = 持续循环，1–255 = 有限**。
+- **彻底移除心跳**：Root 旧心跳/重复模式读取时归一为呼吸；Binder 删除心跳光效。
+- **Binder 路线**：17 个内置光效（7 个基础 + 10 个固定配色）：「频闪、追逐、双闪、呼吸、方波、彗星、交替」+「霓虹、落日、冰川、森语、樱粉、紫夜、熔金、薄荷、赛博、星云」。
+  - 自制光效模板：最多 8 个，每个 1–8 段，每段可选官方 strobe/marquee 基础动作、四色、周期、次数、亮度。
+  - 循环次数 1–50，下面新增「持续循环」开关；默认开启（保持原来一直亮），关闭后按次数播完就停。
+  - 前台服务 + 常驻通知 + 一键熄灭；App 切到后台仍保持灯效。
+- **底层语义修正**：按驱动反汇编确认 Type 0–6 不是七种独立效果——T0 常亮；T1/T2 同一呼吸引擎（只用第一颗灯）；T3/T4 同一 marquee；T5/T6 同一 flowing；T7/T8 是空操作。Type 7–10 不再提供；自定义 Ultra 选项合并为 4 类，旧 Type 2/3/5 和旧大数自动迁移。
+- **删除会误导的「循环次数」底层字段**：312 包 +292 实际是 fallback 配置 id，不是循环次数。现在固定 `-1`；旧数据里的 `-1..999` 仍能读入但不生效。
+- **启动与 UI**：Root 效果区默认 24 项（4 列 × 6 行）；新增设置入口；修复进场第一帧按钮只显示半个；修复按钮按下放大时被外层容器的方框裁掉边缘；保留开场动画、拖拽排序、长按改名、拖底删除、深浅色跟随。
+- **既有能力保留**：多段编排（最多 8 段）、充电灯效（最多 12 档）、模式选择（永远亮 / 跟随系统）、逐灯关闭、亮度/幅度/四灯颜色、本地体检包、状态卡。多段、充电、Type 和逐灯关闭仅 Root 路线支持。
 
 ## 支持情况
 
-| 机型 | 系统 / 构建号 | 结果 |
-|---|---|---|
-| iQOO 13（V2408A） | OriginOS 7 / Android 17 / `PD2408D_A_17.2.13.3.W10` | 已真机验证，312 字节 |
-| iQOO 13（V2408A） | OriginOS 6 / Android 16 / `PD2408D_A_16.1.15.3.W10` | @抉择 真机验证，304 字节 |
-| iQOO 13（V2408A） | OriginOS 5 / Android 15 / `PD2408_A_15.0.26.6.W10.V000L1` | 仅静态核对，304 字节 |
-| iQOO 15（V2505A） | 海外 OOS6 / `PD2505F_A_16.0.22.3.W20` | 仅静态分析，固定 312 字节，未真机 |
-| 其它机型、系统版本、修改过的系统 | — | 未验证 |
+| 机型 / 系统 | 状态 |
+|---|---|
+| iQOO 13（V2408A）· OriginOS 7 / Android 17 · `PD2408D_A_17.2.13.3.W10` | 已真机验证（主测试环境） |
+| iQOO 13（V2408A）· OriginOS 6 / Android 16 · `PD2408D_A_16.1.15.3.W10` | 已真机验证（304 字节路径，抖音 @抉择） |
+| iQOO 13（V2408A）· OriginOS 5 / Android 15 · `PD2408_A_15.0.26.6.W10.V000L1` | 仅全量包静态核对，未真机 |
+| iQOO 15（V2505A）· 海外 OOS6 `PD2505F_A_16.0.22.3.W20` | **理论可行，未经真机验证**：仅全量包静态反推；不构成真机保证 |
+| 其它机型、系统版本、修改过的系统 | 未验证 |
+
+Root 路线当前验证环境是 KernelSU 临时内核 root（重启后失效）。免 root 路线依赖设备提供 `vivo_light_service`；系统更新或设备差异可能导致调用失败，App 会明确报错，不会假装启动成功。
 
 ## 安装
 
-`HaloControlPub.apk` 与 `SHA256SUMS` 在仓库根目录。
+仓库根目录提供 `HaloControlPub.apk`，校验值见 `SHA256SUMS`。
 
-1. 先把 APK 放到 `/data/local/tmp` 再安装。从 `/sdcard` 直接安装可能因 system_server 读不了 FUSE 路径而失败。
+1. 先把 APK 放到 `/data/local/tmp` 再安装。直接从 `/sdcard` 安装可能失败：
 
    ```bash
    cp /sdcard/Download/HaloControlPub.apk /data/local/tmp/h.apk
    pm install -r -t /data/local/tmp/h.apk
    ```
 
-   用电脑时先 `adb push HaloControlPub.apk /data/local/tmp/h.apk`，再执行 `adb shell pm install -r -t /data/local/tmp/h.apk`。
+   电脑安装：
 
-2. 打开 App，点击「一键启动」，在 root 管理器中授权。
-3. 在 App 里设置效果、颜色和亮度。效果区下方的“+”可选 Type 0–6；多段最多 8 段；长按模块后直接拖动排序，拖到底部带垃圾桶图标的删除区、松手后可确认删除。
+   ```bash
+   adb push HaloControlPub.apk /data/local/tmp/h.apk
+   adb shell pm install -r -t /data/local/tmp/h.apk
+   ```
 
-升级前先关闭光环并等灯灭（若开启充电灯效，同时拔掉充电器）；升级 APK 后点一次「重装 / 重启执行器」。临时 root 重启后失效。
+2. 首次打开 App，选择控制方式：
+   - **是，Root**：进入 Root 完整模式。点「一键启动」，在 root 管理器中授权；执行器会部署到 `/data/adb/monster_halo_pub/`。
+   - **否，免 root**：进入 Binder 模式，不申请 root；系统会显示前台常驻通知，建议允许通知权限。
+3. 之后随时可在「设置 → 控制方式」切换路线；切换时会先关闭当前灯光、收掉另一条路线的控制状态。
 
-## 深浅色
+升级说明：升级前先关闭光环并等灯灭（若开启充电灯效，同时拔掉充电器）；覆盖安装后，Root 路线需在首页点一次「重装 / 重启执行器」，旧执行器进程不会随 APK 自动替换。从旧版升级首次打开会询问控制方式，旧配置会保留。
 
-界面颜色跟随系统深浅色：系统深色时保持原有深色外观，系统浅色时使用新增的浅色配色；后盖预览里的机身也随主题换色（深色为原来的黑色机身，浅色为白色机身）。系统切换深浅色时就在当前 Activity 内重建主界面并应用新配色，无需重启；已保存的设置、已打开的弹窗、未保存编辑与主界面滚动位置保留（弹窗自身配色要关闭重开后才完全同步）。浅色配色与就地重建已随版本在 iQOO 13 上使用。
+## 权限与访问范围
 
-## 说明
+App 申请以下权限，**没有 `INTERNET`、没有存储权限、没有后台定位**：
 
-- 需要 root。当前验证环境是 KernelSU 临时内核 root。
-- 执行器只保留一个版本。
-- Type 7–10 未接入，选择列表中置灰不可用。iQOO 13 的 OOS7 上，官方 HAL 和 `leds-aw22xxx.ko` 没有可用的 FLASH、FLASH_CYCLE、LASER、LASER_CYCLE 路径。见 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)。
-- v24.0 起移除独立的「实时动画」功能（主界面入口与页面、执行器逐帧动画引擎、`haloctl` 与 `halo_anim` 控制文件）：逐帧下发会触发 `led_init` 导致频闪，没有可用绕法。普通灯效（常亮、呼吸、心跳、闪烁、流光、跑马等）与后盖预览原有动态效果全部保留，不受影响；旧控制文件不再读取，详见 [CHANGELOG.md](CHANGELOG.md)。
-- App 里的光环预览是示意，不读取硬件状态。
-- 四灯相邻区域存在硬件导光漏光混色；关闭单灯后该区域仍会被邻灯照亮，软件无法彻底压黑，见 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)。
-- 操作细节、状态字段、模式选择、旧 `filter` 兼容和停止/卸载步骤见 [docs/USAGE.md](docs/USAGE.md)。
+- `VIBRATE`
+- `WAKE_LOCK`
+- `POST_NOTIFICATIONS`（Binder 前台通知；Android 13+）
+- `FOREGROUND_SERVICE`
+- `FOREGROUND_SERVICE_SPECIAL_USE`（Binder 路线保持灯效的前台服务）
 
-## 权限
+Root 执行器读取 SharedPreferences、`/dev/vlight`、`/sys/class/leds/aw22xxx_led/effect`、`/sys/class/power_supply/` 下电池/充电只读节点、`/data/adb/monster_halo_pub/filter`；写状态文件、日志、锁文件和 root-only 的 owned 标记；并对 `vlight-service` 做 ptrace 拦截。`effect` 节点为 `0x00` 时会写 `1` 唤醒。
 
-App 只申请 `VIBRATE`，没有 `INTERNET`。状态文件写在 App 的外部私有目录。高级参数里可以生成本地体检包，内容含设备信息、状态、`filter` 和日志；只在本机生成，由用户手动复制、保存或分享，不会自动上传。执行器不联网。
+它不访问 `/dev/block/*`、分区、`/system`、`/sys/class/leds/aw22xxx_led/reg` 和寄存器 `0x05`/`0x0E`，不终止或重启 `vlight-service`。免 root 路线不启动 root 执行器，只通过普通 App 身份调用系统 `vivo_light_service` 的 `startLightJson` / 停止接口，并通过自己的前台服务续播。
 
-执行器读 SharedPreferences、`/dev/vlight`、`/sys/class/leds/aw22xxx_led/effect`、`/sys/class/power_supply/` 下电池/充电只读节点、`/data/adb/monster_halo_pub/filter`，写状态文件、日志、锁文件和 root-only 的 owned 标记，并对 `vlight-service` 做 ptrace；也读 `ro.product.model`、`ro.build.display.id`、`ro.build.version.sdk`。effect 节点为 `0x00` 时写 `1`。完整访问范围见 [docs/USAGE.md](docs/USAGE.md)。
+体检包只在本机生成，内容含设备信息、状态、`filter` 和日志；由用户手动复制、保存或分享，不会自动上传。完整访问范围见 [docs/USAGE.md](docs/USAGE.md)。
 
-它不访问 `/dev/block/*`、分区、`/system`、`/sys/class/leds/aw22xxx_led/reg` 和寄存器 `0x05`/`0x0E`，也不终止或重启 `vlight-service`。
+## 已知限制
+
+- 底层 Type 7–10（官方 WorkMode 的 FLASH、FLASH_CYCLE、LASER、LASER_CYCLE）在当前控制链路里不可用；自定义 Ultra 已合并为 4 个有效类型。
+- 免 root 路线只使用官方 JSON 能表达的 strobe / marquee / breathing / 四灯颜色与参数；不支持 Root 的 Type 0–6、充电档位、逐灯关闭等能力。
+- iQOO 15（V2505A）只在海外 OOS6 全量包上做过静态反推，**理论可行但未在任何 iQOO 15 真机验证**，不能视为已支持；Root 路线仍保留该机型的 312 字节静态档位并在启动时提示“未经真机”。
+- App 里的光环预览是界面示意，不读取硬件状态；四灯相邻区域存在硬件导光漏光混色，软件无法彻底压黑。
+- 整个项目仍处于持续真机验证阶段；v26.0 新增的双路线、Binder 自定义模板、Ultra 类型/控制值改动和按钮裁切修复已通过本地 C/Java 回归与签名构建，最终以真机使用为准。详细状态见 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)。
+- 独立的「实时动画」功能自 v24.0 起已移除（逐帧下发会触发 `led_init` 频闪）；普通灯效与预览保留。
 
 ## 文档
 
 [使用说明](docs/USAGE.md) · [FAQ](docs/FAQ.md) · [已知问题](docs/KNOWN-ISSUES.md) · [兼容性](docs/COMPATIBILITY.md) · [构建与测试](docs/BUILD.md) · [版本记录](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) · [文档索引](docs/README.md)
 
-技术资料：[APK 技术原理](docs/MonsterHalo-APK-技术原理解析.md)、[OOS6/OOS7 驱动逆向](docs/OriginOS6-OOS7-vlight驱动逆向.md)、[iQOO 15 全量包取证](docs/iQOO15-vlight-全量包取证与接口笔记.md)。
+技术资料：[APK 技术原理](docs/MonsterHalo-APK-技术原理解析.md)、[OOS6/OOS7 驱动逆向](docs/OriginOS6-OOS7-vlight驱动逆向.md)、[iQOO 15 全量包取证与接口笔记（仅静态、未真机）](docs/iQOO15-vlight-全量包取证与接口笔记.md)。
 
-## 致谢
+## 协议参考与致谢
 
 - 抖音 @抉择：OriginOS 6 / Android 16（304 字节）协议适配与真机验证。
+- [monster_halo](https://pub.dev/packages/monster_halo) 0.1.0（MIT，作者 amarnathcjd，源码：[github.com/amarnathcjd/monster_halo](https://github.com/amarnathcjd/monster_halo)）：本项目 Binder 路线的 `vivo_light_service` 调用协议与已用 marquee 子类型取值参考了该项目。该 Flutter/Kotlin 包不随 APK 分发，不是本 App 的运行时依赖；本项目的 Binder 实现为独立原生 Java 代码。
 
 ## 许可证
 

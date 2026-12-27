@@ -4,7 +4,7 @@
 
 > 更新于 2026-12-19 · 文档主体对应 versionName 22.7 / versionCode 232（历史基线）
 > 配套执行器：halo_hook_pub（v22.5，312/304 字节双协议）
-> 当前版本 v25.1（versionCode 262）/ 执行器 25.1；v22.8 以来的变更（含 v25.1 的 RGB 通道上限修正、v25.0 的充电灯效、v24.0 移除「实时动画」功能、深浅色跟随系统，v24.3 的配置 fail-closed、跟踪重连、owned 标记、状态 `power` 字段，v24.4 的关闭交接拦截、线程变化检查与深浅色就地重建，v24.5 的增量刷新/动效/触感/缓存体验重构，v24.6 的主题/启动重试修复与无障碍补全，v24.7 的开场动画/高清预览/按压手感/模块拖动排序，v24.8 的开场动画分拍与物理落位重排，v24.9 的官方场景 STOP 回收与模式选择，v24.10 的逐灯关闭与硬件漏光限制等）见 [CHANGELOG.md](../CHANGELOG.md)、[USAGE.md](USAGE.md)，本文未逐项覆盖老旧细节
+> 当前版本 **V26.0**（versionCode 286）/ 执行器 **26.0**。**V26.0 起 App 新增免 root（Binder）路线、Root 24 项预设、自定义 Plus、自定义 Ultra！、Type 语义修正与 Binder 持续循环；本文主体仍是 v22.7 的 Root 执行器技术基线，含 Manifest/权限、Type 名称和 UI 的旧描述，这些内容以 [README](../README.md)、[USAGE.md](USAGE.md) 和 [CHANGELOG.md](../CHANGELOG.md) 为准。** 后续版本变更（含 v25.0 充电灯效、v24.0 移除「实时动画」、深浅色跟随系统、v24.3–v25.1 的稳定性与 RGB 通道修正等）见上述文档。
 > Android 15 / OriginOS 5：全量包静态核对 304 字节路径，尚未真机实测
 > 设备：iQOO 13（V2408A）
 > 驱动/HAL 静态核对记录：docs/OriginOS6-OOS7-vlight驱动逆向.md

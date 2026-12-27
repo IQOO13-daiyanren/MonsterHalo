@@ -22,6 +22,23 @@ public final class RootHook {
     private RootHook() {
     }
 
+    /**
+     * 不执行 su，仅凭执行器自己写的状态文件判断它最近是否还活着。
+     * 切换路线前用：执行器根本没在跑（或临时 root 已丢）时不必再弹 root 授权。
+     */
+    public static boolean executorLooksRunning(Context c) {
+        try {
+            File dir = c.getExternalFilesDir(null);
+            if (dir == null) return false;
+            File f = new File(dir, "halo_status.json");
+            if (!f.isFile()) return false;
+            long age = System.currentTimeMillis() - f.lastModified();
+            return age >= 0 && age < 8000L;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     private static final String[] SU_PATHS = {
             "/system/bin/su",
             "/system/xbin/su",

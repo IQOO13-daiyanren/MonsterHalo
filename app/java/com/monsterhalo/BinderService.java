@@ -1,0 +1,461 @@
+package com.monsterhalo;
+
+import com.monsterhalo.pub.R;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.util.Log;
+
+import java.util.List;
+
+/**
+ * 免 root 灯光的前台服务。
+ *
+ * 官方 startLightJson 只接受单次灯效，HaloLab 当年在 Activity 里用 Handler
+ * 逐段续播；这里把同一套续播搬进前台 Service，App 退到后台后灯效仍然保持。
+ * 多段/循环都靠 App 自己一帧一帧重发，不把循环交给不可控的系统 repeat。
+ */
+public class BinderService extends Service {
+
+    static final String PREFS = "binder_halo";
+    static final String K_STYLE = "style";
+    static final String K_STYLE_VERSION = "style_version";
+    static final int STYLE_VERSION = 3;
+    static final String K_BRIGHT = "bright";
+    static final String K_SPEED = "speed_ms";
+    static final String K_COUNT = "count";
+    static final String K_FOREVER = "loop_forever";
+    static final String K_ACTIVE = "active";
+    static final String K_COLOR_PREFIX = "color";
+    static final String K_NOTIF_ASKED = "notif_asked";
+
+    static final String ACTION_APPLY = "com.monsterhalo.action.BINDER_APPLY";
+    static final String ACTION_STOP = "com.monsterhalo.action.BINDER_STOP";
+    static final String ACTION_STATE = "com.monsterhalo.action.BINDER_STATE";
+    static final String EXTRA_ACTIVE = "active";
+    static final String EXTRA_ERROR = "error";
+
+    private static final String CHANNEL_ID = "halo_binder";
+    private static final int NOTIF_ID = 0x4A10;
+    private static final long RENEW_GAP_MS = 80L;
+    private static final String TAG = "BinderService";
+
+    private static volatile boolean running;
+    private static volatile String lastError = "";
+    private static volatile boolean fgStartPending;
+    private static final int[] DEFAULT_COLORS = {
+            0xFFFF2979, 0xFFFF0000, 0xFFFFD400, 0xFF9C27FF
+    };
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final BinderBridge bridge = new BinderBridge();
+    private BinderEffect effect;
+    private boolean forever = true;
+    private int showIndex;
+    private int generation;
+    private int currentId = Integer.MIN_VALUE;
+    private boolean foregrounded;
+    private boolean announced;
+    private Runnable advance;
+    private PowerManager.WakeLock wakeLock;
+
+    static boolean isRunning() {
+        return running;
+    }
+
+    static String lastError() {
+        return lastError;
+    }
+
+    static boolean requestApply(Context c) {
+        if (c == null) return false;
+        try {
+            Intent i = new Intent(c, BinderService.class).setAction(ACTION_APPLY);
+            if (running) {
+                // 服务已经在前台，后续调参直接发普通 startService，避免每次都重新走 FGS 启动校验。
+                c.startService(i);
+            } else if (Build.VERSION.SDK_INT >= 26) {
+                fgStartPending = true;
+                c.startForegroundService(i);
+            } else {
+                c.startService(i);
+            }
+            return true;
+        } catch (Throwable t) {
+            fgStartPending = false;
+            lastError = t.getClass().getSimpleName() + ": " + t.getMessage();
+            return false;
+        }
+    }
+
+    static void requestStop(Context c) {
+        if (c == null) return;
+        Intent i = new Intent(c, BinderService.class).setAction(ACTION_STOP);
+        try {
+            // 不用 stopService：服务可能刚被 startForegroundService 拉起、还没执行
+            // startForeground，直接 stopService 会触发系统的 FGS 启动超时异常。
+            // 统一送 ACTION_STOP，让服务按顺序把 APPLY 处理完（含 startForeground）再停。
+            c.startService(i);
+        } catch (Throwable t) {
+            c.stopService(i);
+        }
+    }
+
+    /** 切换回 Root 前用：停掉灯，同时把“免 root 正在运行”的历史状态清掉。 */
+    static void stopForRouteSwitch(Context c) {
+        if (c == null) return;
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(K_ACTIVE, false).apply();
+        requestStop(c);
+    }
+
+    private static int[] loadColors(SharedPreferences sp) {
+        int[] c = new int[4];
+        for (int i = 0; i < 4; i++) c[i] = sp.getInt(K_COLOR_PREFIX + i, DEFAULT_COLORS[i]);
+        return c;
+    }
+
+    /** 读取光效编号；支持内置 17 项和自定义模板槽位（17+slot）。 */
+    static int loadStyle(SharedPreferences sp) {
+        int version = sp.getInt(K_STYLE_VERSION,
+                sp.contains(K_STYLE) ? 1 : STYLE_VERSION);
+        int raw = sp.getInt(K_STYLE, 0);
+        if (version < STYLE_VERSION) {
+            int migrated = BinderPresets.migrateStyle(raw, version);
+            sp.edit()
+                    .putInt(K_STYLE, migrated)
+                    .putInt(K_STYLE_VERSION, STYLE_VERSION)
+                    .apply();
+            return migrated;
+        }
+        if (raw < 0) raw = 0;
+        if (raw < BinderPresets.NAMES.length) return BinderPresets.clampStyle(raw);
+        int slot = raw - BinderPresets.NAMES.length;
+        if (slot >= 0 && slot < BinderCustom.MAX_TEMPLATES
+                && sp.contains("custom_style_" + slot + "_spec")) {
+            return raw;
+        }
+        return 0;
+    }
+
+    static String styleName(SharedPreferences sp, int style) {
+        if (style >= 0 && style < BinderPresets.NAMES.length) {
+            return BinderPresets.NAMES[style];
+        }
+        int slot = style - BinderPresets.NAMES.length;
+        String n = sp.getString("custom_style_" + slot + "_name", "");
+        if (n == null || n.length() == 0) n = "自制 " + (slot + 1);
+        return n;
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        createChannel();
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        if (intent == null) {
+            fgStartPending = false;
+            // 被系统以 START_STICKY 重启时，服务上一世是前台服务，重启后要先立刻
+            // 重新 startForeground，不能先读 prefs 再决定，否则会撞 FGS 超时。
+            if (!ensureForeground()) {
+                fail("无法恢复前台服务：" + lastError());
+                return START_NOT_STICKY;
+            }
+            if (sp.getBoolean(K_ACTIVE, false)) {
+                beginFromPrefs();
+                return START_STICKY;
+            }
+            shutdown(false);
+            return START_NOT_STICKY;
+        }
+
+        String action = intent.getAction();
+        if (fgStartPending) {
+            fgStartPending = false;
+            if (!ensureForeground()) {
+                fail("无法启动前台服务：" + lastError());
+                return START_NOT_STICKY;
+            }
+        }
+        if (ACTION_STOP.equals(action)) {
+            shutdown(true);
+            return START_NOT_STICKY;
+        }
+        if (!ACTION_APPLY.equals(action)) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (!foregrounded && !ensureForeground()) {
+            fail("无法启动前台服务：" + lastError());
+            return START_NOT_STICKY;
+        }
+        if (!sp.getBoolean(K_ACTIVE, false)) {
+            shutdown(false);
+            return START_NOT_STICKY;
+        }
+
+        beginFromPrefs();
+        return START_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        stopShowInternal(false);
+        handler.removeCallbacksAndMessages(null);
+        if (foregrounded) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            foregrounded = false;
+        }
+        fgStartPending = false;
+        releaseCpuLock();
+        running = false;
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    private void beginFromPrefs() {
+        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        int style = loadStyle(sp);
+        int bright = BinderEffect.clamp(sp.getInt(K_BRIGHT, 100), 1, 100);
+        int speed = BinderEffect.clamp(sp.getInt(K_SPEED, 2000), 100, 3000);
+        int count = BinderEffect.clamp(sp.getInt(K_COUNT, 8), 1, 50);
+        forever = sp.getBoolean(K_FOREVER, true);
+        int[] colors = loadColors(sp);
+
+        if (!bridge.connect()) {
+            fail("找不到系统灯光服务 vivo_light_service（这台设备可能不支持）");
+            return;
+        }
+        BinderEffect e;
+        if (style >= BinderPresets.NAMES.length) {
+            int slot = style - BinderPresets.NAMES.length;
+            String spec = sp.getString("custom_style_" + slot + "_spec", "");
+            List<BinderCustom.Segment> segs = BinderCustom.parseSpec(spec);
+            if (segs.isEmpty()) {
+                fail("自制光效模板为空或已损坏");
+                return;
+            }
+            e = BinderCustom.build(styleName(sp, style), segs);
+        } else {
+            e = BinderPresets.create(style, colors, bright, speed, count);
+        }
+        if (e.segs.isEmpty()) {
+            fail("没有可播放的灯效");
+            return;
+        }
+
+        // 进入这条路线或重新下发时清掉可能残留的旧 record；这是用户主动要求点灯。
+        stopShowInternal(true);
+        effect = e;
+        showIndex = 0;
+        announced = false;
+        // startLight 成功一次才算真正接管成功；失败时不能留下“运行中”的假象。
+        running = true;
+        lastError = "";
+        acquireCpuLock();
+        startNextSegment(generation);
+        updateNotification();
+    }
+
+    private void startNextSegment(final int token) {
+        if (!running || token != generation || effect == null || effect.segs.isEmpty()) return;
+        BinderEffect.Seg seg = effect.segs.get(showIndex % effect.segs.size());
+        int oldId = currentId;
+        int newId = bridge.startLight(getPackageName(),
+                BinderEffect.jsonFor(seg, effect.name));
+        if (newId <= 0) {
+            String detail = bridge.lastError();
+            fail("灯效启动失败：系统返回 " + newId
+                    + (detail.length() == 0 ? "（JSON 或系统版本不兼容）" : "（" + detail + "）"));
+            return;
+        }
+        currentId = newId;
+        if (oldId != Integer.MIN_VALUE && oldId != newId) bridge.stopById(oldId);
+        if (!announced) {
+            announced = true;
+            broadcastState(true, "");
+            updateNotification();
+        }
+
+        final Runnable next = new Runnable() {
+            @Override public void run() {
+                if (!running || token != generation) return;
+                if (!forever && showIndex + 1 >= effect.segs.size()) {
+                    shutdown(true);
+                    return;
+                }
+                showIndex = (showIndex + 1) % effect.segs.size();
+                startNextSegment(token);
+            }
+        };
+        advance = next;
+        handler.postDelayed(next, Math.max(100L, seg.durationMs() + RENEW_GAP_MS));
+    }
+
+    private void stopShowInternal(boolean force) {
+        boolean owned = force || running || effect != null || currentId != Integer.MIN_VALUE;
+        generation++;
+        if (advance != null) {
+            handler.removeCallbacks(advance);
+            advance = null;
+        }
+        running = false;
+        if (owned && (bridge.isConnected() || bridge.connect())) {
+            if (currentId != Integer.MIN_VALUE) bridge.stopById(currentId);
+            bridge.stopAll();
+        }
+        currentId = Integer.MIN_VALUE;
+        effect = null;
+        showIndex = 0;
+        announced = false;
+        releaseCpuLock();
+    }
+
+    private void shutdown(boolean markInactive) {
+        stopShowInternal(markInactive);
+        if (markInactive) {
+            getSharedPreferences(PREFS, MODE_PRIVATE)
+                    .edit().putBoolean(K_ACTIVE, false).apply();
+        }
+        broadcastState(false, "");
+        if (foregrounded) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            foregrounded = false;
+        }
+        stopSelf();
+    }
+
+    private void fail(String message) {
+        lastError = message == null ? "未知错误" : message;
+        running = false;
+        stopShowInternal(false);
+        getSharedPreferences(PREFS, MODE_PRIVATE)
+                .edit().putBoolean(K_ACTIVE, false).apply();
+        broadcastState(false, lastError);
+        if (foregrounded) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            foregrounded = false;
+        }
+        stopSelf();
+    }
+
+    private void broadcastState(boolean active, String error) {
+        Intent i = new Intent(ACTION_STATE).setPackage(getPackageName());
+        i.putExtra(EXTRA_ACTIVE, active);
+        if (error != null && error.length() > 0) i.putExtra(EXTRA_ERROR, error);
+        sendBroadcast(i);
+    }
+
+    private void createChannel() {
+        if (Build.VERSION.SDK_INT < 26) return;
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        NotificationChannel ch = new NotificationChannel(CHANNEL_ID,
+                "免 root 光环", NotificationManager.IMPORTANCE_LOW);
+        ch.setDescription("免 root Binder 模式的后台灯效状态与熄灭按钮");
+        ch.setShowBadge(false);
+        nm.createNotificationChannel(ch);
+    }
+
+    private Notification buildNotification(String text) {
+        Intent open = new Intent(this, BinderActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        int imm = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= 23) imm |= PendingIntent.FLAG_IMMUTABLE;
+        PendingIntent openPi = PendingIntent.getActivity(this, 0x4A11, open, imm);
+
+        Intent stop = new Intent(this, BinderService.class).setAction(ACTION_STOP);
+        PendingIntent stopPi = PendingIntent.getService(this, 0x4A12, stop, imm);
+
+        Notification.Builder b = new Notification.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_halo)
+                .setContentTitle("Monster Halo · 免 root")
+                .setContentText(text)
+                .setColor(0xFFFF3D8B)
+                .setContentIntent(openPi)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
+                .setCategory(Notification.CATEGORY_SERVICE)
+                .addAction(R.drawable.ic_stat_halo, "熄灭", stopPi);
+        return b.build();
+    }
+
+    private boolean ensureForeground() {
+        if (foregrounded) return true;
+        try {
+            String text = "正在连接系统灯光服务…";
+            Notification n = buildNotification(text);
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            } else {
+                startForeground(NOTIF_ID, n);
+            }
+            foregrounded = true;
+            return true;
+        } catch (Throwable t) {
+            lastError = t.getClass().getSimpleName() + ": " + t.getMessage();
+            Log.w(TAG, "startForeground failed", t);
+            return false;
+        }
+    }
+
+    /** 保住 Handler 续播：设备 suspend 后不再丢延迟任务。只在灯效运行期间持有。 */
+    private void acquireCpuLock() {
+        try {
+            if (wakeLock != null && wakeLock.isHeld()) return;
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (pm == null) return;
+            if (wakeLock == null) {
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
+                        "MonsterHalo:binder-light");
+                wakeLock.setReferenceCounted(false);
+            }
+            wakeLock.acquire();
+        } catch (Throwable t) {
+            Log.w(TAG, "acquire wake lock failed", t);
+        }
+    }
+
+    private void releaseCpuLock() {
+        try {
+            if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        } catch (Throwable t) {
+            Log.w(TAG, "release wake lock failed", t);
+        }
+        wakeLock = null;
+    }
+
+    private void updateNotification() {
+        if (!foregrounded) return;
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        int style = loadStyle(sp);
+        String text = styleName(sp, style) + " · 后台控制中";
+        try {
+            nm.notify(NOTIF_ID, buildNotification(text));
+        } catch (Throwable ignored) {
+        }
+    }
+}

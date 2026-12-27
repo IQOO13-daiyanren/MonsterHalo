@@ -1,0 +1,1737 @@
+package com.monsterhalo;
+
+import android.Manifest;
+import android.animation.ValueAnimator;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.graphics.Insets;
+import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.text.Editable;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
+import android.view.WindowInsets;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.Interpolator;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 免 root Binder 模式主界面。
+ *
+ * 视觉和根模式共用 Ui / HaloPreview / Fx / Haptics：同一套深色玻璃卡片、
+ * 渐变标题、后盖预览、入场弹簧和按压反馈。能力只暴露官方 JSON 支持的
+ * 基础光效、四灯颜色、亮度和速度；没有 Type 0–6、充电状态机和场景配置。
+ */
+public class BinderActivity extends Activity {
+
+    private static final String[] LAMP_POSITION_NAME = {"左上", "右上", "左下", "右下"};
+    // 数据通道 → 界面位置：0=右上，1=左上，2=左下，3=右下。
+    private static final int[] LAMP_DISPLAY_ORDER = {1, 0, 2, 3};
+    private static final int[] DEFAULT_COLORS = {
+            0xFFFF2979, 0xFFFF0000, 0xFFFFD400, 0xFF9C27FF
+    };
+    private static final int REQ_NOTIF = 7132;
+    private static final long APPLY_DEBOUNCE_MS = 180L;
+
+    private Ui ui;
+    private SharedPreferences sp;
+    private String appVersionLabel;
+    private int style;
+    private final BinderCustom.Template[] customTpl =
+            new BinderCustom.Template[BinderCustom.MAX_TEMPLATES];
+    private int brightness = 100;
+    private int periodMs = 2000;
+    private int count = 8;
+    private boolean forever = true;
+    private boolean active;
+    private final int[] cols = DEFAULT_COLORS.clone();
+    private final int[] bright = {100, 100, 100, 100};
+
+    private final List<LinearLayout> styleCells = new ArrayList<LinearLayout>();
+    private final List<EntranceChild> effectEntranceChildren =
+            new ArrayList<EntranceChild>();
+    private final Handler uiThread = new Handler(Looper.getMainLooper());
+    private final Rect previewRect = new Rect();
+
+    private boolean activityResumed;
+    private boolean receiverRegistered;
+    private boolean syncingSliders;
+    private boolean applyPending;
+    private long lastTickAt;
+    private boolean entranceRunning;
+    private ViewTreeObserver.OnPreDrawListener entrancePreDraw;
+
+    private View contentRoot;
+    private View entranceHeader;
+    private View entrancePreviewCard;
+    private View entrancePowerCard;
+    private View entranceEffectCard;
+    private TextView brandTitle;
+    private TextView brandSubtitle;
+    private View brandStatusChip;
+    private View statusDot;
+    private GradientDrawable statusDotBg;
+    private TextView statusText;
+    private TextView settingsBtn;
+    private HaloPreview preview;
+    private TextView previewCap;
+    private ToggleView power;
+    private TextView currentStyle;
+    private LinearLayout styleRow;
+    private LinearLayout lampRow;
+    private final TextView[] lampDots = new TextView[4];
+    private SeekBar speedSlider;
+    private SeekBar brightSlider;
+    private SeekBar countSlider;
+    private TextView foreverBtn;
+    private TextView speedVal;
+    private TextView brightVal;
+    private TextView countVal;
+
+    private final Runnable applyTask = new Runnable() {
+        @Override public void run() {
+            applyPending = false;
+            if (!active) return;
+            if (!BinderService.requestApply(BinderActivity.this)) {
+                active = false;
+                saveState();
+                refreshAll();
+                Toast.makeText(BinderActivity.this, "无法启动免 root 服务", Toast.LENGTH_SHORT).show();
+            } else {
+                refreshStatus();
+            }
+        }
+    };
+
+    private final BroadcastReceiver stateReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (intent == null || !BinderService.ACTION_STATE.equals(intent.getAction())) return;
+            String error = intent.getStringExtra(BinderService.EXTRA_ERROR);
+            // 广播只是触发器，界面状态以已经落盘的 active 为准，避免“刚点熄灭又被旧广播拉回开启”的竞态。
+            loadState();
+            if (!active) {
+                applyPending = false;
+                uiThread.removeCallbacks(applyTask);
+            }
+            refreshAll();
+            if (error != null && error.length() > 0) {
+                Toast.makeText(BinderActivity.this, error, Toast.LENGTH_LONG).show();
+            }
+        }
+    };
+
+    private final Runnable ticker = new Runnable() {
+        @Override public void run() {
+            refreshStatus();
+            if (activityResumed) uiThread.postDelayed(this, 1000L);
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        if (!ModeStore.BINDER.equals(ModeStore.getMode(this))) {
+            ModeStore.open(this, ModeStore.getMode(this));
+            return;
+        }
+        Ui.applyTheme(this);
+        Ui.applySystemBars(this);
+        ui = new Ui(this);
+        sp = getSharedPreferences(BinderService.PREFS, MODE_PRIVATE);
+        appVersionLabel = HealthPack.appVersionLabel(this);
+        loadState();
+        buildUi();
+        refreshAll();
+        prepareEntranceAnimation(b == null);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        loadState();
+        refreshAll();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        activityResumed = true;
+        loadState();
+        refreshAll();
+        registerStateReceiver();
+        if (active && !BinderService.isRunning()) {
+            applyTask.run();
+        }
+        uiThread.removeCallbacks(ticker);
+        uiThread.postDelayed(ticker, 1000L);
+        updatePreviewAnimation();
+    }
+
+    @Override
+    protected void onPause() {
+        activityResumed = false;
+        uiThread.removeCallbacks(ticker);
+        if (applyPending && active) {
+            // 滑动后马上切到后台时，别把最后这次参数变更丢在 180ms 防抖里。
+            applyPending = false;
+            BinderService.requestApply(this);
+        }
+        uiThread.removeCallbacks(applyTask);
+        unregisterStateReceiver();
+        finishEntranceAnimation();
+        updatePreviewAnimation();
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        finishEntranceAnimation();
+        unregisterStateReceiver();
+        uiThread.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_NOTIF && !hasNotificationPermission()) {
+            Toast.makeText(this, "通知权限未授予：灯效仍可使用，但常驻通知可能不显示；可在设置里开启",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    // ---------------- 数据 ----------------
+
+    private void loadState() {
+        if (sp == null) sp = getSharedPreferences(BinderService.PREFS, MODE_PRIVATE);
+        style = BinderService.loadStyle(sp);
+        brightness = BinderEffect.clamp(sp.getInt(BinderService.K_BRIGHT, 100), 1, 100);
+        periodMs = BinderEffect.clamp(sp.getInt(BinderService.K_SPEED, 2000), 100, 3000);
+        count = BinderEffect.clamp(sp.getInt(BinderService.K_COUNT, 8), 1, 50);
+        forever = sp.getBoolean(BinderService.K_FOREVER, true);
+        active = sp.getBoolean(BinderService.K_ACTIVE, false);
+        for (int i = 0; i < 4; i++) {
+            int c = sp.getInt(BinderService.K_COLOR_PREFIX + i, DEFAULT_COLORS[i]);
+            cols[i] = 0xFF000000 | (c & 0x00FFFFFF);
+            bright[i] = brightness;
+        }
+        loadCustomTemplates();
+    }
+
+    private void loadCustomTemplates() {
+        for (int slot = 0; slot < BinderCustom.MAX_TEMPLATES; slot++) {
+            String spec = sp.getString("custom_style_" + slot + "_spec", "");
+            if (spec == null || spec.length() == 0) {
+                customTpl[slot] = null;
+                continue;
+            }
+            List<BinderCustom.Segment> segs = BinderCustom.parseSpec(spec);
+            if (segs.isEmpty()) {
+                customTpl[slot] = null;
+                continue;
+            }
+            BinderCustom.Template t = new BinderCustom.Template();
+            t.segs = segs;
+            String n = sp.getString("custom_style_" + slot + "_name", "");
+            t.name = (n == null || n.length() == 0) ? "自制 " + (slot + 1) : n;
+            customTpl[slot] = t;
+        }
+    }
+
+    private boolean isCustomStyle(int idx) {
+        int slot = idx - BinderPresets.NAMES.length;
+        return slot >= 0 && slot < BinderCustom.MAX_TEMPLATES && customTpl[slot] != null;
+    }
+
+    private int clampStyleAny(int idx) {
+        if (idx < 0) return 0;
+        if (idx < BinderPresets.NAMES.length) return BinderPresets.clampStyle(idx);
+        if (isCustomStyle(idx)) return idx;
+        return 0;
+    }
+
+    private String styleName(int idx) {
+        if (idx >= 0 && idx < BinderPresets.NAMES.length) return BinderPresets.NAMES[idx];
+        if (isCustomStyle(idx)) return customTpl[idx - BinderPresets.NAMES.length].name;
+        return BinderPresets.NAMES[0];
+    }
+
+    private int styleSlot(int idx) {
+        return idx - BinderPresets.NAMES.length;
+    }
+
+    private interface IntSetter { void set(int v); }
+
+    private void bindTemplateInt(EditText et, final int min, final int max,
+                                 final IntSetter setter, final Runnable after) {
+        et.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int st, int c, int a) {}
+            @Override public void onTextChanged(CharSequence s, int st, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) {
+                try {
+                    int v = Integer.parseInt(s.toString().trim());
+                    if (v < min || v > max) return;
+                    setter.set(v);
+                    if (after != null) after.run();
+                } catch (Exception ignored) {
+                }
+            }
+        });
+    }
+
+    private void refreshCustomPreview(HaloPreview pv, BinderCustom.Template tpl) {
+        if (pv == null || tpl == null) return;
+        if (tpl.segs == null || tpl.segs.isEmpty()) {
+            pv.setState(cols, bright, 11, 1000, 0);
+            return;
+        }
+        int[] shown = BinderCustom.previewColors(tpl.segs);
+        int b = tpl.segs.get(0).brightness;
+        int[] ba = {b, b, b, b};
+        pv.setState(shown, ba, BinderCustom.previewMode(tpl.segs),
+                BinderCustom.previewPeriod(tpl.segs), 0);
+    }
+
+    private void showCustomManager() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(6));
+        TextView notice = ui.text("自制光效 = 多段官方光效组合；每段可选动作、四色、周期、次数、亮度。",
+                11f, Ui.SUB);
+        notice.setLineSpacing(0, 1.1f);
+        box.addView(notice, ui.lp(-1, -2, 2, 6));
+        final AlertDialog[] holder = new AlertDialog[1];
+        for (int slot = 0; slot < customTpl.length; slot++) {
+            if (customTpl[slot] == null) continue;
+            final int s = slot;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8));
+            row.setBackground(ui.round(Ui.INSET, 12));
+            LinearLayout head = new LinearLayout(this);
+            head.setOrientation(LinearLayout.HORIZONTAL);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            TextView name = ui.text(customTpl[slot].name, 13f, Ui.TEXT);
+            name.setTypeface(Ui.MEDIUM);
+            head.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView del = ui.text("删除", 11.5f, Ui.SUB);
+            del.setPadding(ui.dp(8), ui.dp(5), ui.dp(4), ui.dp(5));
+            del.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    sp.edit().remove("custom_style_" + s + "_spec")
+                            .remove("custom_style_" + s + "_name").apply();
+                    customTpl[s] = null;
+                    if (style == BinderPresets.NAMES.length + s) {
+                        style = 0;
+                        saveState();
+                    }
+                    buildStyleGrid();
+                    refreshAll();
+                    if (active) scheduleApply();
+                    if (holder[0] != null) holder[0].dismiss();
+                    showCustomManager();
+                }
+            });
+            head.addView(del);
+            row.addView(head);
+            TextView sum = ui.text(BinderCustom.summary(customTpl[slot].segs), 10f, Ui.FAINT);
+            sum.setSingleLine(true);
+            sum.setEllipsize(TextUtils.TruncateAt.END);
+            row.addView(sum, ui.lp(-1, -2, 3, 0));
+            attachCardTap(row, Haptics.LIGHT);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (holder[0] != null) holder[0].dismiss();
+                    if (customTpl[s] != null) openCustomEditor(s, customTpl[s].copy());
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = ui.dp(8);
+            box.addView(row, lp);
+        }
+        TextView add = ui.chip("新建自制光效", true);
+        add.setTextSize(12.5f);
+        add.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                int free = -1;
+                for (int i = 0; i < customTpl.length; i++) {
+                    if (customTpl[i] == null) { free = i; break; }
+                }
+                if (free < 0) {
+                    Toast.makeText(BinderActivity.this, "最多保存 8 个自制光效",
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (holder[0] != null) holder[0].dismiss();
+                openCustomEditor(free, BinderCustom.newTemplate(cols));
+            }
+        });
+        attachTap(add, Haptics.MEDIUM);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, ui.dp(38));
+        alp.topMargin = ui.dp(12);
+        box.addView(add, alp);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
+        AlertDialog d = new AlertDialog.Builder(this)
+                .setTitle("自制光效")
+                .setView(sv)
+                .setNegativeButton("关闭", null)
+                .create();
+        holder[0] = d;
+        d.show();
+    }
+
+    private void styleChip(TextView t, boolean primary) {
+        if (t == null) return;
+        if (primary) {
+            GradientDrawable g = new GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT, new int[]{Ui.PINK, Ui.PURPLE});
+            g.setCornerRadius(ui.dp(24));
+            t.setBackground(g);
+            t.setTextColor(0xFFFFFFFF);
+        } else {
+            GradientDrawable g = new GradientDrawable();
+            g.setColor(Ui.CARD_HI);
+            g.setCornerRadius(ui.dp(24));
+            g.setStroke(ui.dp(1), Ui.LINE);
+            t.setBackground(g);
+            t.setTextColor(Ui.TEXT);
+        }
+    }
+
+    private EditText customNumberInput(String hint, int value, int maxLen) {
+        EditText et = new EditText(this);
+        et.setSingleLine(true);
+        et.setInputType(InputType.TYPE_CLASS_NUMBER);
+        et.setFilters(new InputFilter[]{new InputFilter.LengthFilter(maxLen)});
+        et.setHint(hint);
+        et.setHintTextColor(Ui.FAINT);
+        et.setTextSize(11f);
+        et.setTextColor(Ui.TEXT);
+        et.setGravity(Gravity.CENTER);
+        et.setPadding(ui.dp(2), 0, ui.dp(2), 0);
+        et.setBackground(ui.round(Ui.INSET, 8));
+        et.setText(String.valueOf(value));
+        return et;
+    }
+
+    private Integer parseSmallInt(String s, int min, int max) {
+        try {
+            int v = Integer.parseInt(s == null ? "" : s.trim());
+            if (v < min || v > max) return null;
+            return v;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void openCustomEditor(final int slot, final BinderCustom.Template working) {
+        final boolean existing = customTpl[slot] != null;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(ui.dp(14), ui.dp(6), ui.dp(14), ui.dp(4));
+
+        final HaloPreview pv = new HaloPreview(this);
+        box.addView(pv, new LinearLayout.LayoutParams(-1, ui.dp(140)));
+        refreshCustomPreview(pv, working);
+
+        final EditText nameInput = new EditText(this);
+        nameInput.setSingleLine(true);
+        nameInput.setText(working.name == null || working.name.length() == 0
+                ? "自制 " + (slot + 1) : working.name);
+        nameInput.setSelectAllOnFocus(true);
+        nameInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(20)});
+        nameInput.setHint("光效名字");
+        nameInput.setHintTextColor(Ui.FAINT);
+        nameInput.setTextSize(14f);
+        nameInput.setTextColor(Ui.TEXT);
+        nameInput.setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8));
+        nameInput.setBackground(ui.round(Ui.INSET, 10));
+        nameInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int st, int c, int a) {}
+            @Override public void onTextChanged(CharSequence s, int st, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) {
+                working.name = s.toString().trim();
+            }
+        });
+        box.addView(nameInput, ui.lp(-1, -2, 6, 4));
+
+        TextView previewHint = ui.text("预览显示第一段", 9.5f, Ui.FAINT);
+        box.addView(previewHint, ui.lp(-1, -2, 4, 4));
+
+        final EditText[] periodInputs = new EditText[working.segs.size()];
+        final EditText[] countInputs = new EditText[working.segs.size()];
+        final EditText[] brightInputs = new EditText[working.segs.size()];
+        final TextView[] durationLabels = new TextView[working.segs.size()];
+
+        for (int si = 0; si < working.segs.size(); si++) {
+            final int segIdx = si;
+            final BinderCustom.Segment seg = working.segs.get(si);
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8));
+            card.setBackground(ui.round(Ui.INSET, 12));
+
+            LinearLayout head = new LinearLayout(this);
+            head.setOrientation(LinearLayout.HORIZONTAL);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            TextView title = ui.text("段 " + (si + 1), 12.5f, Ui.TEXT);
+            title.setTypeface(Ui.MEDIUM);
+            head.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+            final TextView dur = ui.text("", 10f, Ui.SUB);
+            durationLabels[si] = dur;
+            head.addView(dur);
+            if (working.segs.size() > 1) {
+                TextView del = ui.text("删段", 11f, Ui.SUB);
+                del.setPadding(ui.dp(8), ui.dp(4), ui.dp(2), ui.dp(4));
+                del.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        working.segs.remove(segIdx);
+                        if (holderDialog[0] != null) holderDialog[0].dismiss();
+                        openCustomEditor(slot, working);
+                    }
+                });
+                head.addView(del);
+            }
+            card.addView(head);
+
+            LinearLayout typeRow = new LinearLayout(this);
+            typeRow.setOrientation(LinearLayout.HORIZONTAL);
+            final TextView[] kindChips = new TextView[7];
+            int[][] kindRows = {{0, 1, 2, 3}, {4, 5, 6}};
+            for (int[] kr : kindRows) {
+                LinearLayout oneRow = new LinearLayout(this);
+                oneRow.setOrientation(LinearLayout.HORIZONTAL);
+                for (int k : kr) {
+                    final int kind = k;
+                    TextView chip = ui.chip(BinderCustom.kindName(k), false);
+                    chip.setTextSize(10.5f);
+                    chip.setPadding(ui.dp(2), 0, ui.dp(2), 0);
+                    kindChips[k] = chip;
+                    styleChip(chip, seg.kind == k);
+                    chip.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            seg.kind = kind;
+                            for (int q = 0; q < 7; q++) styleChip(kindChips[q], seg.kind == q);
+                            refreshCustomPreview(pv, working);
+                        }
+                    });
+                    LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(0, ui.dp(32), 1f);
+                    klp.leftMargin = k == kr[0] ? 0 : ui.dp(4);
+                    oneRow.addView(chip, klp);
+                }
+                card.addView(oneRow, ui.lp(-1, -2, 4, 3));
+            }
+
+            LinearLayout colorRow = new LinearLayout(this);
+            colorRow.setOrientation(LinearLayout.HORIZONTAL);
+            colorRow.setGravity(Gravity.CENTER_VERTICAL);
+            TextView cLab = ui.text("四色", 10.5f, Ui.SUB);
+            colorRow.addView(cLab, new LinearLayout.LayoutParams(ui.dp(34), -2));
+            for (int j = 0; j < 4; j++) {
+                final int ci = j;
+                final TextView sw = new TextView(this);
+                sw.setBackground(ui.round(seg.colors[j], 8));
+                sw.setContentDescription("第" + (j + 1) + "灯颜色");
+                sw.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        ColorPicker picker = new ColorPicker(BinderActivity.this,
+                                seg.colors[ci], false,
+                                new ColorPicker.OnPick() {
+                                    @Override public void onPick(int c) {
+                                        seg.colors[ci] = 0xFF000000 | (c & 0x00FFFFFF);
+                                        sw.setBackground(ui.round(seg.colors[ci], 8));
+                                        refreshCustomPreview(pv, working);
+                                    }
+                                }, null);
+                        picker.show();
+                    }
+                });
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ui.dp(30), 1f);
+                clp.leftMargin = j == 0 ? 0 : ui.dp(4);
+                colorRow.addView(sw, clp);
+            }
+            card.addView(colorRow, ui.lp(-1, -2, 4, 4));
+
+            LinearLayout numHead = new LinearLayout(this);
+            numHead.setOrientation(LinearLayout.HORIZONTAL);
+            String[] nl = {"周期ms", "次数", "亮度"};
+            for (int j = 0; j < 3; j++) {
+                TextView l = ui.text(nl[j], 9f, Ui.FAINT);
+                l.setGravity(Gravity.CENTER);
+                LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, -2, 1f);
+                if (j > 0) llp.leftMargin = ui.dp(4);
+                numHead.addView(l, llp);
+            }
+            card.addView(numHead, ui.lp(-1, -2, 4, 0));
+
+            LinearLayout numRow = new LinearLayout(this);
+            numRow.setOrientation(LinearLayout.HORIZONTAL);
+            final EditText pInput = customNumberInput("100-3000", seg.periodMs, 4);
+            final EditText nInput = customNumberInput("1-50", seg.count, 2);
+            final EditText bInput = customNumberInput("1-100", seg.brightness, 3);
+            periodInputs[si] = pInput;
+            countInputs[si] = nInput;
+            brightInputs[si] = bInput;
+            Runnable refreshDur = new Runnable() {
+                @Override public void run() {
+                    dur.setText(String.format(java.util.Locale.CHINA, "%.1f 秒",
+                            seg.periodMs * seg.count / 1000f));
+                    refreshCustomPreview(pv, working);
+                }
+            };
+            bindTemplateInt(pInput, 100, 3000, new IntSetter() {
+                @Override public void set(int v) { seg.periodMs = v; }
+            }, refreshDur);
+            bindTemplateInt(nInput, 1, 50, new IntSetter() {
+                @Override public void set(int v) { seg.count = v; }
+            }, refreshDur);
+            bindTemplateInt(bInput, 1, 100, new IntSetter() {
+                @Override public void set(int v) { seg.brightness = v; }
+            }, refreshDur);
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, ui.dp(36), 1f);
+            LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, ui.dp(36), 1f);
+            nlp.leftMargin = ui.dp(4);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, ui.dp(36), 1f);
+            blp.leftMargin = ui.dp(4);
+            numRow.addView(pInput, plp);
+            numRow.addView(nInput, nlp);
+            numRow.addView(bInput, blp);
+            card.addView(numRow, ui.lp(-1, -2, 4, 4));
+            dur.setText(String.format(java.util.Locale.CHINA, "%.1f 秒",
+                    seg.periodMs * seg.count / 1000f));
+
+            LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(-1, -2);
+            cardLp.topMargin = ui.dp(8);
+            box.addView(card, cardLp);
+        }
+
+        if (working.segs.size() < BinderCustom.MAX_SEGMENTS) {
+            TextView addSeg = ui.chip("＋添加一段", false);
+            addSeg.setTextSize(11.5f);
+            addSeg.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    BinderCustom.Segment ns = new BinderCustom.Segment();
+                    ns.colors = BinderEffect.copyColors(cols);
+                    working.segs.add(ns);
+                    if (holderDialog[0] != null) holderDialog[0].dismiss();
+                    openCustomEditor(slot, working);
+                }
+            });
+            attachTap(addSeg, Haptics.LIGHT);
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, ui.dp(34));
+            alp.topMargin = ui.dp(8);
+            box.addView(addSeg, alp);
+        }
+
+        TextView tip = ui.text("执行器按段循环播放：每段用官方 startLightJson，段间约 80ms；支持 1–8 段。",
+                10f, Ui.FAINT);
+        tip.setLineSpacing(0, 1.1f);
+        box.addView(tip, ui.lp(-1, -2, 4, 2));
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
+        final AlertDialog d = new AlertDialog.Builder(this)
+                .setTitle(existing ? "编辑自制光效" : "新建自制光效")
+                .setView(sv)
+                .setPositiveButton("保存", null)
+                .setNegativeButton("取消", null)
+                .create();
+        holderDialog[0] = d;
+        d.show();
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        String n = nameInput.getText().toString().trim();
+                        if (n.length() > 20) {
+                            Toast.makeText(BinderActivity.this, "名字最多 20 个字",
+                                    Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        if (working.segs.isEmpty()) {
+                            Toast.makeText(BinderActivity.this, "至少保留一段",
+                                    Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        for (int i = 0; i < working.segs.size(); i++) {
+                            Integer p = parseSmallInt(periodInputs[i].getText().toString(), 100, 3000);
+                            Integer c = parseSmallInt(countInputs[i].getText().toString(), 1, 50);
+                            Integer b = parseSmallInt(brightInputs[i].getText().toString(), 1, 100);
+                            if (p == null || c == null || b == null) {
+                                Toast.makeText(BinderActivity.this,
+                                        "周期 100–3000ms；次数 1–50；亮度 1–100",
+                                        Toast.LENGTH_SHORT).show();
+                                return;
+                            }
+                            working.segs.get(i).periodMs = p;
+                            working.segs.get(i).count = c;
+                            working.segs.get(i).brightness = b;
+                        }
+                        String spec = BinderCustom.formatSpec(working.segs);
+                        if (BinderCustom.parseSpec(spec).isEmpty()) {
+                            Toast.makeText(BinderActivity.this, "模板数据不合法",
+                                    Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        working.name = n.length() == 0 ? "自制 " + (slot + 1) : n;
+                        sp.edit().putString("custom_style_" + slot + "_spec", spec)
+                                .putString("custom_style_" + slot + "_name", working.name).apply();
+                        customTpl[slot] = working.copy();
+                        style = BinderPresets.NAMES.length + slot;
+                        saveState();
+                        buildStyleGrid();
+                        refreshAll();
+                        if (active) scheduleApply();
+                        Toast.makeText(BinderActivity.this,
+                                "已保存自制光效：" + working.name, Toast.LENGTH_SHORT).show();
+                        d.dismiss();
+                    }
+                });
+    }
+
+    private final AlertDialog[] holderDialog = new AlertDialog[1];
+
+    private void saveState() {
+        if (sp == null) return;
+        SharedPreferences.Editor e = sp.edit();
+        e.putInt(BinderService.K_STYLE, style);
+        e.putInt(BinderService.K_STYLE_VERSION, BinderService.STYLE_VERSION);
+        e.putInt(BinderService.K_BRIGHT, brightness);
+        e.putInt(BinderService.K_SPEED, periodMs);
+        e.putInt(BinderService.K_COUNT, count);
+        e.putBoolean(BinderService.K_FOREVER, forever);
+        e.putBoolean(BinderService.K_ACTIVE, active);
+        for (int i = 0; i < 4; i++) e.putInt(BinderService.K_COLOR_PREFIX + i, cols[i]);
+        e.apply();
+    }
+
+    private void selectStyle(int idx) {
+        idx = clampStyleAny(idx);
+        if (idx == style) return;
+        style = idx;
+        saveState();
+        refreshStyleCells();
+        refreshLamps();
+        refreshPreview();
+        updateValueLabels();
+        scheduleApply();
+    }
+
+    private void setPower(boolean on) {
+        if (active == on) {
+            if (power != null) power.setChecked(active);
+            refreshStatus();
+            return;
+        }
+        active = on;
+        saveState();
+        refreshAll();
+        if (on) {
+            requestApplyNow();
+            askNotificationOnce();
+        } else {
+            applyPending = false;
+            uiThread.removeCallbacks(applyTask);
+            BinderService.requestStop(this);
+        }
+    }
+
+    private void requestApplyNow() {
+        uiThread.removeCallbacks(applyTask);
+        if (!BinderService.requestApply(this)) {
+            active = false;
+            saveState();
+            refreshAll();
+            Toast.makeText(this, "无法启动免 root 服务：" + BinderService.lastError(),
+                    Toast.LENGTH_LONG).show();
+        } else {
+            refreshStatus();
+        }
+    }
+
+    private void scheduleApply() {
+        if (!active) return;
+        applyPending = true;
+        uiThread.removeCallbacks(applyTask);
+        uiThread.postDelayed(applyTask, APPLY_DEBOUNCE_MS);
+    }
+
+    private void askNotificationOnce() {
+        if (Build.VERSION.SDK_INT < 33 || hasNotificationPermission()) return;
+        if (sp.getBoolean(BinderService.K_NOTIF_ASKED, false)) return;
+        sp.edit().putBoolean(BinderService.K_NOTIF_ASKED, true).apply();
+        requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
+    }
+
+    private boolean hasNotificationPermission() {
+        return Build.VERSION.SDK_INT < 33
+                || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    // ---------------- 界面 ----------------
+
+    private void buildUi() {
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(Ui.BG);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setFillViewport(false);
+        sv.setOnScrollChangeListener(new View.OnScrollChangeListener() {
+            @Override public void onScrollChange(View v, int scrollX, int scrollY,
+                                                 int oldScrollX, int oldScrollY) {
+                updatePreviewAnimation();
+            }
+        });
+        sv.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                                                 int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                updatePreviewAnimation();
+            }
+        });
+        if (Build.VERSION.SDK_INT >= 35) {
+            sv.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                    Insets bars = insets.getInsets(
+                            WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                    v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                    return insets;
+                }
+            });
+        }
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(ui.dp(18), ui.dp(30), ui.dp(18), ui.dp(36));
+        sv.addView(root, new ViewGroup.LayoutParams(-1, -2));
+        contentRoot = root;
+
+        entranceHeader = header();
+        root.addView(entranceHeader, ui.lp(-1, -2, 0, 18));
+
+        settingsBtn = ui.chip("设置", false);
+        settingsBtn.setTextSize(13f);
+        settingsBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(BinderActivity.this, SettingsActivity.class));
+            }
+        });
+        attachTap(settingsBtn, Haptics.MEDIUM);
+        root.addView(settingsBtn, ui.lp(-1, ui.dp(46), 0, 10));
+
+        entrancePreviewCard = previewCard();
+        root.addView(entrancePreviewCard, ui.lp(-1, -2, 0, 8));
+        previewCap = ui.text("", 12f, Ui.SUB);
+        previewCap.setGravity(Gravity.CENTER);
+        root.addView(previewCap, ui.lp(-1, -2, 0, 12));
+
+        entrancePowerCard = powerCard();
+        root.addView(entrancePowerCard, ui.lp(-1, -2, 0, 12));
+        entranceEffectCard = effectCard();
+        root.addView(entranceEffectCard, ui.lp(-1, -2, 0, 12));
+
+        LinearLayout foot = new LinearLayout(this);
+        foot.setOrientation(LinearLayout.VERTICAL);
+        foot.setGravity(Gravity.CENTER);
+        TextView f0 = ui.text("免 root · 不申请 Root 权限", 10.5f, Ui.FAINT);
+        f0.setGravity(Gravity.CENTER);
+        foot.addView(f0);
+        TextView f1 = ui.text("只调用系统后置光效服务，不修改官方场景配置", 10f, Ui.FAINT);
+        f1.setGravity(Gravity.CENTER);
+        foot.addView(f1, ui.lp(-1, -2, 3, 0));
+        TextView f2 = ui.text("iQOO 13 / Android 17 已验证，其它版本未验证", 10f, Ui.FAINT);
+        f2.setGravity(Gravity.CENTER);
+        foot.addView(f2, ui.lp(-1, -2, 3, 0));
+        TextView f3 = ui.text("版本 " + (appVersionLabel == null ? "" : appVersionLabel), 10f, Ui.FAINT);
+        f3.setGravity(Gravity.CENTER);
+        foot.addView(f3, ui.lp(-1, -2, 3, 0));
+        root.addView(foot, ui.lp(-1, -2, 22, 0));
+
+        setContentView(sv);
+    }
+
+    private View header() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(ui.dp(2), 0, ui.dp(2), 0);
+
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+
+        TextView t = ui.text("Monster Halo", 31f, Ui.TEXT);
+        t.setTypeface(Ui.BLACK);
+        t.setLetterSpacing(-0.02f);
+        Ui.gradient(t, new int[]{Ui.PINK, Ui.PURPLE, Ui.CYAN});
+        brandTitle = t;
+        left.addView(t);
+
+        TextView sub = ui.text("iQOO 13 · 免 root Binder 模式", 11.5f, Ui.SUB);
+        sub.setLetterSpacing(0.04f);
+        brandSubtitle = sub;
+        left.addView(sub, ui.lp(-2, -2, 3, 0));
+
+        row.addView(left, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        LinearLayout chip = new LinearLayout(this);
+        chip.setOrientation(LinearLayout.HORIZONTAL);
+        chip.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable cg = new GradientDrawable();
+        cg.setColor(Ui.CHIP_BG);
+        cg.setCornerRadius(ui.dp(20));
+        cg.setStroke(ui.dp(1), Ui.LINE);
+        chip.setBackground(cg);
+        chip.setPadding(ui.dp(10), ui.dp(6), ui.dp(12), ui.dp(6));
+        brandStatusChip = chip;
+
+        statusDot = new View(this);
+        statusDotBg = new GradientDrawable();
+        statusDotBg.setShape(GradientDrawable.OVAL);
+        statusDotBg.setColor(Ui.FAINT);
+        statusDot.setBackground(statusDotBg);
+        chip.addView(statusDot, new LinearLayout.LayoutParams(ui.dp(7), ui.dp(7)));
+
+        statusText = ui.text("未点亮", 11f, Ui.SUB);
+        LinearLayout.LayoutParams stp = new LinearLayout.LayoutParams(-2, -2);
+        stp.leftMargin = ui.dp(6);
+        chip.addView(statusText, stp);
+
+        row.addView(chip);
+        return row;
+    }
+
+    private View previewCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(ui.cardBg());
+        card.setClipToOutline(true);
+
+        preview = new HaloPreview(this);
+        preview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        preview.setOnLamp(new HaloPreview.OnLamp() {
+            @Override public void onLamp(int i) {
+                pickColor(i);
+            }
+        });
+        card.addView(preview, new LinearLayout.LayoutParams(-1, -2));
+        return card;
+    }
+
+    private View powerCard() {
+        LinearLayout card = ui.card();
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        left.addView(ui.title("光环", 16.5f, Ui.TEXT));
+        left.addView(ui.sub("点亮后盖 Monster Halo（免 root）"), ui.lp(-2, -2, 3, 0));
+        row.addView(left, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        power = new ToggleView(this);
+        power.setChecked(active);
+        power.setContentDescription("光环开关");
+        power.setOnChange(new ToggleView.OnChange() {
+            @Override public void on(boolean on) {
+                setPower(on);
+            }
+        });
+        attachCardTap(power, Haptics.MEDIUM);
+        row.addView(power);
+
+        card.addView(row);
+        return card;
+    }
+
+    private View effectCard() {
+        LinearLayout card = ui.card();
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(ui.label("光效"), new LinearLayout.LayoutParams(0, -2, 1f));
+        currentStyle = ui.text("", 12.5f, Ui.PINK);
+        currentStyle.setTypeface(Ui.MEDIUM);
+        head.addView(currentStyle);
+        card.addView(head);
+
+        styleRow = new LinearLayout(this);
+        styleRow.setOrientation(LinearLayout.VERTICAL);
+        card.addView(styleRow, ui.lp(-1, -2, 10, 0));
+        buildStyleGrid();
+
+        TextView hint = ui.text(BinderPresets.FIXED_START + " 种基础 + "
+                + (BinderPresets.NAMES.length - BinderPresets.FIXED_START)
+                + " 种固定配色 · 官方 JSON 能力范围内", 10f, Ui.FAINT);
+        hint.setGravity(Gravity.CENTER);
+        card.addView(hint, ui.lp(-1, -2, 6, 0));
+
+        TextView customBtn = ui.chip("自制光效 · 自己组合官方光效", false);
+        customBtn.setTextSize(12.5f);
+        customBtn.setContentDescription("自制光效，打开 Binder 自定义模板");
+        customBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                showCustomManager();
+            }
+        });
+        attachTap(customBtn, Haptics.LIGHT);
+        card.addView(customBtn, ui.lp(-1, ui.dp(38), 8, 2));
+
+        card.addView(ui.divider());
+
+        LinearLayout sHead = new LinearLayout(this);
+        sHead.setOrientation(LinearLayout.HORIZONTAL);
+        sHead.setGravity(Gravity.CENTER_VERTICAL);
+        sHead.addView(ui.label("速度"), new LinearLayout.LayoutParams(0, -2, 1f));
+        speedVal = ui.text("", 12.5f, Ui.SUB);
+        sHead.addView(speedVal);
+        card.addView(sHead);
+
+        SeekBar speed = ui.slider(2900,
+                Math.max(0, Math.min(2900, periodMs - 100)), "灯效周期");
+        speedSlider = speed;
+        speed.setOnSeekBarChangeListener(new SimpleSeek() {
+            @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
+                if (syncingSliders) return;
+                periodMs = progress + 100;
+                if (fromUser) tick();
+                updateValueLabels();
+                setSliderState(s, speedText());
+                refreshPreview();
+                saveState();
+                scheduleApply();
+            }
+        });
+        card.addView(speed, ui.lp(-1, -2, 8, 0));
+
+        card.addView(ui.divider());
+
+        LinearLayout nHead = new LinearLayout(this);
+        nHead.setOrientation(LinearLayout.HORIZONTAL);
+        nHead.setGravity(Gravity.CENTER_VERTICAL);
+        nHead.addView(ui.label("循环次数"), new LinearLayout.LayoutParams(0, -2, 1f));
+        countVal = ui.text("", 12.5f, Ui.SUB);
+        nHead.addView(countVal);
+        card.addView(nHead);
+
+        SeekBar countBar = ui.slider(49, Math.max(0, Math.min(49, count - 1)), "循环次数");
+        countSlider = countBar;
+        countBar.setOnSeekBarChangeListener(new SimpleSeek() {
+            @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
+                if (syncingSliders) return;
+                count = progress + 1;
+                if (fromUser) tick();
+                updateValueLabels();
+                setSliderState(s, count + " 次");
+                saveState();
+                scheduleApply();
+            }
+        });
+        card.addView(countBar, ui.lp(-1, -2, 8, 0));
+
+        TextView foreverChip = ui.chip("持续循环", false);
+        foreverBtn = foreverChip;
+        foreverChip.setTextSize(12.5f);
+        foreverChip.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                forever = !forever;
+                tick();
+                updateValueLabels();
+                syncSliders();
+                saveState();
+                scheduleApply();
+            }
+        });
+        attachTap(foreverChip, Haptics.LIGHT);
+        LinearLayout.LayoutParams foreverLp =
+                new LinearLayout.LayoutParams(-1, ui.dp(38));
+        foreverLp.topMargin = ui.dp(10);
+        card.addView(foreverChip, foreverLp);
+        syncCountControls();
+
+        card.addView(ui.divider());
+
+        LinearLayout cHead = new LinearLayout(this);
+        cHead.setOrientation(LinearLayout.HORIZONTAL);
+        cHead.setGravity(Gravity.CENTER_VERTICAL);
+        cHead.addView(ui.label("颜色"), new LinearLayout.LayoutParams(0, -2, 1f));
+        cHead.addView(ui.text("四灯独立", 12.5f, Ui.SUB));
+        card.addView(cHead);
+
+        lampRow = new LinearLayout(this);
+        lampRow.setOrientation(LinearLayout.HORIZONTAL);
+        card.addView(lampRow, ui.lp(-1, -2, 14, 0));
+        buildLamps();
+
+        TextView same = ui.chip("四灯同色", false);
+        same.setTextSize(12.5f);
+        same.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (style >= BinderPresets.FIXED_START) {
+                    Toast.makeText(BinderActivity.this,
+                            isCustomStyle(style)
+                                    ? "自制光效使用模板内的四色；在自制光效里改色"
+                                    : "这个光效使用固定配色；切回前 7 个基础光效可改四灯颜色",
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                int c = cols[LAMP_DISPLAY_ORDER[0]];
+                for (int i = 0; i < 4; i++) cols[i] = c;
+                refreshLamps();
+                saveState();
+                refreshPreview();
+                scheduleApply();
+            }
+        });
+        LinearLayout.LayoutParams sameLp = new LinearLayout.LayoutParams(-2, ui.dp(38));
+        sameLp.topMargin = ui.dp(12);
+        attachTap(same, Haptics.LIGHT);
+        card.addView(same, sameLp);
+
+        card.addView(ui.divider());
+
+        LinearLayout bHead = new LinearLayout(this);
+        bHead.setOrientation(LinearLayout.HORIZONTAL);
+        bHead.setGravity(Gravity.CENTER_VERTICAL);
+        bHead.addView(ui.label("亮度"), new LinearLayout.LayoutParams(0, -2, 1f));
+        brightVal = ui.text("", 12.5f, Ui.SUB);
+        bHead.addView(brightVal);
+        card.addView(bHead);
+
+        SeekBar bs = ui.slider(99, Math.max(0, Math.min(99, brightness - 1)), "整体亮度");
+        brightSlider = bs;
+        bs.setOnSeekBarChangeListener(new SimpleSeek() {
+            @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
+                if (syncingSliders) return;
+                brightness = progress + 1;
+                for (int i = 0; i < 4; i++) bright[i] = brightness;
+                if (fromUser) tick();
+                updateValueLabels();
+                setSliderState(s, brightness + "%");
+                refreshPreview();
+                saveState();
+                scheduleApply();
+            }
+        });
+        card.addView(bs, ui.lp(-1, -2, 8, 0));
+
+        TextView note = ui.text("免 root 走官方 startLightJson（strobe / marquee）；"
+                + "呼吸走官方 marquee 参数，不是底层 Type 0–6。"
+                + "后 10 个固定配色不跟随四灯；自制光效使用模板内的四色。", 10.5f, Ui.FAINT);
+        note.setLineSpacing(ui.dp(1.2f), 1f);
+        card.addView(note, ui.lp(-1, -2, 12, 0));
+
+        return card;
+    }
+
+    private void buildStyleGrid() {
+        styleRow.removeAllViews();
+        styleCells.clear();
+        List<Integer> indices = new ArrayList<Integer>();
+        for (int i = 0; i < BinderPresets.NAMES.length; i++) indices.add(i);
+        for (int slot = 0; slot < customTpl.length; slot++) {
+            if (customTpl[slot] != null) {
+                indices.add(BinderPresets.NAMES.length + slot);
+            }
+        }
+        int per = 4;
+        int total = indices.size();
+        int rows = (total + per - 1) / per;
+        for (int r = 0; r < rows; r++) {
+            LinearLayout line = new LinearLayout(this);
+            line.setOrientation(LinearLayout.HORIZONTAL);
+            for (int c = 0; c < per; c++) {
+                int pos = r * per + c;
+                if (pos >= total) {
+                    View blank = new View(this);
+                    LinearLayout.LayoutParams lp =
+                            new LinearLayout.LayoutParams(0, ui.dp(60), 1f);
+                    int m = ui.dp(3);
+                    lp.setMargins(m, m, m, m);
+                    line.addView(blank, lp);
+                    continue;
+                }
+                final int idx = indices.get(pos);
+                boolean customStyle = isCustomStyle(idx);
+                String cellName = customStyle
+                        ? customTpl[styleSlot(idx)].name : BinderPresets.NAMES[idx];
+                String cellHint = customStyle
+                        ? BinderCustom.summary(customTpl[styleSlot(idx)].segs)
+                        : BinderPresets.HINTS[idx];
+                LinearLayout cell = new LinearLayout(this);
+                cell.setOrientation(LinearLayout.VERTICAL);
+                cell.setGravity(Gravity.CENTER);
+                cell.setPadding(ui.dp(2), ui.dp(9), ui.dp(2), ui.dp(8));
+                cell.setTag(Integer.valueOf(idx));
+
+                TextView n = ui.text(cellName, 13f, Ui.TEXT);
+                n.setTypeface(Ui.MEDIUM);
+                n.setGravity(Gravity.CENTER);
+                n.setSingleLine(true);
+                n.setEllipsize(TextUtils.TruncateAt.END);
+                cell.addView(n);
+
+                TextView d = ui.text(cellHint, 9.5f, Ui.FAINT);
+                d.setGravity(Gravity.CENTER);
+                d.setSingleLine(true);
+                d.setEllipsize(TextUtils.TruncateAt.END);
+                cell.addView(d, ui.lp(-2, -2, 3, 0));
+
+                attachCardTap(cell, Haptics.LIGHT);
+                cell.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        selectStyle(idx);
+                    }
+                });
+                cell.setContentDescription(cellName + "，" + cellHint);
+
+                LinearLayout.LayoutParams lp =
+                        new LinearLayout.LayoutParams(0, ui.dp(60), 1f);
+                int m = ui.dp(3);
+                lp.setMargins(m, m, m, m);
+                line.addView(cell, lp);
+                styleCells.add(cell);
+            }
+            styleRow.addView(line);
+        }
+    }
+
+    private void buildLamps() {
+        lampRow.removeAllViews();
+        for (int pos = 0; pos < 4; pos++) {
+            final int idx = LAMP_DISPLAY_ORDER[pos];
+            LinearLayout wrap = new LinearLayout(this);
+            wrap.setOrientation(LinearLayout.VERTICAL);
+            wrap.setGravity(Gravity.CENTER_HORIZONTAL);
+            TextView dot = ui.lampDot(pos, cols[idx], false, false);
+            dot.setContentDescription(LAMP_POSITION_NAME[pos] + "灯颜色");
+            lampDots[pos] = dot;
+            dot.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    pickColor(idx);
+                }
+            });
+            attachSmallTap(dot, Haptics.LIGHT);
+            wrap.addView(dot, new LinearLayout.LayoutParams(ui.dp(46), ui.dp(46)));
+            TextView label = ui.text(LAMP_POSITION_NAME[pos], 10f, Ui.FAINT);
+            label.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    pickColor(idx);
+                }
+            });
+            attachSmallTap(label, Haptics.LIGHT);
+            wrap.addView(label, ui.lp(-2, -2, 3, 0));
+            lampRow.addView(wrap, new LinearLayout.LayoutParams(0, ui.dp(66), 1f));
+        }
+    }
+
+    private void pickColor(final int i) {
+        if (style >= BinderPresets.FIXED_START) {
+            Toast.makeText(this, isCustomStyle(style)
+                            ? "自制光效使用模板内的四色；在自制光效里改色"
+                            : "这个光效使用固定配色；切回前 7 个基础光效可改四灯颜色",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        ColorPicker picker = new ColorPicker(this, cols[i], false,
+                new ColorPicker.OnPick() {
+                    @Override public void onPick(int c) {
+                        cols[i] = 0xFF000000 | (c & 0x00FFFFFF);
+                        refreshLamps();
+                        saveState();
+                        refreshPreview();
+                        scheduleApply();
+                    }
+                }, null);
+        picker.show();
+    }
+
+    private void refreshAll() {
+        if (contentRoot == null) return;
+        if (power != null && power.isChecked() != active) power.setChecked(active);
+        syncSliders();
+        refreshStyleCells();
+        refreshLamps();
+        updateValueLabels();
+        refreshPreview();
+        refreshStatus();
+    }
+
+    private void syncSliders() {
+        syncingSliders = true;
+        try {
+            if (speedSlider != null) {
+                int p = Math.max(0, Math.min(2900, periodMs - 100));
+                if (speedSlider.getProgress() != p) speedSlider.setProgress(p);
+                setSliderState(speedSlider, speedText());
+            }
+            if (brightSlider != null) {
+                int p = Math.max(0, Math.min(99, brightness - 1));
+                if (brightSlider.getProgress() != p) brightSlider.setProgress(p);
+                setSliderState(brightSlider, brightness + "%");
+            }
+            if (countSlider != null) {
+                int p = Math.max(0, Math.min(49, count - 1));
+                if (countSlider.getProgress() != p) countSlider.setProgress(p);
+                setSliderState(countSlider, forever ? "持续循环" : (count + " 次"));
+            }
+        } finally {
+            syncingSliders = false;
+        }
+        syncCountControls();
+    }
+
+    private void syncCountControls() {
+        if (countSlider != null) {
+            countSlider.setEnabled(!forever);
+            countSlider.setAlpha(forever ? 0.4f : 1f);
+        }
+        if (foreverBtn != null) {
+            styleChip(foreverBtn, forever);
+            foreverBtn.setContentDescription(forever ? "持续循环，已开启" : "持续循环，已关闭");
+        }
+    }
+
+    private void refreshStyleCells() {
+        for (int i = 0; i < styleCells.size(); i++) {
+            LinearLayout cell = styleCells.get(i);
+            Object tag = cell.getTag();
+            if (!(tag instanceof Integer)) continue;
+            boolean on = ((Integer) tag).intValue() == style;
+            Drawable cur = cell.getBackground();
+            GradientDrawable bg;
+            if (cur instanceof GradientDrawable) bg = (GradientDrawable) cur;
+            else {
+                bg = new GradientDrawable();
+                bg.setCornerRadius(ui.dp(16));
+                cell.setBackground(bg);
+            }
+            bg.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
+            if (on) {
+                bg.setColors(new int[]{Ui.SELECT_A, Ui.SELECT_B});
+                bg.setStroke(ui.dp(1.4f), Ui.PINK);
+            } else {
+                bg.setColors(new int[]{Ui.INSET, Ui.INSET});
+                bg.setStroke(ui.dp(1), Ui.HAIRLINE);
+            }
+            if (cell.isSelected() != on) cell.setSelected(on);
+            if (Build.VERSION.SDK_INT >= 30) {
+                cell.setStateDescription(on ? "当前选中" : "");
+            }
+            TextView n = (TextView) cell.getChildAt(0);
+            int nameColor = on ? 0xFFFFFFFF : Ui.TEXT;
+            if (n != null && n.getCurrentTextColor() != nameColor) n.setTextColor(nameColor);
+            if (cell.getChildCount() > 1 && cell.getChildAt(1) instanceof TextView) {
+                TextView d = (TextView) cell.getChildAt(1);
+                int descColor = on ? 0xCCFFFFFF : Ui.FAINT;
+                if (d.getCurrentTextColor() != descColor) d.setTextColor(descColor);
+            }
+        }
+    }
+
+    private void refreshLamps() {
+        if (lampRow == null) return;
+        boolean ready = true;
+        for (int i = 0; i < 4; i++) if (lampDots[i] == null) ready = false;
+        if (!ready) {
+            buildLamps();
+            return;
+        }
+        int[] shown = styleColorsShown();
+        for (int pos = 0; pos < 4; pos++) {
+            int idx = LAMP_DISPLAY_ORDER[pos];
+            ui.applyLampDot(lampDots[pos], pos, shown[idx], false, false);
+            lampDots[pos].setContentDescription(LAMP_POSITION_NAME[pos]
+                    + (isCustomStyle(style) ? "灯模板配色"
+                    : (style >= BinderPresets.FIXED_START ? "灯固定配色" : "灯颜色")));
+        }
+        if (preview != null) preview.setState(shown, styleBrightShown(),
+                previewMode(), stylePreviewPeriod(), 0);
+    }
+
+    private int[] styleColorsShown() {
+        if (isCustomStyle(style)) {
+            return BinderCustom.previewColors(customTpl[styleSlot(style)].segs);
+        }
+        return BinderPresets.colorsForStyle(style, cols);
+    }
+
+    private int[] styleBrightShown() {
+        if (isCustomStyle(style)) {
+            int b = customTpl[styleSlot(style)].segs.get(0).brightness;
+            return new int[]{b, b, b, b};
+        }
+        for (int i = 0; i < 4; i++) bright[i] = brightness;
+        return bright;
+    }
+
+    private int stylePreviewPeriod() {
+        if (isCustomStyle(style)) {
+            return BinderCustom.previewPeriod(customTpl[styleSlot(style)].segs);
+        }
+        return periodMs;
+    }
+
+    private void updateValueLabels() {
+        if (currentStyle != null) {
+            String s = styleName(style);
+            if (!TextUtils.equals(currentStyle.getText(), s)) currentStyle.setText(s);
+        }
+        if (speedVal != null) {
+            String s = speedText();
+            if (!TextUtils.equals(speedVal.getText(), s)) speedVal.setText(s);
+        }
+        if (brightVal != null) {
+            String s = brightness + "%";
+            if (!TextUtils.equals(brightVal.getText(), s)) brightVal.setText(s);
+        }
+        if (countVal != null) {
+            String s = forever ? "持续循环" : (count + " 次");
+            if (!TextUtils.equals(countVal.getText(), s)) countVal.setText(s);
+        }
+    }
+
+    private String speedText() {
+        return String.format(java.util.Locale.CHINA, "周期 %.1f 秒", periodMs / 1000f);
+    }
+
+    private String previewCapText() {
+        if (!active) return "已关闭 · 光环熄灭";
+        if (isCustomStyle(style)) {
+            return styleName(style) + " · 自制模板" + (forever ? " · 持续循环" : "");
+        }
+        return styleName(style) + " · " + speedText()
+                + (forever ? " · 持续循环" : " · 循环 " + count + " 次");
+    }
+
+    private int previewMode() {
+        if (!active) return 11;
+        if (isCustomStyle(style)) {
+            return BinderCustom.previewMode(customTpl[styleSlot(style)].segs);
+        }
+        return BinderPresets.PREVIEW_MODES[BinderPresets.clampStyle(style)];
+    }
+
+    private void refreshPreview() {
+        int[] shown = styleColorsShown();
+        int[] shownBright = styleBrightShown();
+        if (preview != null) preview.setState(shown, shownBright, previewMode(),
+                stylePreviewPeriod(), 0);
+        if (previewCap != null) previewCap.setText(previewCapText());
+    }
+
+    private void refreshStatus() {
+        if (statusText == null || statusDotBg == null) return;
+        String label;
+        int color;
+        if (!active) {
+            label = "未点亮";
+            color = Ui.FAINT;
+        } else if (BinderService.isRunning()) {
+            label = "运行中";
+            color = Ui.GREEN;
+        } else {
+            label = "连接中";
+            color = Ui.WARN;
+        }
+        if (!TextUtils.equals(statusText.getText(), label)) statusText.setText(label);
+        statusText.setTextColor(color);
+        statusDotBg.setColor(color);
+    }
+
+    private void updatePreviewAnimation() {
+        if (preview == null) return;
+        boolean visible = activityResumed && preview.getGlobalVisibleRect(previewRect);
+        preview.setHostResumed(visible);
+    }
+
+    // ---------------- 入场 ----------------
+
+    private void prepareEntranceAnimation(boolean allow) {
+        if (!allow || !ValueAnimator.areAnimatorsEnabled()) return;
+        if (contentRoot == null || preview == null
+                || brandTitle == null || brandSubtitle == null
+                || brandStatusChip == null || settingsBtn == null
+                || entrancePreviewCard == null || previewCap == null
+                || entrancePowerCard == null || entranceEffectCard == null) {
+            return;
+        }
+        entranceRunning = true;
+        contentRoot.setAlpha(0f);
+        setEntranceStart(brandTitle, 14f, 0.94f);
+        setEntranceStart(brandSubtitle, 12f, 0.98f);
+        setEntranceStart(brandStatusChip, 10f, 0.92f);
+        setEntranceStart(settingsBtn, 14f, 0.97f);
+        setEntranceStart(previewCap, 10f, 1f);
+        setEntranceStart(entrancePowerCard, 28f, 0.965f);
+        setEntranceStart(entranceEffectCard, 36f, 0.972f);
+        entrancePreviewCard.setAlpha(0f);
+        entrancePreviewCard.setTranslationY(ui.dp(34));
+        entrancePreviewCard.setScaleX(0.90f);
+        entrancePreviewCard.setScaleY(0.90f);
+        prepareEntranceChildren(effectEntranceChildren, entranceEffectCard);
+        entrancePreDraw = new ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                if (entrancePreDraw != null) {
+                    ViewTreeObserver vto = contentRoot != null
+                            ? contentRoot.getViewTreeObserver() : null;
+                    if (vto != null && vto.isAlive()) vto.removeOnPreDrawListener(entrancePreDraw);
+                    entrancePreDraw = null;
+                }
+                startEntranceAnimation();
+                return true;
+            }
+        };
+        contentRoot.getViewTreeObserver().addOnPreDrawListener(entrancePreDraw);
+    }
+
+    private void setEntranceStart(View v, float offsetDp, float scale) {
+        if (v == null) return;
+        v.setAlpha(0f);
+        v.setTranslationY(ui.dp(offsetDp));
+        v.setScaleX(scale);
+        v.setScaleY(scale);
+    }
+
+    private void prepareEntranceChildren(List<EntranceChild> out, View card) {
+        out.clear();
+        if (!(card instanceof ViewGroup)) return;
+        ViewGroup group = (ViewGroup) card;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child == null || child.getVisibility() != View.VISIBLE) continue;
+            out.add(new EntranceChild(child));
+            child.setAlpha(0f);
+            child.setTranslationY(ui.dp(8));
+        }
+    }
+
+    private void startEntranceAnimation() {
+        if (!entranceRunning) return;
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            finishEntranceAnimation();
+            return;
+        }
+        if (contentRoot != null) {
+            contentRoot.animate().alpha(1f).setDuration(360L)
+                    .setInterpolator(new DecelerateInterpolator(1.8f)).start();
+        }
+        animateEntranceView(brandTitle, 50L, 620L, ENTRANCE_HEADER_SPRING);
+        animateEntranceView(brandSubtitle, 150L, 520L, ENTRANCE_CARD_SPRING);
+        animateEntranceView(brandStatusChip, 330L, 460L, ENTRANCE_CARD_SPRING);
+        animateEntranceView(settingsBtn, 280L, 520L, ENTRANCE_CARD_SPRING);
+
+        if (entrancePreviewCard != null) {
+            entrancePreviewCard.animate().alpha(1f).translationY(0f)
+                    .scaleX(1f).scaleY(1f)
+                    .setStartDelay(240L).setDuration(1040L)
+                    .setInterpolator(ENTRANCE_PREVIEW_SPRING)
+                    .withEndAction(new Runnable() {
+                        @Override public void run() {
+                            settlePreviewEntrance();
+                        }
+                    }).start();
+        }
+        if (preview != null) preview.playLightsEntrance(400L);
+        animateEntranceView(previewCap, 980L, 520L, ENTRANCE_CARD_SPRING);
+        animateEntranceView(entrancePowerCard, 1060L, 680L, ENTRANCE_CARD_SPRING);
+        animateEntranceView(entranceEffectCard, 1270L, 760L, ENTRANCE_CARD_SPRING);
+        animateEntranceChildren(effectEntranceChildren, 1410L, 30L, 360L);
+    }
+
+    private void settlePreviewEntrance() {
+        if (!entranceRunning || entrancePreviewCard == null) return;
+        entrancePreviewCard.animate()
+                .scaleX(0.988f).scaleY(0.988f).translationY(ui.dp(2))
+                .setDuration(150L)
+                .setInterpolator(new DecelerateInterpolator(2f))
+                .withEndAction(new Runnable() {
+                    @Override public void run() {
+                        if (!entranceRunning || entrancePreviewCard == null) return;
+                        entrancePreviewCard.animate()
+                                .scaleX(1f).scaleY(1f).translationY(0f)
+                                .setDuration(480L)
+                                .setInterpolator(ENTRANCE_PREVIEW_RECOVER).start();
+                    }
+                }).start();
+    }
+
+    private void animateEntranceView(View v, long delay, long duration, Interpolator interpolator) {
+        if (v == null) return;
+        v.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+                .setStartDelay(delay).setDuration(duration)
+                .setInterpolator(interpolator).start();
+    }
+
+    private void animateEntranceChildren(List<EntranceChild> children, long firstDelay,
+                                         long step, long duration) {
+        for (int i = 0; i < children.size(); i++) {
+            EntranceChild child = children.get(i);
+            child.view.animate().alpha(child.alpha).translationY(child.translationY)
+                    .setStartDelay(firstDelay + i * step).setDuration(duration)
+                    .setInterpolator(ENTRANCE_DETAIL_INTERPOLATOR).start();
+        }
+    }
+
+    private void finishEntranceAnimation() {
+        if (entrancePreDraw != null) {
+            ViewTreeObserver vto = contentRoot != null
+                    ? contentRoot.getViewTreeObserver() : null;
+            if (vto != null && vto.isAlive()) vto.removeOnPreDrawListener(entrancePreDraw);
+            entrancePreDraw = null;
+        }
+        if (!entranceRunning) return;
+        entranceRunning = false;
+        View[] views = {
+                contentRoot, entranceHeader, brandTitle, brandSubtitle, brandStatusChip,
+                settingsBtn, entrancePreviewCard, previewCap,
+                entrancePowerCard, entranceEffectCard
+        };
+        for (View v : views) {
+            if (v == null) continue;
+            v.animate().cancel();
+            v.setAlpha(1f);
+            v.setTranslationY(0f);
+            v.setScaleX(1f);
+            v.setScaleY(1f);
+        }
+        for (EntranceChild child : effectEntranceChildren) {
+            child.view.animate().cancel();
+            child.view.setAlpha(child.alpha);
+            child.view.setTranslationY(child.translationY);
+        }
+        effectEntranceChildren.clear();
+        if (preview != null) preview.finishLightsEntrance();
+    }
+
+    // ---------------- 小工具 ----------------
+
+    private void attachTap(View v, int level) {
+        Fx.pressable(v, level, Fx.STYLE_BUTTON);
+    }
+
+    private void attachCardTap(View v, int level) {
+        Fx.pressable(v, level, Fx.STYLE_CARD);
+    }
+
+    private void attachSmallTap(View v, int level) {
+        Fx.pressable(v, level, Fx.STYLE_SMALL);
+    }
+
+    private void tick() {
+        long now = System.currentTimeMillis();
+        if (now - lastTickAt < 70) return;
+        lastTickAt = now;
+        Haptics.tap(this, Haptics.LIGHT);
+    }
+
+    private static void setSliderState(View v, CharSequence text) {
+        if (v != null && Build.VERSION.SDK_INT >= 30) v.setStateDescription(text);
+    }
+
+    private void registerStateReceiver() {
+        if (receiverRegistered) return;
+        IntentFilter f = new IntentFilter(BinderService.ACTION_STATE);
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(stateReceiver, f, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(stateReceiver, f);
+        }
+        receiverRegistered = true;
+    }
+
+    private void unregisterStateReceiver() {
+        if (!receiverRegistered) return;
+        try {
+            unregisterReceiver(stateReceiver);
+        } catch (Throwable ignored) {
+        }
+        receiverRegistered = false;
+    }
+
+    private static final Interpolator ENTRANCE_HEADER_SPRING =
+            new SpringInterpolator(0.68f, 0.9f);
+    private static final Interpolator ENTRANCE_PREVIEW_SPRING =
+            new SpringInterpolator(0.52f, 1.0f);
+    private static final Interpolator ENTRANCE_PREVIEW_RECOVER =
+            new SpringInterpolator(0.58f, 0.85f);
+    private static final Interpolator ENTRANCE_CARD_SPRING =
+            new SpringInterpolator(0.62f, 0.95f);
+    private static final Interpolator ENTRANCE_DETAIL_INTERPOLATOR =
+            new DecelerateInterpolator(1.6f);
+
+    private static final class EntranceChild {
+        final View view;
+        final float alpha;
+        final float translationY;
+
+        EntranceChild(View v) {
+            view = v;
+            alpha = v.getAlpha();
+            translationY = v.getTranslationY();
+        }
+    }
+
+    private static final class SpringInterpolator implements Interpolator {
+        private final double zeta;
+        private final double omega;
+        private final double omegaD;
+        private final double tail;
+
+        SpringInterpolator(float zeta, float cycles) {
+            this.zeta = zeta;
+            double w = 2.0 * Math.PI * cycles;
+            this.omega = w;
+            this.omegaD = w * Math.sqrt(1.0 - zeta * zeta);
+            this.tail = 1.0 - Math.exp(-zeta * w)
+                    * (Math.cos(omegaD) + zeta / Math.sqrt(1.0 - zeta * zeta)
+                    * Math.sin(omegaD));
+        }
+
+        @Override public float getInterpolation(float input) {
+            if (input <= 0f) return 0f;
+            if (input >= 1f) return 1f;
+            double t = input;
+            double v = 1.0 - Math.exp(-zeta * omega * t)
+                    * (Math.cos(omegaD * t)
+                    + (zeta * omega / omegaD) * Math.sin(omegaD * t));
+            return (float) (v / tail);
+        }
+    }
+
+    private abstract static class SimpleSeek implements SeekBar.OnSeekBarChangeListener {
+        @Override public void onStartTrackingTouch(SeekBar s) {
+        }
+
+        @Override public void onStopTrackingTouch(SeekBar s) {
+        }
+    }
+}

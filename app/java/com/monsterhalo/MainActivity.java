@@ -1,11 +1,10 @@
 /*
  * 玩机小白，有漏洞勿喷。
- * Monster Halo 光环控制台 —— iQOO 13（V2408A）/ iQOO 15（V2505A，理论适配）
+ * Monster Halo 光环控制台 —— iQOO 13（V2408A）
  * 已验证于 Android 17 / PD2408D_A_17.2.13.3.W10；
  * Android 15 / OOS5 的 304 字节路径按 PD2408_A_15.0.26.6.W10.V000L1 全量包静态核对，尚未真机实测；
  * Android 16 / OOS6 的 304 字节适配由抖音 @抉择 在 PD2408D_A_16.1.15.3.W10 上实测，其它版本未测试。
- * iQOO 15 仅按海外版 OOS6 全量包做接口静态核对，未在任何 iQOO 15 真机上测试；
- * 后盖预览仍沿用 iQOO 13 示意。
+ * 后盖预览为 iQOO 13 示意。
  */
 package com.monsterhalo;
 
@@ -35,16 +34,22 @@ import android.os.PersistableBundle;
 import android.os.SystemClock;
 import android.text.SpannableString;
 import android.text.Spanned;
+import android.text.Editable;
 import android.text.InputFilter;
+import android.text.InputType;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.RelativeSizeSpan;
 import android.transition.AutoTransition;
 import android.transition.TransitionManager;
 import android.view.Gravity;
 import android.view.DragEvent;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -83,24 +88,42 @@ public class MainActivity extends Activity {
 
     // ---- 模式表 ----
     private static final int[] EFF_MODE = StageCodec.PRESET_MODES;
-    private static final String[] EFF_NAME = {"常亮", "呼吸", "心跳", "脉冲", "闪烁", "流光", "跑马", "关闭"};
-    private static final String[] EFF_DESC = {"恒亮", "明暗", "双跳", "闪光", "频闪", "相位", "绕圈", "全灭"};
+    private static final String[] EFF_NAME = {
+            "常亮", "呼吸", "脉冲", "闪烁", "流光", "跑马",
+            "频闪", "追逐", "双闪", "方波", "彗星", "交替",
+            "潮汐", "星火", "涟漪", "萤火", "极光", "星环", "月相",
+            "旋涡", "浪涌", "幻影", "风铃", "关闭"
+    };
+    private static final String[] EFF_DESC = {
+            "恒亮", "官方同款", "闪光", "快闪", "相位", "绕圈",
+            "官方同款", "官方同款", "官方同款", "官方同款", "官方同款", "官方同款",
+            "自研", "自研", "自研", "自研", "自研", "自研", "自研",
+            "自研", "自研", "自研", "自研",
+            "全灭"
+    };
+    private static final int PRESET_LIBRARY_VERSION = 5;
+    private static final String KEY_PRESET_LIBRARY_VERSION = "preset_library_version";
 
-    // 当前这条控制通路真正能用的底层灯效是 Type 0–6；7–10 只会置灰。
-    // 这些编号不是官方 WorkMode 编号；界面按实际下发的效果显示名字。
-    private static final int WORK_MODE_USABLE_MAX = 6;
+    // 312 直接下发的底层类型：0–6 可用（4 套引擎成对），7/8 驱动空操作，7–10 置灰。
+    private static final int WORK_MODE_USABLE_MAX = StageCodec.WORK_TYPE_MAX;
     // 颜色区从左到右四个位置对应的灯位。
     private static final String[] LAMP_POSITION_NAME = {"左上", "右上", "左下", "右下"};
     // 颜色区显示顺序：前两颗的球互换，编号仍按从左到右 1、2、3、4。
     private static final int[] LAMP_DISPLAY_ORDER = {1, 0, 2, 3};
-    private static final String[] WORK_MODE_EFFECT_NAME = {
-            "常亮", "呼吸", "呼吸循环", "呼吸", "跑马循环", "流光", "流光循环"
-    };
     // App 里默认叫 Type 0…Type 10，名字可自定义；编号原样下发。
     private final String[] workModeNames = {
             "Type 0", "Type 1", "Type 2", "Type 3", "Type 4", "Type 5",
             "Type 6", "Type 7", "Type 8", "Type 9", "Type 10"
     };
+    // 预设模块可以起别名；没有别名时仍用 EFF_NAME。
+    private final String[] presetNames = new String[32];
+    // 用户自制光效（mode 32–39）：名字 + 四灯 [亮起,保持,熄灭,等待,相位偏移] 百分比。
+    private final String[] customFxNames = new String[StageCodec.CUSTOM_MODE_COUNT];
+    private final int[][][] customFxShape = new int[StageCodec.CUSTOM_MODE_COUNT][4][5];
+    private final boolean[] customFxOn = new boolean[StageCodec.CUSTOM_MODE_COUNT];
+    // 开发者模式「自定义 Ultra！」（mode 40–47）：完整 312/304 字段。
+    private final UltraCodec.Fx[] customPlus = new UltraCodec.Fx[StageCodec.CUSTOM_PLUS_COUNT];
+    private final String[] customPlusNames = new String[StageCodec.CUSTOM_PLUS_COUNT];
     // 每个官方 type 可以有一份独立的四灯时序；保存后成为效果区里的自定义模块。
     private static final int[] WORK_TIMING_DEFAULT = StageCodec.WORK_TIMING_DEFAULT;
     private final int[][][] workTiming = new int[11][4][5];
@@ -207,6 +230,7 @@ public class MainActivity extends Activity {
             new ArrayList<EntranceChild>();
     private ViewTreeObserver.OnPreDrawListener entrancePreDraw;
     private boolean entranceRunning;
+    private Runnable entranceEnd;
     private static final String MODULE_DRAG_LABEL = "MonsterHaloModule";
     private boolean moduleDragging;
     private String moduleDragToken;
@@ -243,6 +267,7 @@ public class MainActivity extends Activity {
     private LinearLayout connectRow;
     private TextView connectBtn;
     private TextView redeployBtn;
+    private TextView settingsBtn;
     private TextView stopBtn;
     private TextView packBtn;
     private AlertDialog typeDevDialog;
@@ -262,6 +287,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        // 直接通过内部入口/旧任务栈拉起根界面时，仍以已保存的控制方式为准。
+        if (!ModeStore.ROOT.equals(ModeStore.getMode(this))) {
+            ModeStore.open(this, ModeStore.getMode(this));
+            return;
+        }
         Ui.applyTheme(this);
         Ui.applySystemBars(this);
         ui = new Ui(this);
@@ -527,24 +557,23 @@ public class MainActivity extends Activity {
         }
         String model = Build.MODEL == null ? "" : Build.MODEL;
         String upperModel = model.toUpperCase();
-        boolean isIqoo15 = upperModel.contains("V2505A");
-        if (!upperModel.contains("V2408A") && !isIqoo15) {
+        boolean knownModel = upperModel.contains("V2408A") || upperModel.contains("V2505A");
+        if (!knownModel) {
             showDialog(new AlertDialog.Builder(this)
                     .setTitle("不支持的机型")
-                    .setMessage("只支持 iQOO 13（V2408A）/ iQOO 15（V2505A，理论适配）。\n当前机型：" + model + "\n已取消启动。")
+                    .setMessage("当前版本已验证的机型是 iQOO 13（V2408A）。\n当前机型：" + model + "\n已取消启动。")
                     .setPositiveButton("知道了", null));
             return;
         }
-        if (isIqoo15) {
+        if (upperModel.contains("V2505A")) {
             showDialog(new AlertDialog.Builder(this)
-                    .setTitle("iQOO 15 理论适配，未真机测试")
-                    .setMessage("这版对 iQOO 15（V2505A）的支持仅通过海外版 OOS6 全量包反推，"
-                            + "没有在任何一台 iQOO 15 真机上测试过。\n\n"
-                            + "4 灯顺序、312 字节命令、亮度、vlight 线程数和官方命令拦截都可能在真机上有差异。\n\n"
-                            + "仍要启动吗？")
-                    .setPositiveButton("仍要启动", new DialogInterface.OnClickListener() {
-                        @Override
-                        public void onClick(DialogInterface d, int w) {
+                    .setTitle("iQOO 15 仅有理论适配")
+                    .setMessage("当前机型：" + model + "\n"
+                            + "目前只有海外 OOS6 全量包的静态反推，理论可行；\n"
+                            + "尚未在任何 iQOO 15 真机验证，不构成真机保证。\n"
+                            + "仍要尝试启动 Root 执行器吗？")
+                    .setPositiveButton("继续", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int w) {
                             checkSystemAndStart();
                         }
                     })
@@ -554,7 +583,7 @@ public class MainActivity extends Activity {
         checkSystemAndStart();
     }
 
-    /** 机型确认后，再检查 Android 版本，避免 iQOO 15 的理论适配提示被系统版本提示盖住。 */
+    /** 机型确认后，再检查 Android 版本。 */
     private void checkSystemAndStart() {
         String release = Build.VERSION.RELEASE == null ? "?" : Build.VERSION.RELEASE;
         int sdk = Build.VERSION.SDK_INT;
@@ -607,6 +636,7 @@ public class MainActivity extends Activity {
         advancedPeriodValue = null;
         stopBtn = null;
         packBtn = null;
+        settingsBtn = null;
         dotBg = null;
         lastDotColor = Integer.MIN_VALUE;
         ScrollView sv = new ScrollView(this);
@@ -671,7 +701,24 @@ public class MainActivity extends Activity {
             }
         });
         attachTap(redeployBtn, Haptics.MEDIUM);
-        root.addView(redeployBtn, ui.lp(-1, ui.dp(48), 0, 10));
+        LinearLayout topActions = new LinearLayout(this);
+        topActions.setOrientation(LinearLayout.HORIZONTAL);
+        topActions.addView(redeployBtn,
+                new LinearLayout.LayoutParams(0, ui.dp(48), 1f));
+        settingsBtn = ui.chip("设置", false);
+        settingsBtn.setTextSize(13f);
+        settingsBtn.setContentDescription("设置，更改控制方式");
+        settingsBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, SettingsActivity.class));
+            }
+        });
+        attachTap(settingsBtn, Haptics.MEDIUM);
+        LinearLayout.LayoutParams settingsLp =
+                new LinearLayout.LayoutParams(ui.dp(86), ui.dp(48));
+        settingsLp.leftMargin = ui.dp(8);
+        topActions.addView(settingsBtn, settingsLp);
+        root.addView(topActions, ui.lp(-1, ui.dp(48), 0, 10));
 
         root.addView(connectBar(), ui.lp(-1, -2, 0, 10));
         entrancePreviewCard = previewCard();
@@ -731,20 +778,13 @@ public class MainActivity extends Activity {
         LinearLayout foot = new LinearLayout(this);
         foot.setOrientation(LinearLayout.VERTICAL);
         foot.setGravity(Gravity.CENTER);
-        boolean isIqoo15 = Build.MODEL != null && Build.MODEL.toUpperCase().contains("V2505A");
-        TextView ft0 = ui.text("适用于 iQOO 13（V2408A）/ iQOO 15（V2505A 理论适配）", 10.5f, Ui.FAINT);
+        TextView ft0 = ui.text("已验证于 iQOO 13（V2408A）", 10.5f, Ui.FAINT);
         ft0.setGravity(Gravity.CENTER);
         foot.addView(ft0);
 
         TextView ft1 = ui.text("Android 15（OOS5）/ 16（OOS6 · @抉择 实测）/ 17（OOS7）已适配", 10f, Ui.FAINT);
         ft1.setGravity(Gravity.CENTER);
         foot.addView(ft1, ui.lp(-1, -2, 3, 0));
-
-        if (isIqoo15) {
-            TextView ftTest = ui.text("iQOO 15 仅通过全量包反推，未在任何真机测试；预览沿用 iQOO 13 示意", 10f, Ui.FAINT);
-            ftTest.setGravity(Gravity.CENTER);
-            foot.addView(ftTest, ui.lp(-1, -2, 3, 0));
-        }
 
         TextView ft = ui.text("灯效由后盖硬件直驱，App 只下参数", 10.5f, Ui.FAINT);
         ft.setGravity(Gravity.CENTER);
@@ -766,6 +806,7 @@ public class MainActivity extends Activity {
                 || entranceEffectCard == null
                 || entranceStageCard == null || previewCap == null
                 || tourBtn == null || advToggle == null || redeployBtn == null
+                || settingsBtn == null
                 || brandTitle == null || brandSubtitle == null
                 || brandStatusChip == null) {
             return;
@@ -778,6 +819,7 @@ public class MainActivity extends Activity {
         setEntranceStart(brandSubtitle, 12f, 0.98f);
         setEntranceStart(brandStatusChip, 10f, 0.92f);
         setEntranceStart(redeployBtn, 14f, 0.97f);
+        setEntranceStart(settingsBtn, 14f, 0.97f);
         setEntranceStart(previewCap, 10f, 1f);
         setEntranceStart(entrancePowerCard, 28f, 0.965f);
         setEntranceStart(entranceModeCard, 30f, 0.968f);
@@ -843,6 +885,7 @@ public class MainActivity extends Activity {
         animateEntranceView(brandSubtitle, 150L, 520L, ENTRANCE_CARD_SPRING);
         animateEntranceView(brandStatusChip, 330L, 460L, ENTRANCE_CARD_SPRING);
         animateEntranceView(redeployBtn, 280L, 520L, ENTRANCE_CARD_SPRING);
+        animateEntranceView(settingsBtn, 280L, 520L, ENTRANCE_CARD_SPRING);
 
         // 第二幕：预览卡先落位，灯环再亮，最后回落到实际灯效。
         if (entrancePreviewCard != null) {
@@ -868,6 +911,17 @@ public class MainActivity extends Activity {
         animateEntranceChildren(stageEntranceChildren, 1590L, 38L, 360L);
         animateEntranceView(tourBtn, 1720L, 520L, ENTRANCE_CARD_SPRING);
         animateEntranceView(advToggle, 1830L, 520L, ENTRANCE_CARD_SPRING);
+        if (entranceEnd != null) uiThread.removeCallbacks(entranceEnd);
+        entranceEnd = new Runnable() {
+            @Override public void run() {
+                entranceEnd = null;
+                if (!entranceRunning) return;
+                entranceRunning = false;
+                syncRootBusyUi();
+                syncHealthPackUi();
+            }
+        };
+        uiThread.postDelayed(entranceEnd, 2400L);
     }
 
     /**
@@ -914,11 +968,15 @@ public class MainActivity extends Activity {
             if (vto != null && vto.isAlive()) vto.removeOnPreDrawListener(entrancePreDraw);
             entrancePreDraw = null;
         }
+        if (entranceEnd != null) {
+            uiThread.removeCallbacks(entranceEnd);
+            entranceEnd = null;
+        }
         if (!entranceRunning) return;
         entranceRunning = false;
         View[] views = {
                 contentRoot, entranceHeader, brandTitle, brandSubtitle, brandStatusChip,
-                redeployBtn, entrancePreviewCard, previewCap,
+                redeployBtn, settingsBtn, entrancePreviewCard, previewCap,
                 entrancePowerCard, entranceModeCard, entranceEffectCard, entranceStageCard,
                 tourBtn, advToggle
         };
@@ -933,6 +991,8 @@ public class MainActivity extends Activity {
         restoreEntranceChildren(effectEntranceChildren);
         restoreEntranceChildren(stageEntranceChildren);
         if (preview != null) preview.finishLightsEntrance();
+        syncRootBusyUi();
+        syncHealthPackUi();
     }
 
     private void restoreEntranceChildren(List<EntranceChild> children) {
@@ -960,7 +1020,7 @@ public class MainActivity extends Activity {
         brandTitle = t;
         left.addView(t);
 
-        TextView sub = ui.text("iQOO 13 / 15 · 把光环的控制权还给用户", 11.5f, Ui.SUB);
+        TextView sub = ui.text("iQOO 13 · 把光环的控制权还给用户", 11.5f, Ui.SUB);
         sub.setLetterSpacing(0.04f);
         brandSubtitle = sub;
         left.addView(sub, ui.lp(-2, -2, 3, 0));
@@ -1908,7 +1968,38 @@ public class MainActivity extends Activity {
         attachTap(plus, Haptics.MEDIUM);
         card.addView(plus, ui.lp(-1, ui.dp(46), 8, 0));
 
-        TextView moduleHint = ui.text("长按拖动排序 · 拖到底部删除", 10f, Ui.FAINT);
+        TextView customFxBtn = ui.chip("自定义 Plus", false);
+        customFxBtn.setTextSize(12.5f);
+        customFxBtn.setContentDescription("自定义 Plus，打开自定义灯效编辑器");
+        customFxBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                showCustomFxManager();
+            }
+        });
+        attachTap(customFxBtn, Haptics.LIGHT);
+        card.addView(customFxBtn, ui.lp(-1, ui.dp(40), 8, 0));
+
+        SpannableString ultraLabel = new SpannableString("自定义 Ultra！\n开发者模式");
+        int ultraSub = ultraLabel.toString().indexOf('\n') + 1;
+        ultraLabel.setSpan(new RelativeSizeSpan(0.72f), ultraSub, ultraLabel.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        ultraLabel.setSpan(new ForegroundColorSpan(Ui.FAINT), ultraSub, ultraLabel.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        TextView customPlusBtn = ui.chip("", false);
+        customPlusBtn.setText(ultraLabel);
+        customPlusBtn.setTextSize(12.5f);
+        customPlusBtn.setGravity(Gravity.CENTER);
+        customPlusBtn.setLineSpacing(ui.dp(1), 1f);
+        customPlusBtn.setContentDescription("自定义 Ultra！，开发者模式");
+        customPlusBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                showCustomPlusManager();
+            }
+        });
+        attachTap(customPlusBtn, Haptics.LIGHT);
+        card.addView(customPlusBtn, ui.lp(-1, ui.dp(54), 8, 0));
+
+        TextView moduleHint = ui.text("长按拖动排序 · 长按不动改名 · 拖到底部删除", 10f, Ui.FAINT);
         moduleHint.setGravity(Gravity.CENTER);
         card.addView(moduleHint, ui.lp(-1, -2, 6, 0));
         if (chargeEditActive) moduleHint.setVisibility(View.GONE);
@@ -1933,7 +2024,7 @@ public class MainActivity extends Activity {
                 periodMs = progress + 300;
                 syncPeriodControls();
                 speedVal.setText(speedLabel());
-                if (preview != null) preview.setState(cols, bright, mode, periodMs, lampOffMask);
+                applyPreviewState();
                 if (previewCap != null) previewCap.setText(capText());
                 save();
             }
@@ -1990,13 +2081,829 @@ public class MainActivity extends Activity {
                 for (int i = 0; i < 4; i++) bright[i] = brightAll;
                 if (brightVal != null) brightVal.setText(brightAll + "%");
                 setSliderState(s, brightAll + "%");
-                if (preview != null) preview.setState(cols, bright, mode, periodMs, lampOffMask);
+                applyPreviewState();
                 save();
             }
         });
         card.addView(bs, ui.lp(-1, -2, 8, 0));
 
         return card;
+    }
+
+    // ---------------- 自定义 Plus ----------------
+
+    private int firstFreeCustomSlot() {
+        for (int i = 0; i < customFxOn.length; i++) if (!customFxOn[i]) return i;
+        return -1;
+    }
+
+    private String customShapeSummary(int slot) {
+        int[][] sh = customFxShape[slot];
+        return "亮起 " + sh[0][0] + "% · 保持 " + sh[0][1] + "% · 熄灭 " + sh[0][2]
+                + "% · 等待 " + sh[0][3] + "% · 相位 "
+                + sh[0][4] + "/" + sh[1][4] + "/" + sh[2][4] + "/" + sh[3][4] + "%";
+    }
+
+    private void showCustomFxManager() {
+        if (chargeEditActive || isFinishing() || isDestroyed()) return;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(6));
+
+        TextView notice = ui.text(
+                "用四段亮度曲线（亮起 / 保持 / 熄灭 / 等待）加四灯相位错开，"
+                        + "做出自己的灯效。颜色跟随主界面的四灯颜色，速度跟随上方速度滑杆。",
+                11.5f, Ui.SUB);
+        notice.setLineSpacing(0, 1.1f);
+        notice.setBackground(ui.round(Ui.CARD_HI, 14));
+        notice.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
+        box.addView(notice);
+
+        for (int slot = 0; slot < customFxOn.length; slot++) {
+            if (!customFxOn[slot]) continue;
+            final int s = slot;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(ui.dp(12), ui.dp(9), ui.dp(12), ui.dp(9));
+            row.setBackground(ui.round(Ui.INSET, 14));
+            TextView name = ui.text(customFxName(slot), 13.5f, Ui.TEXT);
+            name.setTypeface(Ui.MEDIUM);
+            row.addView(name);
+            TextView sum = ui.text(customShapeSummary(slot), 10f, Ui.FAINT);
+            sum.setSingleLine(true);
+            sum.setEllipsize(TextUtils.TruncateAt.END);
+            row.addView(sum, ui.lp(-1, -2, 4, 0));
+            attachCardTap(row, Haptics.LIGHT);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    managerDismissAndEdit(s);
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = ui.dp(8);
+            box.addView(row, lp);
+        }
+
+        TextView add = ui.chip("新建自定义 Plus", true);
+        add.setTextSize(13f);
+        add.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                int slot = firstFreeCustomSlot();
+                if (slot < 0) {
+                    Toast.makeText(MainActivity.this, "最多保存 8 个自定义 Plus", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (customMgrDialog != null) {
+                    customMgrDialog.dismiss();
+                    customMgrDialog = null;
+                }
+                openCustomFxEditor(slot);
+            }
+        });
+        attachTap(add, Haptics.MEDIUM);
+        LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(-1, ui.dp(40));
+        addLp.topMargin = ui.dp(12);
+        box.addView(add, addLp);
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
+        AlertDialog d = new AlertDialog.Builder(this)
+                .setTitle("自定义 Plus")
+                .setView(sv)
+                .setNegativeButton("关闭", null)
+                .create();
+        customMgrDialog = d;
+        trackDialog(d);
+        d.show();
+        attachDialogButtons(d);
+        d.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(DialogInterface dialog) {
+                if (customMgrDialog == d) customMgrDialog = null;
+            }
+        });
+    }
+
+    private AlertDialog customMgrDialog;
+
+    private void managerDismissAndEdit(int slot) {
+        if (customMgrDialog != null) {
+            customMgrDialog.dismiss();
+            customMgrDialog = null;
+        }
+        openCustomFxEditor(slot);
+    }
+
+    private void openCustomFxEditor(final int slot) {
+        if (chargeEditActive || isFinishing() || isDestroyed()) return;
+        if (slot < 0 || slot >= customFxOn.length) return;
+        final boolean existing = customFxOn[slot];
+        final int[][] shape = new int[4][5];
+        if (existing) {
+            for (int i = 0; i < 4; i++) System.arraycopy(customFxShape[slot][i], 0, shape[i], 0, 5);
+        } else {
+            for (int i = 0; i < 4; i++) {
+                shape[i][0] = 32; shape[i][1] = 15; shape[i][2] = 32; shape[i][3] = 21;
+                shape[i][4] = 0;
+            }
+        }
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(4));
+
+        final HaloPreview pv = new HaloPreview(this);
+        pv.setCustomShape(shape);
+        pv.setState(cols, bright, 32 + slot, periodMs, 0);
+        box.addView(pv, new LinearLayout.LayoutParams(-1, ui.dp(150)));
+
+        final EditText nameInput = new EditText(this);
+        nameInput.setSingleLine(true);
+        nameInput.setText(existing ? customFxName(slot) : defaultCustomName(StageCodec.CUSTOM_MODE_START + slot));
+        nameInput.setSelectAllOnFocus(true);
+        nameInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(20)});
+        nameInput.setHint("光效名字（最多 20 字）");
+        nameInput.setHintTextColor(Ui.FAINT);
+        nameInput.setTextSize(14f);
+        nameInput.setTextColor(Ui.TEXT);
+        nameInput.setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8));
+        nameInput.setBackground(ui.round(Ui.INSET, 10));
+        box.addView(nameInput, ui.lp(-1, -2, 8, 0));
+
+        final TextView envTitle = ui.text("亮度曲线（四颗灯共用，按比例分配周期）", 12f, Ui.SUB);
+        box.addView(envTitle, ui.lp(-1, -2, 4, 6));
+        final String[] envNames = {"亮起", "保持", "熄灭", "等待"};
+        final SeekBar[] envBars = new SeekBar[4];
+        final TextView[] envVals = new TextView[4];
+        final SeekBar[] phaseBars = new SeekBar[4];
+        final TextView[] phaseVals = new TextView[4];
+        for (int j = 0; j < 4; j++) {
+            final int idx = j;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            TextView lab = ui.text(envNames[j], 12f, Ui.TEXT);
+            row.addView(lab, new LinearLayout.LayoutParams(ui.dp(44), -2));
+            final TextView val = ui.text(shape[0][j] + "%", 12f, Ui.SUB);
+            row.addView(val, new LinearLayout.LayoutParams(ui.dp(44), -2));
+            final SeekBar bar = ui.slider(100, Math.max(0, Math.min(100, shape[0][idx])), envNames[j]);
+            bar.setOnSeekBarChangeListener(new SimpleSeek() {
+                @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
+                    if (!fromUser) return;
+                    for (int i = 0; i < 4; i++) shape[i][idx] = progress;
+                    val.setText(progress + "%");
+                    pv.setCustomShape(shape);
+                    pv.setState(cols, bright, 32 + slot, periodMs, 0);
+                }
+            });
+            row.addView(bar, new LinearLayout.LayoutParams(0, -2, 1f));
+            box.addView(row, ui.lp(-1, -2, 2, 0));
+            envBars[j] = bar;
+            envVals[j] = val;
+        }
+
+        LinearLayout tplRow = new LinearLayout(this);
+        tplRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[] tplNames = {"呼吸", "彗星", "方波", "涟漪"};
+        final int[][] tplEnv = {
+                {32, 15, 32, 21}, {4, 6, 32, 58}, {20, 50, 20, 50}, {6, 6, 12, 76}
+        };
+        final int[][] tplOff = {
+                {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 13, 25, 38}
+        };
+        for (int t = 0; t < tplNames.length; t++) {
+            final int ti = t;
+            TextView chip = ui.chip(tplNames[t], false);
+            chip.setTextSize(11.5f);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    for (int i = 0; i < 4; i++) {
+                        for (int j = 0; j < 4; j++) shape[i][j] = tplEnv[ti][j];
+                        shape[i][4] = tplOff[ti][i];
+                    }
+                    for (int j = 0; j < 4; j++) {
+                        envBars[j].setProgress(shape[0][j]);
+                        envVals[j].setText(shape[0][j] + "%");
+                    }
+                    for (int q = 0; q < 4; q++) {
+                        int di = LAMP_DISPLAY_ORDER[q];
+                        phaseBars[q].setProgress(shape[di][4]);
+                        phaseVals[q].setText(shape[di][4] + "%");
+                    }
+                    pv.setCustomShape(shape);
+                    pv.setState(cols, bright, 32 + slot, periodMs, 0);
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ui.dp(34), 1f);
+            lp.leftMargin = t == 0 ? 0 : ui.dp(5);
+            tplRow.addView(chip, lp);
+        }
+        box.addView(tplRow, ui.lp(-1, -2, 6, 2));
+
+        TextView phaseTitle = ui.text("相位（每颗灯错开多少周期）", 12f, Ui.SUB);
+        box.addView(phaseTitle, ui.lp(-1, -2, 4, 4));
+        for (int i = 0; i < 4; i++) {
+            final int lamp = i;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            TextView lab = ui.text(LAMP_POSITION_NAME[LAMP_DISPLAY_ORDER[i]], 12f, Ui.TEXT);
+            row.addView(lab, new LinearLayout.LayoutParams(ui.dp(44), -2));
+            final TextView val = ui.text(shape[LAMP_DISPLAY_ORDER[i]][4] + "%", 12f, Ui.SUB);
+            row.addView(val, new LinearLayout.LayoutParams(ui.dp(44), -2));
+            final int dataIdx = LAMP_DISPLAY_ORDER[i];
+            final SeekBar bar = ui.slider(100,
+                    Math.max(0, Math.min(100, shape[dataIdx][4])), LAMP_POSITION_NAME[i] + "相位");
+            bar.setOnSeekBarChangeListener(new SimpleSeek() {
+                @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
+                    if (!fromUser) return;
+                    shape[dataIdx][4] = progress;
+                    val.setText(progress + "%");
+                    pv.setCustomShape(shape);
+                    pv.setState(cols, bright, 32 + slot, periodMs, 0);
+                }
+            });
+            row.addView(bar, new LinearLayout.LayoutParams(0, -2, 1f));
+            box.addView(row, ui.lp(-1, -2, 2, 0));
+            phaseBars[i] = bar;
+            phaseVals[i] = val;
+        }
+
+        LinearLayout phaseQuick = new LinearLayout(this);
+        phaseQuick.setOrientation(LinearLayout.HORIZONTAL);
+        String[] qNames = {"同相", "依次", "交替", "反向"};
+        final int[][] qOff = {
+                {0, 0, 0, 0}, {0, 25, 50, 75}, {0, 50, 0, 50}, {0, 75, 50, 25}
+        };
+        for (int q = 0; q < qNames.length; q++) {
+            final int qi = q;
+            TextView chip = ui.chip(qNames[q], false);
+            chip.setTextSize(11.5f);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    for (int i = 0; i < 4; i++) shape[i][4] = qOff[qi][i];
+                    for (int q = 0; q < 4; q++) {
+                        int di = LAMP_DISPLAY_ORDER[q];
+                        phaseBars[q].setProgress(shape[di][4]);
+                        phaseVals[q].setText(shape[di][4] + "%");
+                    }
+                    pv.setCustomShape(shape);
+                    pv.setState(cols, bright, 32 + slot, periodMs, 0);
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ui.dp(34), 1f);
+            lp.leftMargin = q == 0 ? 0 : ui.dp(5);
+            phaseQuick.addView(chip, lp);
+        }
+        box.addView(phaseQuick, ui.lp(-1, -2, 6, 2));
+
+        TextView tip = ui.text("保存后会出现在效果网格里。长按可改名/拖动排序，拖到底部删除。", 10f, Ui.FAINT);
+        tip.setLineSpacing(0, 1.1f);
+        box.addView(tip, ui.lp(-1, -2, 4, 2));
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
+        final AlertDialog d = new AlertDialog.Builder(this)
+                .setTitle(existing ? "编辑自定义 Plus" : "新建自定义 Plus")
+                .setView(sv)
+                .setPositiveButton("保存", null)
+                .setNegativeButton("取消", null)
+                .create();
+        trackDialog(d);
+        d.show();
+        attachDialogButtons(d);
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        String n = nameInput.getText().toString().trim();
+                        if (n.length() > 20) {
+                            Toast.makeText(MainActivity.this, "名字最多 20 个字",
+                                    Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        int total = 0;
+                        for (int i = 0; i < 4; i++) {
+                            for (int j = 0; j < 4; j++) total += shape[i][j];
+                            if (shape[i][0] + shape[i][1] + shape[i][2] + shape[i][3] <= 0) {
+                                Toast.makeText(MainActivity.this, "亮起+保持+熄灭+等待不能全为 0",
+                                        Toast.LENGTH_SHORT).show();
+                                return;
+                            }
+                        }
+                        customFxOn[slot] = true;
+                        customFxNames[slot] = n.length() == 0
+                                ? null : (n.equals(defaultCustomName(StageCodec.CUSTOM_MODE_START + slot))
+                                        ? null : n);
+                        for (int i = 0; i < 4; i++) {
+                            System.arraycopy(shape[i], 0, customFxShape[slot][i], 0, 5);
+                        }
+                        String token = "p" + (StageCodec.CUSTOM_MODE_START + slot);
+                        if (!moduleOrder.contains(token)) {
+                            int closeIndex = moduleOrder.indexOf("p11");
+                            if (closeIndex >= 0) moduleOrder.add(closeIndex, token);
+                            else moduleOrder.add(token);
+                        }
+                        stopTour();
+                        pauseStagesForManual();
+                        workModeOn = false;
+                        mode = StageCodec.CUSTOM_MODE_START + slot;
+                        lastMode = mode;
+                        save();
+                        buildEffects();
+                        refreshState();
+                        Toast.makeText(MainActivity.this,
+                                "已保存自定义 Plus：" + customFxName(slot), Toast.LENGTH_SHORT).show();
+                        d.dismiss();
+                    }
+                });
+    }
+
+    // ---------------- 自定义 Ultra！（开发者模式） ----------------
+
+    private AlertDialog plusMgrDialog;
+
+    private interface IntSetter { void set(int v); }
+
+    private void bindIntEdit(EditText et, final int min, final int max,
+                             final IntSetter setter, final Runnable after) {
+        et.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int st, int c, int a) {}
+            @Override public void onTextChanged(CharSequence s, int st, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) {
+                try {
+                    int v = Integer.parseInt(s.toString().trim());
+                    if (v < min || v > max) return;
+                    setter.set(v);
+                    if (after != null) after.run();
+                } catch (Exception ignored) {
+                }
+            }
+        });
+    }
+
+    private void refreshPlusPreview(HaloPreview pv, int slot, UltraCodec.Fx fx) {
+        if (pv == null || fx == null) return;
+        int cycle = 0;
+        for (int i = 0; i < 4; i++) {
+            int sum = fx.tl[i][0] + fx.tl[i][1] + fx.tl[i][2] + fx.tl[i][3];
+            if (sum + fx.ul[i] > cycle) cycle = sum + fx.ul[i];
+        }
+        if (cycle < 300) cycle = 300;
+        pv.setRawPattern(fx.tl, fx.ul, fx.type);
+        pv.setState(fx.colors, fx.bright, StageCodec.CUSTOM_PLUS_START + slot, cycle, fx.offMask);
+    }
+
+    private void refreshUltraTypeUi(int type, TextView hint, EditText ttInput, TextView ttLabel) {
+        boolean use = StageCodec.workTypeUsesDuration(type);
+        ttInput.setEnabled(use);
+        ttInput.setAlpha(use ? 1f : 0.4f);
+        ttLabel.setAlpha(use ? 1f : 0.4f);
+        hint.setText("类型：" + StageCodec.workTypeEffectName(type) + "\n"
+                + StageCodec.workTypeDurationHint(type));
+    }
+
+    private String customPlusSummary(int slot) {
+        UltraCodec.Fx fx = customPlus[slot];
+        if (fx == null) return "";
+        return StageCodec.workTypeEffectName(fx.type)
+                + (StageCodec.workTypeUsesDuration(fx.type)
+                        ? " · 控制值 " + fx.tt + (fx.tt == 0 ? "（持续）" : "") : "")
+                + " · 灯1 " + fx.tl[0][0] + "/" + fx.tl[0][1] + "/" + fx.tl[0][2]
+                + "/" + fx.tl[0][3] + " 偏移 " + fx.ul[0] + "ms"
+                + " · 亮度 " + fx.bright[0] + "/" + fx.bright[1] + "/"
+                + fx.bright[2] + "/" + fx.bright[3];
+    }
+
+    private void showCustomPlusManager() {
+        if (chargeEditActive || isFinishing() || isDestroyed()) return;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(6));
+
+        for (int slot = 0; slot < customPlus.length; slot++) {
+            if (customPlus[slot] == null) continue;
+            final int s = slot;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(ui.dp(12), ui.dp(9), ui.dp(12), ui.dp(9));
+            row.setBackground(ui.round(Ui.INSET, 14));
+            TextView name = ui.text(customPlusName(slot), 13.5f, Ui.TEXT);
+            name.setTypeface(Ui.MEDIUM);
+            row.addView(name);
+            TextView sum = ui.text(customPlusSummary(slot), 10f, Ui.FAINT);
+            sum.setSingleLine(true);
+            sum.setEllipsize(TextUtils.TruncateAt.END);
+            row.addView(sum, ui.lp(-1, -2, 4, 0));
+            attachCardTap(row, Haptics.LIGHT);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (plusMgrDialog != null) {
+                        plusMgrDialog.dismiss();
+                        plusMgrDialog = null;
+                    }
+                    openCustomPlusEditor(s);
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = ui.dp(8);
+            box.addView(row, lp);
+        }
+
+        TextView add = ui.chip("新建自定义 Ultra！", true);
+        add.setTextSize(13f);
+        add.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                int slot = firstFreePlusSlot();
+                if (slot < 0) {
+                    Toast.makeText(MainActivity.this, "最多保存 8 个自定义 Ultra！",
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (plusMgrDialog != null) {
+                    plusMgrDialog.dismiss();
+                    plusMgrDialog = null;
+                }
+                openCustomPlusEditor(slot);
+            }
+        });
+        attachTap(add, Haptics.MEDIUM);
+        LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(-1, ui.dp(40));
+        addLp.topMargin = ui.dp(12);
+        box.addView(add, addLp);
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
+        AlertDialog d = new AlertDialog.Builder(this)
+                .setTitle("自定义 Ultra！")
+                .setView(sv)
+                .setNegativeButton("关闭", null)
+                .create();
+        plusMgrDialog = d;
+        trackDialog(d);
+        d.show();
+        attachDialogButtons(d);
+        d.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(DialogInterface dialog) {
+                if (plusMgrDialog == d) plusMgrDialog = null;
+            }
+        });
+    }
+
+    private int firstFreePlusSlot() {
+        for (int i = 0; i < customPlus.length; i++) if (customPlus[i] == null) return i;
+        return -1;
+    }
+
+    private EditText plusNumberInput(String hint, int value, int maxLen) {
+        EditText et = new EditText(this);
+        et.setSingleLine(true);
+        et.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED);
+        et.setFilters(new InputFilter[]{new InputFilter.LengthFilter(maxLen)});
+        et.setHint(hint);
+        et.setHintTextColor(Ui.FAINT);
+        et.setTextSize(11f);
+        et.setTextColor(Ui.TEXT);
+        et.setGravity(Gravity.CENTER);
+        et.setPadding(ui.dp(2), 0, ui.dp(2), 0);
+        et.setBackground(ui.round(Ui.INSET, 8));
+        et.setText(String.valueOf(value));
+        return et;
+    }
+
+    private void openCustomPlusEditor(final int slot) {
+        if (chargeEditActive || isFinishing() || isDestroyed()) return;
+        if (slot < 0 || slot >= customPlus.length) return;
+        final boolean existing = customPlus[slot] != null;
+        final UltraCodec.Fx fx = existing ? customPlus[slot].copy() : new UltraCodec.Fx();
+        if (!existing) fx.colors = cols.clone();
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(ui.dp(14), ui.dp(6), ui.dp(14), ui.dp(4));
+
+        final HaloPreview pv = new HaloPreview(this);
+        box.addView(pv, new LinearLayout.LayoutParams(-1, ui.dp(140)));
+        refreshPlusPreview(pv, slot, fx);
+
+        final EditText nameInput = new EditText(this);
+        nameInput.setSingleLine(true);
+        nameInput.setText(existing ? customPlusName(slot) : defaultCustomPlusName(
+                StageCodec.CUSTOM_PLUS_START + slot));
+        nameInput.setSelectAllOnFocus(true);
+        nameInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(20)});
+        nameInput.setHint("名字");
+        nameInput.setHintTextColor(Ui.FAINT);
+        nameInput.setTextSize(14f);
+        nameInput.setTextColor(Ui.TEXT);
+        nameInput.setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8));
+        nameInput.setBackground(ui.round(Ui.INSET, 10));
+        box.addView(nameInput, ui.lp(-1, -2, 6, 4));
+
+        // 底层类型：旧 Type 1/2 → 呼吸，3/4 → 跑马，5/6 → 流光，界面只留 4 个。
+        final int[] typeChoices = {0, 1, 4, 6};
+        final TextView typeHint = ui.text("", 10.5f, Ui.SUB);
+        typeHint.setLineSpacing(0, 1.15f);
+        typeHint.setBackground(ui.round(Ui.CARD_HI, 12));
+        typeHint.setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8));
+        final TextView ttLab = ui.text("控制值", 11f, Ui.SUB);
+        ttLab.setGravity(Gravity.CENTER_VERTICAL);
+        final EditText ttInput = plusNumberInput("0=持续", fx.tt, 3);
+        bindIntEdit(ttInput, 0, StageCodec.WORK_CONTROL_MAX, new IntSetter() {
+            @Override public void set(int v) { fx.tt = v; }
+        }, new Runnable() { @Override public void run() { refreshPlusPreview(pv, slot, fx); } });
+
+        LinearLayout typeLabelRow = new LinearLayout(this);
+        typeLabelRow.setOrientation(LinearLayout.HORIZONTAL);
+        typeLabelRow.addView(ui.label("底层类型"),
+                new LinearLayout.LayoutParams(0, -2, 1f));
+        box.addView(typeLabelRow, ui.lp(-1, -2, 4, 4));
+        LinearLayout typeRow = new LinearLayout(this);
+        typeRow.setOrientation(LinearLayout.HORIZONTAL);
+        final TextView[] typeChips = new TextView[typeChoices.length];
+        for (int ci = 0; ci < typeChoices.length; ci++) {
+            final int type = typeChoices[ci];
+            TextView chip = ui.chip(StageCodec.workTypeEffectName(type), false);
+            chip.setTextSize(11.5f);
+            chip.setPadding(ui.dp(2), 0, ui.dp(2), 0);
+            typeChips[ci] = chip;
+            styleChip(chip, fx.type == type);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    fx.type = type;
+                    for (int k = 0; k < typeChoices.length; k++) {
+                        styleChip(typeChips[k], fx.type == typeChoices[k]);
+                    }
+                    refreshUltraTypeUi(fx.type, typeHint, ttInput, ttLab);
+                    refreshPlusPreview(pv, slot, fx);
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ui.dp(34), 1f);
+            lp.leftMargin = ci == 0 ? 0 : ui.dp(4);
+            typeRow.addView(chip, lp);
+        }
+        box.addView(typeRow, ui.lp(-1, -2, 4, 4));
+        box.addView(typeHint, ui.lp(-1, -2, 4, 4));
+
+        // 312 包 +288 的 durationOrCycle；+292 的 fallback 字段固定 -1（不是循环次数）。
+        LinearLayout globalRow = new LinearLayout(this);
+        globalRow.setOrientation(LinearLayout.HORIZONTAL);
+        globalRow.setGravity(Gravity.CENTER_VERTICAL);
+        globalRow.addView(ttLab, new LinearLayout.LayoutParams(ui.dp(72), ui.dp(38)));
+        globalRow.addView(ttInput, new LinearLayout.LayoutParams(0, ui.dp(38), 1f));
+        box.addView(globalRow, ui.lp(-1, -2, 4, 4));
+        TextView globalTip = ui.text("控制值只收 0–255：0 = 持续循环，1–255 = 有限。",
+                9.5f, Ui.FAINT);
+        box.addView(globalTip, ui.lp(-1, -2, 4, 2));
+        refreshUltraTypeUi(fx.type, typeHint, ttInput, ttLab);
+
+        final SeekBar[] brightBars = new SeekBar[4];
+        final TextView[] brightVals = new TextView[4];
+        final TextView[] offChips = new TextView[4];
+        final EditText[][] tlInputs = new EditText[4][4];
+        final EditText[] ulInputs = new EditText[4];
+        final TextView[] colorSwatches = new TextView[4];
+
+        for (int lamp = 0; lamp < 4; lamp++) {
+            final int li = lamp;
+            TextView head = ui.text("灯 " + (lamp + 1), 12f, Ui.TEXT);
+            head.setTypeface(Ui.MEDIUM);
+            box.addView(head, ui.lp(-1, -2, 4, 8));
+
+            LinearLayout row1 = new LinearLayout(this);
+            row1.setOrientation(LinearLayout.HORIZONTAL);
+            row1.setGravity(Gravity.CENTER_VERTICAL);
+            final TextView swatch = ui.text("颜色", 10f, 0xFFFFFFFF);
+            swatch.setGravity(Gravity.CENTER);
+            swatch.setBackground(ui.round(fx.colors[lamp], 10));
+            swatch.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    showPicker(new ColorPicker(MainActivity.this, fx.colors[li], false,
+                            new ColorPicker.OnPick() {
+                                @Override public void onPick(int c) {
+                                    fx.colors[li] = 0xFF000000 | (c & 0x00FFFFFF);
+                                    colorSwatches[li].setBackground(ui.round(fx.colors[li], 10));
+                                    refreshPlusPreview(pv, slot, fx);
+                                }
+                            }, null));
+                }
+            });
+            row1.addView(swatch, new LinearLayout.LayoutParams(ui.dp(44), ui.dp(32)));
+            colorSwatches[lamp] = swatch;
+
+            TextView bLab = ui.text("亮度", 10.5f, Ui.SUB);
+            LinearLayout.LayoutParams bLabLp = new LinearLayout.LayoutParams(ui.dp(34), -2);
+            bLabLp.leftMargin = ui.dp(4);
+            row1.addView(bLab, bLabLp);
+            final TextView bVal = ui.text(fx.bright[lamp] + "%", 10.5f, Ui.SUB);
+            row1.addView(bVal, new LinearLayout.LayoutParams(ui.dp(36), -2));
+            brightVals[lamp] = bVal;
+            final SeekBar bar = ui.slider(100, Math.max(0, Math.min(100, fx.bright[lamp])),
+                    "灯" + (lamp + 1) + "亮度");
+            bar.setOnSeekBarChangeListener(new SimpleSeek() {
+                @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
+                    if (!fromUser) return;
+                    fx.bright[li] = progress;
+                    bVal.setText(progress + "%");
+                    refreshPlusPreview(pv, slot, fx);
+                }
+            });
+            row1.addView(bar, new LinearLayout.LayoutParams(0, -2, 1f));
+            brightBars[lamp] = bar;
+
+            final TextView offChip = ui.chip("亮", false);
+            offChip.setTextSize(10.5f);
+            final boolean off = (fx.offMask & (1 << lamp)) != 0;
+            offChip.setText(off ? "灭" : "亮");
+            styleChip(offChip, !off);
+            offChip.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    fx.offMask ^= (1 << li);
+                    boolean isOff = (fx.offMask & (1 << li)) != 0;
+                    offChip.setText(isOff ? "灭" : "亮");
+                    styleChip(offChip, !isOff);
+                    refreshPlusPreview(pv, slot, fx);
+                }
+            });
+            LinearLayout.LayoutParams offLp = new LinearLayout.LayoutParams(ui.dp(44), ui.dp(30));
+            offLp.leftMargin = ui.dp(4);
+            row1.addView(offChip, offLp);
+            offChips[lamp] = offChip;
+            box.addView(row1, ui.lp(-1, -2, 2, 2));
+
+            LinearLayout timeHead = new LinearLayout(this);
+            timeHead.setOrientation(LinearLayout.HORIZONTAL);
+            String[] hh = {"t1亮起", "t2保持", "t3熄灭", "t4等待", "偏移ms"};
+            for (int j = 0; j < 5; j++) {
+                TextView hl = ui.text(hh[j], 9f, Ui.FAINT);
+                hl.setGravity(Gravity.CENTER);
+                LinearLayout.LayoutParams hlLp = new LinearLayout.LayoutParams(0, -2, 1f);
+                if (j > 0) hlLp.leftMargin = ui.dp(3);
+                timeHead.addView(hl, hlLp);
+            }
+            box.addView(timeHead, ui.lp(-1, -2, 2, 0));
+
+            LinearLayout row2 = new LinearLayout(this);
+            row2.setOrientation(LinearLayout.HORIZONTAL);
+            String[] hs = {"t1", "t2", "t3", "t4", "偏移"};
+            for (int j = 0; j < 4; j++) {
+                final int jj = j;
+                EditText et = plusNumberInput(hs[j], fx.tl[lamp][j], 5);
+                bindIntEdit(et, 0, 60000, new IntSetter() {
+                    @Override public void set(int v) { fx.tl[li][jj] = v; }
+                }, new Runnable() { @Override public void run() { refreshPlusPreview(pv, slot, fx); } });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+                if (j > 0) lp.leftMargin = ui.dp(3);
+                row2.addView(et, lp);
+                tlInputs[lamp][j] = et;
+            }
+            EditText ul = plusNumberInput("偏移", fx.ul[lamp], 5);
+            bindIntEdit(ul, 0, 60000, new IntSetter() {
+                @Override public void set(int v) { fx.ul[li] = v; }
+            }, new Runnable() { @Override public void run() { refreshPlusPreview(pv, slot, fx); } });
+            LinearLayout.LayoutParams ulLp = new LinearLayout.LayoutParams(0, -2, 1f);
+            ulLp.leftMargin = ui.dp(3);
+            row2.addView(ul, ulLp);
+            ulInputs[lamp] = ul;
+            box.addView(row2, ui.lp(-1, -2, 2, 4));
+        }
+
+        LinearLayout quickRow = new LinearLayout(this);
+        quickRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[] quickNames = {"固定常亮", "全灭", "偏移清零"};
+        for (int q = 0; q < quickNames.length; q++) {
+            final int qi = q;
+            TextView chip = ui.chip(quickNames[q], false);
+            chip.setTextSize(10.5f);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (qi == 0) {
+                        fx.type = 0;
+                        for (int i = 0; i < 4; i++) {
+                            fx.tl[i][0] = 1000; fx.tl[i][1] = 0;
+                            fx.tl[i][2] = 1000; fx.tl[i][3] = 0;
+                            fx.ul[i] = 0; fx.bright[i] = 100;
+                        }
+                        fx.offMask = 0;
+                        fx.tt = 0;
+                        for (int k = 0; k < typeChoices.length; k++) {
+                            styleChip(typeChips[k], fx.type == typeChoices[k]);
+                        }
+                        ttInput.setText(String.valueOf(fx.tt));
+                        refreshUltraTypeUi(fx.type, typeHint, ttInput, ttLab);
+                        for (int i = 0; i < 4; i++) {
+                            brightBars[i].setProgress(fx.bright[i]);
+                            brightVals[i].setText(fx.bright[i] + "%");
+                            offChips[i].setText("亮");
+                            styleChip(offChips[i], true);
+                            for (int j = 0; j < 4; j++) {
+                                tlInputs[i][j].setText(String.valueOf(fx.tl[i][j]));
+                            }
+                            ulInputs[i].setText(String.valueOf(fx.ul[i]));
+                        }
+                    } else if (qi == 1) {
+                        fx.offMask = 15;
+                        for (int i = 0; i < 4; i++) {
+                            offChips[i].setText("灭");
+                            styleChip(offChips[i], false);
+                        }
+                    } else {
+                        for (int i = 0; i < 4; i++) {
+                            fx.ul[i] = 0;
+                            ulInputs[i].setText("0");
+                        }
+                    }
+                    refreshPlusPreview(pv, slot, fx);
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ui.dp(34), 1f);
+            lp.leftMargin = q == 0 ? 0 : ui.dp(4);
+            quickRow.addView(chip, lp);
+        }
+        box.addView(quickRow, ui.lp(-1, -2, 4, 4));
+
+        TextView tip = ui.text("执行器原样下发 312/304：类型、每灯颜色/亮度/开关、四段毫秒时序、偏移、控制值。\n"
+                + "控制值 0 = 持续循环，1–255 = 有限；312 的 fallback 字段固定 -1。\n"
+                + "超范围参数会被拒绝；执行器端也会二次钳制，不会因离谱数字崩溃。", 9.5f, Ui.FAINT);
+        tip.setLineSpacing(0, 1.1f);
+        box.addView(tip, ui.lp(-1, -2, 4, 2));
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
+        final AlertDialog d = new AlertDialog.Builder(this)
+                .setTitle(existing ? "编辑自定义 Ultra！" : "新建自定义 Ultra！")
+                .setView(sv)
+                .setPositiveButton("保存", null)
+                .setNegativeButton("取消", null)
+                .create();
+        trackDialog(d);
+        d.show();
+        attachDialogButtons(d);
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        String n = nameInput.getText().toString().trim();
+                        if (n.length() > 20) {
+                            Toast.makeText(MainActivity.this, "名字最多 20 个字", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        Integer ntt = parsePlusNumber(ttInput.getText().toString(),
+                                0, StageCodec.WORK_CONTROL_MAX);
+                        if (ntt == null) {
+                            Toast.makeText(MainActivity.this,
+                                    "控制值要在 0–255", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        fx.tt = StageCodec.workTypeUsesDuration(fx.type) ? ntt : 0;
+                        for (int i = 0; i < 4; i++) {
+                            for (int j = 0; j < 4; j++) {
+                                Integer tv = parsePlusNumber(tlInputs[i][j].getText().toString(), 0, 60000);
+                                if (tv == null) {
+                                    Toast.makeText(MainActivity.this, "毫秒时序要在 0–60000",
+                                            Toast.LENGTH_SHORT).show();
+                                    return;
+                                }
+                                fx.tl[i][j] = tv;
+                            }
+                            Integer ov = parsePlusNumber(ulInputs[i].getText().toString(), 0, 60000);
+                            if (ov == null) {
+                                Toast.makeText(MainActivity.this, "偏移要在 0–60000",
+                                        Toast.LENGTH_SHORT).show();
+                                return;
+                            }
+                            fx.ul[i] = ov;
+                        }
+                        customPlus[slot] = fx;
+                        customPlusNames[slot] = n.length() == 0
+                                ? null : (n.equals(defaultCustomPlusName(StageCodec.CUSTOM_PLUS_START + slot))
+                                        ? null : n);
+                        String token = "p" + (StageCodec.CUSTOM_PLUS_START + slot);
+                        if (!moduleOrder.contains(token)) {
+                            int closeIndex = moduleOrder.indexOf("p11");
+                            if (closeIndex >= 0) moduleOrder.add(closeIndex, token);
+                            else moduleOrder.add(token);
+                        }
+                        stopTour();
+                        pauseStagesForManual();
+                        workModeOn = false;
+                        mode = StageCodec.CUSTOM_PLUS_START + slot;
+                        lastMode = mode;
+                        save();
+                        buildEffects();
+                        refreshState();
+                        Toast.makeText(MainActivity.this,
+                                "已保存自定义 Ultra！ " + customPlusName(slot), Toast.LENGTH_SHORT).show();
+                        d.dismiss();
+                    }
+                });
+    }
+
+    private Integer parsePlusNumber(String s, int min, int max) {
+        try {
+            int v = Integer.parseInt(s == null ? "" : s.trim());
+            if (v < min || v > max) return null;
+            return v;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** 点“+”进入开发界面：先选官方 Type，再进入统一的模块编辑/保存。 */
@@ -2006,9 +2913,10 @@ public class MainActivity extends Activity {
         box.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(6));
 
         TextView notice = ui.text(
-                "手机能直接控制的灯效是 Type 0–6，名字已经写成实际效果。\n"
-                        + "Type 7–10 目前调不了，所以置灰，不能选择。\n"
-                        + "点一个可用灯效，设置名字和每颗灯的快慢，最后点保存生成模块。",
+                "底层实际只有 4 套引擎：T0 常亮；T1/T2 呼吸（同一引擎，只用第 1 颗灯）；"
+                        + "T3/T4 跑马（同一引擎）；T5/T6 流光（同一引擎）。\n"
+                        + "T4/T6 的控制值 >0 时才生效；T7/T8 驱动不产生效果，7–10 都置灰不可选。\n"
+                        + "点一个可用类型，设置名字和每颗灯的快慢，最后点保存生成模块。",
                 11.5f, Ui.SUB);
         notice.setLineSpacing(0, 1.1f);
         notice.setBackground(ui.round(Ui.CARD_HI, 14));
@@ -2108,11 +3016,11 @@ public class MainActivity extends Activity {
     }
 
     private boolean isWorkModeUsable(int type) {
-        return type >= 0 && type <= WORK_MODE_USABLE_MAX;
+        return StageCodec.isWorkTypeUsable(type);
     }
 
     private String workModeEffectName(int type) {
-        return isWorkModeUsable(type) ? WORK_MODE_EFFECT_NAME[type] : "暂不支持";
+        return StageCodec.workTypeEffectName(type);
     }
 
     private String workModeDisplayName(int type) {
@@ -2123,10 +3031,7 @@ public class MainActivity extends Activity {
 
     /** 0=快慢不生效，1=只用第一颗灯，4=四颗灯各自生效。 */
     private int workModeTimingSupport(int type) {
-        if (type == 0) return 0;
-        if (type == 1 || type == 2) return 1;
-        if (type >= 3 && type <= WORK_MODE_USABLE_MAX) return 4;
-        return 0;
+        return StageCodec.workTypeTimingSupport(type);
     }
 
     private String workModeLabel() {
@@ -2139,7 +3044,8 @@ public class MainActivity extends Activity {
 
     private int stageTimingSupport(int kind, int value) {
         if (kind == STAGE_OFFICIAL) return workModeTimingSupport(value);
-        if (value == 0 || value == 11) return 0;
+        // 1 呼吸与 12–21 的时序由官方图案/自研图案固定，单灯滑杆不改它们，只受整体速度控制。
+        if (value == 0 || value == 1 || value == 11 || value >= 12) return 0;
         return 4;
     }
 
@@ -2167,7 +3073,7 @@ public class MainActivity extends Activity {
         if (kind == STAGE_OFFICIAL) {
             return "官方灯效 · " + workModeEffectName(value);
         }
-        return "预设灯效 · " + EFF_NAME[idxOf(value)];
+        return "预设灯效 · " + presetName(value);
     }
 
     private String stageSubtitle(Stage s) {
@@ -2205,7 +3111,7 @@ public class MainActivity extends Activity {
         if (timingSupport == 0) {
             timingHelp = "这个灯效不看快慢，下面的速度滑块不会影响效果。";
         } else if (timingSupport == 1) {
-            timingHelp = "这个灯效只用第一颗灯的快慢，灯 2–4 的滑块不会生效。";
+            timingHelp = "这个类型只读第 1 颗灯的颜色和快慢，灯 2–4 的颜色/滑块不会生效。";
         } else {
             timingHelp = "四颗灯设成不一样，看起来会前后错开，像流动或拖尾；设成一样就一起变。";
         }
@@ -2455,7 +3361,7 @@ public class MainActivity extends Activity {
                 syncPeriodControls();
                 pv.setText(periodMs + " ms");
                 speedVal.setText(speedLabel());
-                if (preview != null) preview.setState(cols, bright, mode, periodMs, lampOffMask);
+                applyPreviewState();
                 if (previewCap != null) previewCap.setText(capText());
                 save();
             }
@@ -2715,12 +3621,81 @@ public class MainActivity extends Activity {
 
     // ---------------- 模块顺序与管理 ----------------
 
+    private boolean isCustomMode(int m) {
+        return StageCodec.isCustomMode(m) && customFxOn[m - StageCodec.CUSTOM_MODE_START];
+    }
+
+    private boolean isCustomPlusMode(int m) {
+        return StageCodec.isCustomPlusMode(m)
+                && customPlus[m - StageCodec.CUSTOM_PLUS_START] != null;
+    }
+
+    private String customPlusName(int slot) {
+        if (slot >= 0 && slot < customPlusNames.length) {
+            String n = customPlusNames[slot];
+            if (n != null && n.length() > 0) return n;
+        }
+        return "Ultra！" + (slot + 1);
+    }
+
+    private String defaultCustomPlusName(int mode) {
+        return "Ultra！" + (mode - StageCodec.CUSTOM_PLUS_START + 1);
+    }
+
+    private String defaultCustomName(int mode) {
+        return "Plus " + (mode - StageCodec.CUSTOM_MODE_START + 1);
+    }
+
+    private String customFxName(int slot) {
+        if (slot >= 0 && slot < customFxNames.length) {
+            String n = customFxNames[slot];
+            if (n != null && n.length() > 0) return n;
+        }
+        return "Plus " + (slot + 1);
+    }
+
+    private String formatCustomShape(int[][] shape) {
+        StringBuilder sb = new StringBuilder();
+        for (int lamp = 0; lamp < 4; lamp++) {
+            if (lamp > 0) sb.append(';');
+            for (int j = 0; j < 5; j++) {
+                if (j > 0) sb.append(',');
+                sb.append(shape[lamp][j]);
+            }
+        }
+        return sb.toString();
+    }
+
+    private boolean parseCustomShape(String s, int[][] out) {
+        if (s == null || s.length() == 0) return false;
+        String[] rows = s.split(";");
+        if (rows.length != 4) return false;
+        for (int lamp = 0; lamp < 4; lamp++) {
+            String[] f = rows[lamp].split(",", -1);
+            if (f.length != 5) return false;
+            int sum = 0;
+            try {
+                for (int j = 0; j < 5; j++) {
+                    int v = Integer.parseInt(f[j].trim());
+                    if (v < 0 || v > 100) return false;
+                    out[lamp][j] = v;
+                    if (j < 4) sum += v;
+                }
+            } catch (Exception e) {
+                return false;
+            }
+            if (sum <= 0) return false;
+        }
+        return true;
+    }
+
     private int presetModeOf(String token) {
         if (token == null || token.length() < 2 || token.charAt(0) != 'p') return -1;
         try {
             int m = Integer.parseInt(token.substring(1));
             if (!("p" + m).equals(token)) return -1;
             for (int v : EFF_MODE) if (v == m) return m;
+            if (isCustomMode(m) || isCustomPlusMode(m)) return m;
         } catch (Exception ignored) {
         }
         return -1;
@@ -2741,9 +3716,23 @@ public class MainActivity extends Activity {
         return presetModeOf(token) >= 0 || customTypeOf(token) >= 0;
     }
 
+    private String presetName(int m) {
+        if (StageCodec.isCustomMode(m)) {
+            return customFxName(m - StageCodec.CUSTOM_MODE_START);
+        }
+        if (StageCodec.isCustomPlusMode(m)) {
+            return customPlusName(m - StageCodec.CUSTOM_PLUS_START);
+        }
+        if (m >= 0 && m < presetNames.length) {
+            String n = presetNames[m];
+            if (n != null && n.length() > 0) return n;
+        }
+        return EFF_NAME[idxOf(m)];
+    }
+
     private String moduleName(String token) {
         int m = presetModeOf(token);
-        if (m >= 0) return EFF_NAME[idxOf(m)];
+        if (m >= 0) return presetName(m);
         int t = customTypeOf(token);
         if (t >= 0) return workModeName(t);
         return "";
@@ -2786,6 +3775,74 @@ public class MainActivity extends Activity {
                 changed = true;
             }
         }
+        for (int slot = 0; slot < customFxOn.length; slot++) {
+            if (!customFxOn[slot]) continue;
+            String token = "p" + (StageCodec.CUSTOM_MODE_START + slot);
+            if (!moduleOrder.contains(token)) {
+                int closeIndex = moduleOrder.indexOf("p11");
+                if (closeIndex >= 0) moduleOrder.add(closeIndex, token);
+                else moduleOrder.add(token);
+                changed = true;
+            }
+        }
+        for (int slot = 0; slot < customPlus.length; slot++) {
+            if (customPlus[slot] == null) continue;
+            String token = "p" + (StageCodec.CUSTOM_PLUS_START + slot);
+            if (!moduleOrder.contains(token)) {
+                int closeIndex = moduleOrder.indexOf("p11");
+                if (closeIndex >= 0) moduleOrder.add(closeIndex, token);
+                else moduleOrder.add(token);
+                changed = true;
+            }
+        }
+        // 26.0 起新增官方同款和自研预设：老用户顺序里没有这些 p<mode>，
+        // 一次性补到“关闭”前面；有版本号后不再复活用户删掉的项。
+        // v3：删除旧的 p2/p19（心跳），把 p15（重复呼吸）并到 p1（呼吸）。
+        // v4：新增自研 p22–p31，老用户一次性补到“关闭”前面；v5 删掉 p31。
+        int libraryVersion = readInt(KEY_PRESET_LIBRARY_VERSION, 0);
+        if (libraryVersion < PRESET_LIBRARY_VERSION) {
+            if (libraryVersion < 3) {
+                boolean hasBreath = moduleOrder.contains("p1");
+                for (int i = moduleOrder.size() - 1; i >= 0; i--) {
+                    String token = moduleOrder.get(i);
+                    if (token.equals("p2") || token.equals("p19")) {
+                        moduleOrder.remove(i);
+                        changed = true;
+                    } else if (token.equals("p15")) {
+                        moduleOrder.remove(i);
+                        changed = true;
+                        if (!hasBreath) {
+                            int closeIndex = moduleOrder.indexOf("p11");
+                            if (closeIndex >= 0) moduleOrder.add(closeIndex, "p1");
+                            else moduleOrder.add("p1");
+                            hasBreath = true;
+                        }
+                    }
+                }
+            }
+            if (libraryVersion < 4) {
+                List<String> additions = new ArrayList<String>();
+                for (int m : EFF_MODE) {
+                    if (libraryVersion < 2) {
+                        if (m < 12) continue;
+                    } else {
+                        if (m < 22) continue;
+                    }
+                    String token = "p" + m;
+                    if (!moduleOrder.contains(token)) additions.add(token);
+                }
+                if (!additions.isEmpty()) {
+                    int closeIndex = moduleOrder.indexOf("p11");
+                    if (closeIndex >= 0) moduleOrder.addAll(closeIndex, additions);
+                    else moduleOrder.addAll(additions);
+                }
+            }
+            if (libraryVersion < 5) {
+                // v5 删除 p31（阶梯），让默认效果网格保持 4 列整齐。
+                moduleOrder.remove("p31");
+            }
+            changed = true;
+        }
         return changed;
     }
 
@@ -2794,6 +3851,20 @@ public class MainActivity extends Activity {
         for (int m : EFF_MODE) moduleOrder.add("p" + m);
         for (int t = 0; t <= WORK_MODE_USABLE_MAX; t++) {
             if (workTimingOn[t]) moduleOrder.add("w" + t);
+        }
+        for (int slot = 0; slot < customFxOn.length; slot++) {
+            if (!customFxOn[slot]) continue;
+            int closeIndex = moduleOrder.indexOf("p11");
+            String token = "p" + (StageCodec.CUSTOM_MODE_START + slot);
+            if (closeIndex >= 0) moduleOrder.add(closeIndex, token);
+            else moduleOrder.add(token);
+        }
+        for (int slot = 0; slot < customPlus.length; slot++) {
+            if (customPlus[slot] == null) continue;
+            int closeIndex = moduleOrder.indexOf("p11");
+            String token = "p" + (StageCodec.CUSTOM_PLUS_START + slot);
+            if (closeIndex >= 0) moduleOrder.add(closeIndex, token);
+            else moduleOrder.add(token);
         }
         repairLastMode();
         save();
@@ -2804,7 +3875,7 @@ public class MainActivity extends Activity {
     private void confirmRestoreModules() {
         showDialog(new AlertDialog.Builder(this)
                 .setTitle("恢复默认模块")
-                .setMessage("恢复 8 个预设模块并重置模块顺序？自定义模块会保留。")
+                .setMessage("恢复 " + EFF_MODE.length + " 个预设模块并重置模块顺序？自定义模块会保留。")
                 .setPositiveButton("恢复", new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int w) {
@@ -2824,6 +3895,9 @@ public class MainActivity extends Activity {
     }
 
     private boolean isPresetAvailable(int m) {
+        if (StageCodec.isCustomMode(m) && !customFxOn[m - StageCodec.CUSTOM_MODE_START]) return false;
+        if (StageCodec.isCustomPlusMode(m)
+                && customPlus[m - StageCodec.CUSTOM_PLUS_START] == null) return false;
         return m != 11 && isPresetModeValue(m) && moduleOrder.contains("p" + m);
     }
 
@@ -2905,9 +3979,23 @@ public class MainActivity extends Activity {
     private void deleteModuleToken(String token) {
         if (!moduleOrder.remove(token)) return;
         int t = customTypeOf(token);
+        int pm = presetModeOf(token);
         boolean active = isModuleActive(token);
         boolean wasWorkMode = t >= 0 && workModeOn && workMode == t;
         if (t >= 0) workTimingOn[t] = false;
+        if (pm >= 0 && StageCodec.isCustomMode(pm)) {
+            int slot = pm - StageCodec.CUSTOM_MODE_START;
+            customFxOn[slot] = false;
+            customFxNames[slot] = null;
+            for (int i = 0; i < 4; i++) {
+                for (int j = 0; j < 5; j++) customFxShape[slot][i][j] = 0;
+            }
+        }
+        if (pm >= 0 && StageCodec.isCustomPlusMode(pm)) {
+            int slot = pm - StageCodec.CUSTOM_PLUS_START;
+            customPlus[slot] = null;
+            customPlusNames[slot] = null;
+        }
         if (active) selectFallbackModule();
         else if (wasWorkMode) workModeOn = false;
         normalizeBaseMode();
@@ -2975,10 +4063,12 @@ public class MainActivity extends Activity {
                 boolean custom = presetMode < 0;
                 int customType = custom ? customTypeOf(cellToken) : -1;
                 final int cellMode = custom ? 100 + customType : presetMode;
-                String cellName = custom ? workModeName(customType) : EFF_NAME[idxOf(presetMode)];
-                String cellDesc = custom ? "自定义" : EFF_DESC[idxOf(presetMode)];
+                String cellName = custom ? workModeName(customType) : presetName(presetMode);
+                String cellDesc = custom ? "自定义"
+                        : (StageCodec.isCustomMode(presetMode) ? "Plus"
+                        : (StageCodec.isCustomPlusMode(presetMode) ? "Ultra！" : EFF_DESC[idxOf(presetMode)]));
 
-                LinearLayout cell = new LinearLayout(this);
+                final ModuleCell cell = new ModuleCell(cellToken);
                 cell.setOrientation(LinearLayout.VERTICAL);
                 cell.setGravity(Gravity.CENTER);
                 cell.setPadding(ui.dp(2), ui.dp(9), ui.dp(2), ui.dp(8));
@@ -2998,15 +4088,6 @@ public class MainActivity extends Activity {
                 cell.addView(d, ui.lp(-2, -2, 3, 0));
 
                 attachCardTap(cell, cellMode == 11 ? Haptics.HEAVY : Haptics.LIGHT);
-                cell.setOnLongClickListener(new View.OnLongClickListener() {
-                    @Override
-                    public boolean onLongClick(View v) {
-                        Fx.noteLongPress(v);
-                        Haptics.tap(MainActivity.this, Haptics.HEAVY);
-                        startModuleDrag(v, cellToken);
-                        return true;
-                    }
-                });
                 cell.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -3051,11 +4132,198 @@ public class MainActivity extends Activity {
         return desc != null && MODULE_DRAG_LABEL.contentEquals(desc.getLabel());
     }
 
-    private void startModuleDrag(View cell, String token) {
-        if (chargeEditActive) return;
-        if (moduleDragging) return;
+    /**
+     * 效果模块单元。长按后只有移动超过 touch slop 才进入系统拖拽；
+     * 松手前没拖动则当作改名，不抢普通点击和滚动。
+     */
+    private final class ModuleCell extends LinearLayout {
+        final String token;
+        final int touchSlop;
+        boolean fingerDown;
+        boolean longPressed;
+        boolean dragStarted;
+        boolean dragFailed;
+        float downRawX;
+        float downRawY;
+
+        final Runnable longPressRunnable = new Runnable() {
+            @Override public void run() {
+                if (!fingerDown || longPressed || dragStarted) return;
+                longPressed = true;
+                Fx.noteLongPress(ModuleCell.this);
+                Haptics.tap(MainActivity.this, Haptics.HEAVY);
+                setDisallowIntercept(true);
+            }
+        };
+
+        ModuleCell(String token) {
+            super(MainActivity.this);
+            this.token = token;
+            touchSlop = ViewConfiguration.get(MainActivity.this).getScaledTouchSlop();
+            setLongClickable(false);
+        }
+
+        private void setDisallowIntercept(boolean disallow) {
+            ViewParent p = getParent();
+            if (p != null) p.requestDisallowInterceptTouchEvent(disallow);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            int action = e.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                fingerDown = true;
+                longPressed = false;
+                dragStarted = false;
+                dragFailed = false;
+                downRawX = e.getRawX();
+                downRawY = e.getRawY();
+                removeCallbacks(longPressRunnable);
+                postDelayed(longPressRunnable, ViewConfiguration.getLongPressTimeout());
+                return super.onTouchEvent(e);
+            }
+            if (action == MotionEvent.ACTION_MOVE) {
+                float dx = e.getRawX() - downRawX;
+                float dy = e.getRawY() - downRawY;
+                boolean moved = dx * dx + dy * dy > touchSlop * touchSlop;
+                if (longPressed) {
+                    if (!dragStarted && !dragFailed && moved) {
+                        removeCallbacks(longPressRunnable);
+                        if (startModuleDrag(this, token)) {
+                            dragStarted = true;
+                        } else {
+                            dragFailed = true;
+                        }
+                    }
+                    return true;
+                }
+                if (fingerDown && moved) removeCallbacks(longPressRunnable);
+                return super.onTouchEvent(e);
+            }
+            if (action == MotionEvent.ACTION_UP) {
+                removeCallbacks(longPressRunnable);
+                boolean wasLong = longPressed;
+                boolean wasDrag = dragStarted;
+                fingerDown = false;
+                longPressed = false;
+                dragStarted = false;
+                dragFailed = false;
+                setDisallowIntercept(false);
+                if (wasLong) {
+                    setPressed(false);
+                    if (!wasDrag) showRenameModuleDialog(token);
+                    return true;
+                }
+                return super.onTouchEvent(e);
+            }
+            if (action == MotionEvent.ACTION_CANCEL) {
+                removeCallbacks(longPressRunnable);
+                fingerDown = false;
+                longPressed = false;
+                dragStarted = false;
+                dragFailed = false;
+                setDisallowIntercept(false);
+                return super.onTouchEvent(e);
+            }
+            return super.onTouchEvent(e);
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            removeCallbacks(longPressRunnable);
+            fingerDown = false;
+            longPressed = false;
+            dragStarted = false;
+            dragFailed = false;
+            super.onDetachedFromWindow();
+        }
+    }
+
+    /** 长按不动后改名；预设用别名，自定义 Type 继续写原来的 work_mode_name_<type>。 */
+    private void showRenameModuleDialog(final String token) {
+        if (chargeEditActive || isFinishing() || isDestroyed()) return;
+        final int presetMode = presetModeOf(token);
+        final int customType = customTypeOf(token);
+        if (presetMode < 0 && customType < 0) return;
+        final String defaultName = customType >= 0 ? "Type " + customType
+                : (StageCodec.isCustomMode(presetMode)
+                        ? defaultCustomName(presetMode)
+                        : (StageCodec.isCustomPlusMode(presetMode)
+                        ? defaultCustomPlusName(presetMode) : EFF_NAME[idxOf(presetMode)]));
+        final String currentName = moduleName(token);
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(ui.dp(18), ui.dp(12), ui.dp(18), ui.dp(4));
+
+        final EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setText(currentName);
+        input.setSelectAllOnFocus(true);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(20)});
+        input.setHint(defaultName);
+        input.setHintTextColor(Ui.FAINT);
+        input.setTextSize(14f);
+        input.setTextColor(Ui.TEXT);
+        input.setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8));
+        input.setBackground(ui.round(Ui.INSET, 10));
+        box.addView(input, ui.lp(-1, -2, 8, 0));
+
+        TextView help = ui.text("留空恢复默认名字（" + defaultName + "）", 11f, Ui.SUB);
+        help.setLineSpacing(ui.dp(1), 1f);
+        box.addView(help, ui.lp(-1, -2, 8, 0));
+
+        final AlertDialog d = new AlertDialog.Builder(this)
+                .setTitle("重命名模块")
+                .setView(box)
+                .setPositiveButton("保存", null)
+                .setNegativeButton("取消", null)
+                .create();
+        d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        trackDialog(d);
+        d.show();
+        attachDialogButtons(d);
+        input.requestFocus();
+
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        String n = input.getText().toString().trim();
+                        if (n.length() > 20) {
+                            Toast.makeText(MainActivity.this, "名称最多 20 个字",
+                                    Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        if (customType >= 0) {
+                            workModeNames[customType] = n.length() == 0 ? defaultName : n;
+                        } else if (StageCodec.isCustomMode(presetMode)) {
+                            int slot = presetMode - StageCodec.CUSTOM_MODE_START;
+                            customFxNames[slot] =
+                                    (n.length() == 0 || n.equals(defaultName)) ? null : n;
+                        } else if (StageCodec.isCustomPlusMode(presetMode)) {
+                            int slot = presetMode - StageCodec.CUSTOM_PLUS_START;
+                            customPlusNames[slot] =
+                                    (n.length() == 0 || n.equals(defaultName)) ? null : n;
+                        } else {
+                            presetNames[presetMode] =
+                                    (n.length() == 0 || n.equals(defaultName)) ? null : n;
+                        }
+                        save();
+                        buildEffects();
+                        if (stageRow != null) buildStages();
+                        refreshState();
+                        Toast.makeText(MainActivity.this,
+                                "已重命名为：" + moduleName(token), Toast.LENGTH_SHORT).show();
+                        d.dismiss();
+                    }
+                });
+    }
+
+    private boolean startModuleDrag(View cell, String token) {
+        if (chargeEditActive) return false;
+        if (moduleDragging) return false;
         List<String> visible = visibleModuleTokens();
-        if (!visible.contains(token)) return;
+        if (!visible.contains(token)) return false;
         moduleDragging = true;
         moduleDragToken = token;
         moduleDragOriginal = new ArrayList<String>(visible);
@@ -3067,10 +4335,11 @@ public class MainActivity extends Activity {
                 new View.DragShadowBuilder(cell), null, 0);
         if (!started) {
             cancelModuleDrag();
-            return;
+            return false;
         }
         // 原位置先留空，拖动时其他模块会围着空位移动。
         renderEffectGrid(moduleDragOrder, moduleDragToken);
+        return true;
     }
 
     private boolean onModuleGridDrag(DragEvent event) {
@@ -3339,7 +4608,7 @@ public class MainActivity extends Activity {
             } else if (workModeOn) {
                 text = workModeLabel();
             } else {
-                text = EFF_NAME[idxOf(mode)];
+                text = presetName(mode);
             }
             if (!text.contentEquals(effCurrent.getText())) effCurrent.setText(text);
         }
@@ -4094,7 +5363,9 @@ public class MainActivity extends Activity {
     private ChargeEffect readChargeEffect(String prefix) {
         try {
             Integer mode = prefInt(prefix + "mode");
-            if (mode == null || !StageCodec.isPresetModeValue(mode)) return null;
+            if (mode == null) return null;
+            mode = StageCodec.normalizePresetMode(mode);
+            if (!StageCodec.isPresetModeValue(mode)) return null;
             ChargeEffect e = new ChargeEffect();
             e.mode = mode;
             for (int i = 0; i < 4; i++) {
@@ -4327,15 +5598,25 @@ public class MainActivity extends Activity {
     private void load() {
         boolean migrated = false;
         initWorkTimingDefaults();
-        int loadedMode = readInt("mode", 0);
+        int rawMode = readInt("mode", 0);
+        int loadedMode = StageCodec.normalizePresetMode(rawMode);
+        if (loadedMode != rawMode) migrated = true;
         mode = loadedMode;
         boolean ok = false;
         for (int m : EFF_MODE) if (m == mode) ok = true;
+        if (!ok && StageCodec.isCustomMode(mode)) {
+            ok = customFxOn[mode - StageCodec.CUSTOM_MODE_START];
+        }
+        if (!ok && StageCodec.isCustomPlusMode(mode)) {
+            ok = customPlus[mode - StageCodec.CUSTOM_PLUS_START] != null;
+        }
         if (!ok) {
             mode = 0;
             migrated = true;
         }
-        int loadedLast = readInt("last_mode", 0);
+        int rawLast = readInt("last_mode", 0);
+        int loadedLast = StageCodec.normalizePresetMode(rawLast);
+        if (loadedLast != rawLast) migrated = true;
         if (loadedLast == 11) {
             lastMode = 0;
             migrated = true;
@@ -4383,6 +5664,28 @@ public class MainActivity extends Activity {
             if (n.length() > 0) workModeNames[i] = n;
             if (!n.equals(originalName)) migrated = true;
         }
+        for (int m = 0; m < presetNames.length; m++) presetNames[m] = null;
+        for (int m : EFF_MODE) {
+            String n = readString("preset_name_" + m, "");
+            if (n == null) continue;
+            String originalName = n;
+            n = n.trim();
+            if (n.length() > 20) n = n.substring(0, 20);
+            if (n.length() > 0) presetNames[m] = n;
+            if (!n.equals(originalName)) migrated = true;
+        }
+        // 旧 p15（重复呼吸）换成 p1 时，若 p1 没有自定义名，沿用 p15 的别名。
+        if (presetNames[1] == null) {
+            String n = readString("preset_name_15", "");
+            if (n != null) {
+                n = n.trim();
+                if (n.length() > 20) n = n.substring(0, 20);
+                if (n.length() > 0) {
+                    presetNames[1] = n;
+                    migrated = true;
+                }
+            }
+        }
         int[][] parsedTiming = new int[4][5];
         for (int i = 0; i <= 10; i++) {
             String ts = readString("work_timing_" + i, "");
@@ -4393,6 +5696,46 @@ public class MainActivity extends Activity {
                 workTimingOn[i] = true;
             } else if (ts != null && ts.length() > 0) {
                 migrated = true;
+            }
+        }
+        for (int slot = 0; slot < customFxOn.length; slot++) {
+            String shapeStr = readString("custom_fx_" + slot, null);
+            String name = readString("custom_fx_" + slot + "_name", "");
+            int[][] shape = new int[4][5];
+            if (shapeStr != null && parseCustomShape(shapeStr, shape)) {
+                customFxOn[slot] = true;
+                for (int i = 0; i < 4; i++) System.arraycopy(shape[i], 0, customFxShape[slot][i], 0, 5);
+                if (name != null) {
+                    name = name.trim();
+                    if (name.length() > 20) name = name.substring(0, 20);
+                    if (name.length() > 0) customFxNames[slot] = name;
+                }
+            } else {
+                customFxOn[slot] = false;
+                customFxNames[slot] = null;
+                if (shapeStr != null && shapeStr.length() > 0) migrated = true;
+            }
+        }
+        for (int slot = 0; slot < customPlus.length; slot++) {
+            String raw = readString("custom_plus_" + slot, null);
+            String name = readString("custom_plus_" + slot + "_name", "");
+            if (raw != null) {
+                UltraCodec.Fx fx = new UltraCodec.Fx();
+                if (UltraCodec.parse(raw, fx)) {
+                    customPlus[slot] = fx;
+                    if (name != null) {
+                        name = name.trim();
+                        if (name.length() > 20) name = name.substring(0, 20);
+                        if (name.length() > 0) customPlusNames[slot] = name;
+                    }
+                } else {
+                    customPlus[slot] = null;
+                    customPlusNames[slot] = null;
+                    if (raw.length() > 0) migrated = true;
+                }
+            } else {
+                customPlus[slot] = null;
+                customPlusNames[slot] = null;
             }
         }
         if (loadModuleOrder()) migrated = true;
@@ -4566,9 +5909,25 @@ public class MainActivity extends Activity {
         values.put("work_mode_on", workModeOn ? 1 : 0);
         values.put("work_mode", workMode);
         values.put("exclusive_mode", exclusiveMode ? 1 : 0);
+        values.put(KEY_PRESET_LIBRARY_VERSION, PRESET_LIBRARY_VERSION);
         for (int i = 0; i <= 10; i++) {
             values.put("work_mode_name_" + i, workModeName(i));
             values.put("work_timing_" + i, workTimingOn[i] ? formatWorkTiming(i) : null);
+        }
+        for (int m : EFF_MODE) values.put("preset_name_" + m, presetNames[m]);
+        for (int slot = 0; slot < customFxOn.length; slot++) {
+            values.put("custom_fx_" + slot,
+                    customFxOn[slot] ? formatCustomShape(customFxShape[slot]) : null);
+            values.put("custom_fx_" + slot + "_name",
+                    customFxOn[slot] && customFxNames[slot] != null && customFxNames[slot].length() > 0
+                            ? customFxNames[slot] : null);
+        }
+        for (int slot = 0; slot < customPlus.length; slot++) {
+            UltraCodec.Fx fx = customPlus[slot];
+            values.put("custom_plus_" + slot, fx != null ? UltraCodec.format(fx) : null);
+            values.put("custom_plus_" + slot + "_name",
+                    fx != null && customPlusNames[slot] != null
+                            && customPlusNames[slot].length() > 0 ? customPlusNames[slot] : null);
         }
         StringBuilder order = new StringBuilder();
         for (int i = 0; i < moduleOrder.size(); i++) {
@@ -4662,8 +6021,10 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static void setEnabledAlpha(TextView v, boolean enabled) {
+    private void setEnabledAlpha(TextView v, boolean enabled) {
         if (v.isEnabled() != enabled) v.setEnabled(enabled);
+        // 入场动画自己控制 alpha；这里硬改会把按钮提前点亮（第一帧只露半边按钮）。
+        if (entranceRunning) return;
         float alpha = enabled ? 1f : 0.55f;
         if (v.getAlpha() != alpha) v.setAlpha(alpha);
     }
@@ -4691,7 +6052,7 @@ public class MainActivity extends Activity {
 
     /** 只刷新状态相关控件，不重建任何列表/卡片；用于效果、开关、试听等常规交互。 */
     private void refreshState() {
-        if (preview != null) preview.setState(cols, bright, mode, periodMs, lampOffMask);
+        applyPreviewState();
         if (power != null && power.isChecked() != (mode != 11)) {
             power.setChecked(mode != 11);
         }
@@ -4720,9 +6081,36 @@ public class MainActivity extends Activity {
         if (v != null && Build.VERSION.SDK_INT >= 30) v.setStateDescription(text);
     }
 
+    private void applyPreviewState() {
+        if (preview == null) return;
+        int slot = mode - StageCodec.CUSTOM_MODE_START;
+        preview.setCustomShape(StageCodec.isCustomMode(mode) && slot >= 0
+                && slot < customFxOn.length && customFxOn[slot] ? customFxShape[slot] : null);
+        if (StageCodec.isCustomPlusMode(mode)) {
+            int ps = mode - StageCodec.CUSTOM_PLUS_START;
+            UltraCodec.Fx fx = ps >= 0 && ps < customPlus.length ? customPlus[ps] : null;
+            if (fx == null) {
+                preview.setRawPattern(null, null, 0);
+                preview.setState(cols, bright, 11, periodMs, lampOffMask);
+            } else {
+                preview.setRawPattern(fx.tl, fx.ul, fx.type);
+                int cycle = 0;
+                for (int i = 0; i < 4; i++) {
+                    int sum = fx.tl[i][0] + fx.tl[i][1] + fx.tl[i][2] + fx.tl[i][3];
+                    if (sum + fx.ul[i] > cycle) cycle = sum + fx.ul[i];
+                }
+                if (cycle < 300) cycle = 300;
+                preview.setState(fx.colors, fx.bright, mode, cycle, fx.offMask);
+            }
+            return;
+        }
+        preview.setRawPattern(null, null, 0);
+        preview.setState(cols, bright, mode, periodMs, lampOffMask);
+    }
+
     /** 取色只影响预览和四颗灯，不需要重建效果网格和多段。 */
     private void refreshColorState() {
-        if (preview != null) preview.setState(cols, bright, mode, periodMs, lampOffMask);
+        applyPreviewState();
         refreshLamps();
     }
 
@@ -4738,7 +6126,7 @@ public class MainActivity extends Activity {
             }
             return "官方 " + workModeLabel() + " · 预览沿用原模式";
         }
-        return EFF_NAME[idxOf(mode)] + " · " + speedText();
+        return presetName(mode) + " · " + speedText();
     }
 
     private String speedText() {
@@ -4749,7 +6137,6 @@ public class MainActivity extends Activity {
             if (support == 1) return "只用第一颗灯";
             if (workTimingOn[workMode]) return "已手动调四颗灯的快慢";
         }
-        if (mode == 2) return "心跳 1.2 秒";
         if (mode == 3) return "脉冲 0.9 秒";
         if (mode == 4) return "闪烁 0.5 秒";
         if (mode == 0) return "恒亮";
@@ -4769,7 +6156,6 @@ public class MainActivity extends Activity {
             if (support == 1) return "只用第一颗灯";
             if (workTimingOn[workMode]) return "已手动调四颗灯的快慢";
         }
-        if (mode == 2) return "1.2 秒（定速）";
         if (mode == 3) return "0.9 秒（定速）";
         if (mode == 4) return "0.5 秒（定速）";
         if (mode == 0) return "恒亮";

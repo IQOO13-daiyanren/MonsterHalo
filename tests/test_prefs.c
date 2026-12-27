@@ -35,6 +35,15 @@ static void put_doc(const char *stages, const char *stages2) {
     put_file(xml);
 }
 
+static int parse_plus_row0(const char *row0, custom_plus_cfg *out) {
+    char s[512];
+    int n = snprintf(s, sizeof(s),
+            "%s;FFFFFFFF,FFFF0000,FF00FF00,FF0000FF;50,100,0,100;"
+            "100,200,300,400,50;250,0,250,0,0;1,2,3,4,5;60000,0,0,1,2",
+            row0);
+    return n > 0 && n < (int)sizeof(s) && parse_custom_plus(s, out);
+}
+
 int main(void) {
     const char *legacy_stages = "2:00FF00:1200;11:0000FF:900";
     const char *v2_stages =
@@ -81,7 +90,7 @@ int main(void) {
     assert(mode_code == 5);
 
     // 结构完整但 mode 越界：解析失败，仍保持上一次状态。
-    put_file("<?xml version='1.0' ?><map><int name=\"mode\" value=\"12\" /></map>");
+    put_file("<?xml version='1.0' ?><map><int name=\"mode\" value=\"99\" /></map>");
     assert(load_prefs_once() < 0);
     assert(mode_code == 5);
 
@@ -121,8 +130,10 @@ int main(void) {
     }
 
     // 旧 stages：非法预设/多余冒号必须跳过，不能钳成常亮。
-    parse_stages("12:FF0000:1000;7:00FF00:1200;2:0000FF:800:extra;1:112233:600");
+    parse_stages("48:FF0000:1000;7:00FF00:1200;2:0000FF:800:extra;1:112233:600");
     assert(stages_n == 1 && g_stages[0].value == 1 && g_stages[0].ms == 600);
+    parse_stages("22:FF0000:1000;31:00FF00:1100");
+    assert(stages_n == 2 && g_stages[0].value == 22 && g_stages[1].value == 31);
 
     // stages2：timingOn 只能 0/1；纯分号视为空；空段拒绝。
     {
@@ -136,6 +147,61 @@ int main(void) {
         char badMixed[256];
         snprintf(badMixed, sizeof(badMixed), ";%s", ok);
         assert(parse_stages2(badMixed) == -1);
+    }
+
+    // 用户自制光效定义：4 灯 × [亮起,保持,熄灭,等待,相位]（0–100）。
+    put_file("<?xml version='1.0' ?><map><int name=\"mode\" value=\"1\" />"
+             "<string name=\"custom_fx_0\">10,20,30,40,0;20,10,20,50,25;"
+             "5,5,10,80,50;25,25,25,25,75</string></map>");
+    assert(load_prefs_once() >= 0);
+    assert(custom_fx_on[0] == 1);
+    assert(custom_fx[0][0][0] == 10 && custom_fx[0][0][3] == 40 && custom_fx[0][0][4] == 0);
+    assert(custom_fx[0][1][4] == 25 && custom_fx[0][3][3] == 25 && custom_fx[0][3][4] == 75);
+    assert(custom_fx_on[1] == 0);
+    put_file("<?xml version='1.0' ?><map><int name=\"mode\" value=\"1\" />"
+             "<string name=\"custom_fx_0\">10,20,30</string></map>");
+    assert(load_prefs_once() >= 0);
+    assert(custom_fx_on[0] == 0);
+
+    // 开发者模式自定义 Plus：完整 312/304 字段。
+    put_file("<?xml version='1.0' ?><map><int name=\"mode\" value=\"1\" />"
+             "<string name=\"custom_plus_0\">4,12345,3,1;"
+             "FFFFFFFF,FFFF0000,FF00FF00,FF0000FF;50,100,0,100;"
+             "100,200,300,400,50;250,0,250,0,0;1,2,3,4,5;60000,0,0,1,2</string></map>");
+    assert(load_prefs_once() >= 0);
+    assert(custom_plus_on[0] == 1);
+    assert(custom_plus[0].type == 4 && custom_plus[0].tt == 57);
+    // 旧「循环次数」=3 仍能读入（兼容旧数据），但不会再进入下发包。
+    assert(custom_plus[0].off_mask == 1);
+    assert(custom_plus[0].colors[0] == 0xFFFFFFFFu && custom_plus[0].colors[3] == 0xFF0000FFu);
+    assert(custom_plus[0].bright[2] == 0 && custom_plus[0].off_mask == 1);
+    assert(custom_plus[0].tl[0][0] == 100 && custom_plus[0].tl[0][3] == 400 && custom_plus[0].ul[0] == 50);
+    assert(custom_plus[0].tl[3][0] == 60000 && custom_plus[0].ul[3] == 2);
+    put_file("<?xml version='1.0' ?><map><int name=\"mode\" value=\"1\" />"
+             "<string name=\"custom_plus_0\">4,12345</string></map>");
+    assert(load_prefs_once() >= 0);
+    assert(custom_plus_on[0] == 0);
+    put_file("<?xml version='1.0' ?><map><int name=\"mode\" value=\"1\" />"
+             "<string name=\"custom_plus_0\">4,12345,1000,0;"
+             "FFFFFFFF,FFFF0000,FF00FF00,FF0000FF;50,100,0,100;"
+             "100,200,300,400,50;250,0,250,0,0;1,2,3,4,5;60000,0,0,1,2</string></map>");
+    assert(load_prefs_once() >= 0);
+    assert(custom_plus_on[0] == 0);
+
+    // 旧 Type 2/3/5 合并；旧大数按硬件实际收下的宽度折算，旧的 0x7FFFFFFF 迁成持续 0。
+    {
+        custom_plus_cfg t;
+        assert(parse_plus_row0("2,300,-1,0", &t) && t.type == 1 && t.tt == 255);
+        assert(parse_plus_row0("3,12345,-1,0", &t) && t.type == 4 && t.tt == 0);
+        assert(parse_plus_row0("5,12345,-1,0", &t) && t.type == 6 && t.tt == 0);
+        assert(parse_plus_row0("4,2147483647,-1,0", &t) && t.type == 4 && t.tt == 0);
+        assert(parse_plus_row0("1,2147483647,-1,0", &t) && t.type == 1 && t.tt == 0);
+        assert(parse_plus_row0("4,257,-1,0", &t) && t.type == 4 && t.tt == 1);
+        assert(parse_plus_row0("1,257,-1,0", &t) && t.type == 1 && t.tt == 255);
+        assert(parse_plus_row0("0,123,-1,0", &t) && t.type == 0 && t.tt == 0);
+        assert(parse_plus_row0("4,300,-1,0", &t) && t.type == 4 && t.tt == 44);
+        assert(!parse_plus_row0("7,0,-1,0", &t));
+        assert(!parse_plus_row0("4,2147483648,-1,0", &t));
     }
 
     // FIFO 不能阻塞 root 执行器；O_NONBLOCK + 非常规文件检查应立即拒绝。
@@ -433,6 +499,6 @@ int main(void) {
         assert(ov[0].valid && !ov[1].valid && ov[2].valid);
     }
 
-    puts("prefs + iQOO 15 interface tests: OK");
+    puts("prefs + interface tests: OK");
     return 0;
 }

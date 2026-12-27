@@ -1,6 +1,6 @@
 # OriginOS 6 / OriginOS 7 vlight 驱动与 HAL 核对（含 OOS5 补充）
 
-> 2026-12-19 · 对应 MonsterHalo v22.7
+> 2026-12-19 · 对应 MonsterHalo v22.7；V26.0 增补：App 新增免 root（Binder）路线，直接调用 `vivo_light_service`，不需要 root、不 ptrace。下文关于 root 执行器、ptrace 拦截和机型协议档位的描述只对应 Root 完整模式。
 
 记录 OOS6 / OOS7 的 vlight HAL、`/dev/vlight` 驱动与 312 / 304 字节命令关系的静态核对结果，以及它对执行器协议选择的直接影响；2026-12-19 追加 OOS5（Android 15）全量包静态核对。核对对象均为官方固件中的二进制。
 
@@ -78,7 +78,7 @@ OOS7 的服务/接口库字符串里能看到这些 AIDL 方法名：
 
 服务里还有 `ioctl failed, request: 0x%lx, errno: %d` 这样的日志格式，说明 HAL 会把实际请求号写进日志。OOS7 使用的设备节点字符串包括 `/dev/vlight`、`/dev/blight`、`/dev/vlight0`、`/dev/vlight1`；实机上当时只存在 `/dev/vlight`。OOS6 的 init rc 设置 `/dev/vlight`、`/dev/blight` 为 0664；OOS7 的 init rc 还包含 `/dev/vlight0`（0666）、`/dev/vlight1`（0664），并把 `/dev/vlight` 设为 0666。另有一份 `init.bkkj.rc` 也会把 `/dev/vlight` 设为 0664；这些 rc 的加载先后和最终覆盖顺序尚未确认。OOS7 实机上 `/dev/vlight` 最终是 `system:system 0666`。
 
-> 本工具仍然使用 root 执行器。`/dev/vlight` 是 0666，但不代表可以去掉 root：拦截官方 HAL 的 STOP 必须 `PTRACE_ATTACH` 到 `vlight-service`，这一步需要 root。普通 App 能否绕过 SELinux 打开该节点未验证。
+> 当时本工具使用 root 执行器：`/dev/vlight` 是 0666，但不代表可以去掉 root——拦截官方 HAL 的 STOP 必须 `PTRACE_ATTACH` 到 `vlight-service`，这一步需要 root。V26.0 新增的免 root（Binder）路线不拦截官方 STOP、不 ptrace，只以普通 App 身份调用 `vivo_light_service`，因此不需要 root；这是另一条路线。
 
 ### 内核驱动
 

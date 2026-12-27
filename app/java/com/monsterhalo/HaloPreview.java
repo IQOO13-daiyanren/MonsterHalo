@@ -20,7 +20,7 @@ import android.view.animation.LinearInterpolator;
 import java.io.InputStream;
 
 /**
- * iQOO 13 后盖示意预览（不是硬件回读）；iQOO 15 理论适配版暂时沿用同一示意。
+ * iQOO 13 后盖示意预览（不是硬件回读）。
  *
  * 底图和光环遮罩原始素材从官方「气氛光效」页面截图里 1:1 抠出（460×434），
  * v24.7 起以预乘 alpha 做 2 倍 Lanczos 清晰化输出（920×868）：
@@ -54,6 +54,10 @@ public class HaloPreview extends View {
     private int mode = 0;
     private int periodMs = 2000;
     private int lampOffMask = 0;
+    private int[][] customShape;
+    private int[][] rawTl;
+    private int[] rawUl;
+    private int rawType = 4;
 
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF dst = new RectF();
@@ -142,6 +146,44 @@ public class HaloPreview extends View {
 
     public void setOnLamp(OnLamp c) {
         cb = c;
+    }
+
+    /** 自定义 Plus 的逐灯毫秒时序；null=不使用。 */
+    public void setRawPattern(int[][] tl, int[] ul, int type) {
+        if (tl == null || ul == null || tl.length < 4 || ul.length < 4) {
+            rawTl = null;
+            rawUl = null;
+            invalidate();
+            return;
+        }
+        int[][] nt = new int[4][4];
+        int[] nu = new int[4];
+        for (int i = 0; i < 4; i++) {
+            if (tl[i] == null || tl[i].length < 4) { rawTl = null; rawUl = null; invalidate(); return; }
+            System.arraycopy(tl[i], 0, nt[i], 0, 4);
+            nu[i] = ul[i];
+        }
+        rawTl = nt;
+        rawUl = nu;
+        rawType = type;
+        invalidate();
+    }
+
+    /** 自定义光效的四灯 [亮起,保持,熄灭,等待,相位偏移] 百分比；null=不使用。 */
+    public void setCustomShape(int[][] shape) {
+        if (shape == null || shape.length < 4) {
+            customShape = null;
+            invalidate();
+            return;
+        }
+        int[][] copy = new int[4][5];
+        boolean ok = true;
+        for (int i = 0; i < 4; i++) {
+            if (shape[i] == null || shape[i].length < 5) { ok = false; break; }
+            System.arraycopy(shape[i], 0, copy[i], 0, 5);
+        }
+        customShape = ok ? copy : null;
+        invalidate();
     }
 
     public void setState(int[] colors, int[] bright, int newMode, int period,
@@ -329,6 +371,7 @@ public class HaloPreview extends View {
         double dt = (now - lastPhaseNs) / 1e9;
         lastPhaseNs = now;
         float per = periodMs / 1000f;
+        // mode 2 只用于 Binder 路线的「双闪」示意预览，不再是 Root 预设。
         if (mode == 2) per = 1.2f;
         else if (mode == 3) per = 0.9f;
         else if (mode == 4) per = 0.5f;
@@ -340,8 +383,46 @@ public class HaloPreview extends View {
         float[] a = ampBuf;
         float ph = (float) phase;
 
-        // 只画执行器真正下发的模板：1-4 都是 type 3 渐变（只是周期不同），
-        // 5/6 都是 type 5 流光。这里不是硬件回读，避免演示动画误导。
+        // 只做示意：1-4 是 type 3 渐变（Binder 路线预览也复用），5/6 是 type 5 流光；
+        // 12/14/16 与 1（官方同款）走脉冲示意，13/17/18 走流动示意，
+        // 20/21 与 22–30 是自研图案的近似预览；32–39 使用用户自制光效参数。
+        // Ultra 的 T1/T2 硬件只读第 1 颗灯，预览也只亮第 1 颗；其余按四灯包络示意。
+        if (mode >= 40 && mode < 48 && rawTl != null) {
+            int cycle = Math.max(300, periodMs);
+            for (int i = 0; i < 4; i++) {
+                if (rawType == 0) { a[i] = 1f; continue; }
+                if (!StageCodec.isWorkTypeUsable(rawType)) { a[i] = 0f; continue; }
+                if ((rawType == 1 || rawType == 2) && i > 0) { a[i] = 0f; continue; }
+                int sum = rawTl[i][0] + rawTl[i][1] + rawTl[i][2] + rawTl[i][3];
+                if (sum <= 0) { a[i] = 0f; continue; }
+                float ms = (ph * cycle - rawUl[i]) % cycle;
+                if (ms < 0f) ms += cycle;
+                if (ms >= sum) { a[i] = 0f; continue; }
+                int t1 = rawTl[i][0], t2 = rawTl[i][1], t3 = rawTl[i][2];
+                float v;
+                if (ms < t1) v = t1 > 0 ? ms / t1 : 1f;
+                else if (ms < t1 + t2) v = 1f;
+                else if (ms < t1 + t2 + t3) v = t3 > 0 ? 1f - (ms - t1 - t2) / t3 : 0f;
+                else v = 0f;
+                a[i] = Math.max(0f, Math.min(1f, v));
+            }
+        } else if (mode >= 32 && mode < 40 && customShape != null) {
+            for (int i = 0; i < 4; i++) {
+                int r = customShape[i][0], h = customShape[i][1];
+                int f = customShape[i][2], c = customShape[i][3];
+                int sum = r + h + f + c;
+                if (sum <= 0) { a[i] = 0f; continue; }
+                float x = (ph - customShape[i][4] / 100f) % 1f;
+                if (x < 0f) x += 1f;
+                float pos = x * sum;
+                float v;
+                if (pos < r) v = r > 0 ? pos / r : 1f;
+                else if (pos < r + h) v = 1f;
+                else if (pos < r + h + f) v = f > 0 ? 1f - (pos - r - h) / f : 0f;
+                else v = 0f;
+                a[i] = Math.max(0f, Math.min(1f, v));
+            }
+        } else {
         switch (mode) {
             case 0:
                 for (int i = 0; i < 4; i++) a[i] = 1f;
@@ -349,13 +430,21 @@ public class HaloPreview extends View {
             case 1:
             case 2:
             case 3:
-            case 4: {
+            case 4:
+            case 12:
+            case 14:
+            case 16: {
                 float v = 0.5f - 0.5f * (float) Math.cos(ph * 2 * Math.PI);
                 for (int i = 0; i < 4; i++) a[i] = 0.16f + 0.84f * v;
                 break;
             }
             case 5:
-            case 6: {
+            case 6:
+            case 13:
+            case 17:
+            case 18:
+            case 20:
+            case 21: {
                 for (int i = 0; i < 4; i++) {
                     float x = (ph + i * 0.25f) % 1f;
                     float v = 0.5f + 0.5f * (float) Math.cos((x - 0.5f) * 2 * Math.PI);
@@ -363,8 +452,95 @@ public class HaloPreview extends View {
                 }
                 break;
             }
+            case 22: { // 涟漪：窄脉冲逐灯错开
+                for (int i = 0; i < 4; i++) {
+                    float x = (ph + i * 0.125f) % 1f;
+                    float v = 0.5f + 0.5f * (float) Math.cos(x * 2 * Math.PI);
+                    a[i] = 0.06f + 0.94f * (float) Math.pow(Math.max(0f, v), 6);
+                }
+                break;
+            }
+            case 23: { // 萤火：不规则短闪
+                float[] offs = {0f, 0.375f, 0.625f, 0.875f};
+                for (int i = 0; i < 4; i++) {
+                    float x = (ph - offs[i] + 1f) % 1f;
+                    float v = 0.5f + 0.5f * (float) Math.cos(x * 2 * Math.PI);
+                    a[i] = 0.04f + 0.96f * (float) Math.pow(Math.max(0f, v), 18);
+                }
+                break;
+            }
+            case 24: { // 极光：慢速柔波
+                for (int i = 0; i < 4; i++) {
+                    float x = (ph + i * 0.125f) % 1f;
+                    float v = 0.5f + 0.5f * (float) Math.cos((x - 0.5f) * 2 * Math.PI);
+                    a[i] = 0.18f + 0.82f * v;
+                }
+                break;
+            }
+            case 25: { // 星环：两组交替
+                float v = 0.5f - 0.5f * (float) Math.cos(ph * 2 * Math.PI);
+                for (int i = 0; i < 4; i++) {
+                    float p2 = (ph + ((i == 1 || i == 3) ? 0.5f : 0f)) % 1f;
+                    float vv = 0.5f - 0.5f * (float) Math.cos(p2 * 2 * Math.PI);
+                    a[i] = 0.1f + 0.9f * (i == 0 || i == 2 ? v : vv);
+                }
+                break;
+            }
+            case 26: { // 月相：长平台
+                for (int i = 0; i < 4; i++) {
+                    float x = (ph + i * 0.25f) % 1f;
+                    float v = 0.5f + 0.5f * (float) Math.cos((x - 0.5f) * 2 * Math.PI);
+                    a[i] = 0.16f + 0.84f * (float) Math.pow(Math.max(0f, v), 0.35);
+                }
+                break;
+            }
+            case 27: { // 旋涡：反向传播
+                for (int i = 0; i < 4; i++) {
+                    float x = (ph - i * 0.25f + 1f) % 1f;
+                    float v = 0.5f + 0.5f * (float) Math.cos((x - 0.5f) * 2 * Math.PI);
+                    a[i] = 0.10f + 0.90f * (float) Math.pow(Math.max(0f, v), 1.4);
+                }
+                break;
+            }
+            case 28: { // 浪涌：三角波
+                for (int i = 0; i < 4; i++) {
+                    float x = (ph + i * 0.25f) % 1f;
+                    float v = 1f - Math.abs(2f * x - 1f);
+                    a[i] = 0.08f + 0.92f * v;
+                }
+                break;
+            }
+            case 29: { // 幻影：成对回声
+                float[] offs = {0f, 0.125f, 0.5f, 0.625f};
+                for (int i = 0; i < 4; i++) {
+                    float x = (ph - offs[i] + 1f) % 1f;
+                    float v = 0.5f + 0.5f * (float) Math.cos(x * 2 * Math.PI);
+                    a[i] = 0.05f + 0.95f * (float) Math.pow(Math.max(0f, v), 8);
+                }
+                break;
+            }
+            case 30: { // 风铃：零散轻响
+                float[] offs = {0f, 2f / 7f, 4f / 7f, 5f / 7f};
+                for (int i = 0; i < 4; i++) {
+                    float x = (ph - offs[i] + 1f) % 1f;
+                    float v = 0.5f + 0.5f * (float) Math.cos(x * 2 * Math.PI);
+                    a[i] = 0.03f + 0.97f * (float) Math.pow(Math.max(0f, v), 12);
+                }
+                break;
+            }
+            case 31: { // 阶梯：逐灯加宽
+                float[] offs = {0f, 0.25f, 0.5f, 0.75f};
+                for (int i = 0; i < 4; i++) {
+                    float x = (ph - offs[i] + 1f) % 1f;
+                    float v = 0.5f + 0.5f * (float) Math.cos(x * 2 * Math.PI);
+                    float duty = 0.55f + 0.15f * i;
+                    a[i] = 0.06f + 0.94f * (float) Math.pow(Math.max(0f, v), 2f + duty * 4f);
+                }
+                break;
+            }
             default:
                 for (int i = 0; i < 4; i++) a[i] = 0f;
+        }
         }
 
         for (int i = 0; i < 4; i++) {

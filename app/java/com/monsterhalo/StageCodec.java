@@ -20,9 +20,100 @@ public final class StageCodec {
     public static final int TIMING_SLIDER_MAX_MS = 10000;
     public static final int TIMING_SLIDER_MAX_PROGRESS = 199;
     public static final int[] WORK_TIMING_DEFAULT = {250, 500, 750, 1000};
+    /** Ultra 控制值：0=持续循环，1–255=有限。 */
+    public static final int WORK_CONTROL_MAX = 255;
+    /**
+     * 312 直接下发的 LightSingle.type：真正可用的是 0–6。
+     * 驱动只有 4 套引擎：0 常亮；1/2 同一呼吸引擎；3/4 同一 marquee；5/6 同一 flowing。
+     * 7/8 在驱动里是空操作（不写寄存器），7–10 一律不在 App 里提供。
+     */
+    public static final int WORK_TYPE_MAX = 6;
+    private static final String[] WORK_TYPE_EFFECT_NAME = {
+            "常亮",
+            "呼吸",
+            "呼吸",
+            "跑马",
+            "跑马",
+            "流光",
+            "流光"
+    };
 
     /** 预设灯效的 mode 值；MainActivity.EFF_MODE 直接引用这份列表，避免两处漂移。 */
-    public static final int[] PRESET_MODES = {0, 1, 2, 3, 4, 5, 6, 11};
+    // 1 呼吸、12 频闪、13 追逐、14 双闪、16 方波、17 彗星、18 交替：
+    // 参数与官方 startLightJson 光效一致，但由 Root 执行器直接下发 312/304；
+    // 20/21 是自研的潮汐、星火；22–30 是另外 9 个自研图案；11 仍是关闭。
+    // 31（阶梯）已删除以保持 4 列网格刚好 24 项，旧数据归一到 30（风铃）。
+    // 32–39 是用户自制光效的保留模式号（是否可用由 App 的 custom_fx 决定）。
+    // 旧的 2（心跳）、15（重复的呼吸）、19（重复的心跳）已删除，读取旧数据时归一到 1。
+    public static final int[] PRESET_MODES = {
+            0, 1, 3, 4, 5, 6, 12, 13, 14, 16, 17, 18,
+            20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 11
+    };
+
+    public static final int CUSTOM_MODE_START = 32;
+    public static final int CUSTOM_MODE_COUNT = 8;
+    public static final int CUSTOM_PLUS_START = 40;
+    public static final int CUSTOM_PLUS_COUNT = 8;
+
+    public static boolean isCustomMode(int mode) {
+        return mode >= CUSTOM_MODE_START && mode < CUSTOM_MODE_START + CUSTOM_MODE_COUNT;
+    }
+
+    public static boolean isCustomPlusMode(int mode) {
+        return mode >= CUSTOM_PLUS_START && mode < CUSTOM_PLUS_START + CUSTOM_PLUS_COUNT;
+    }
+
+    /** 旧版本保存的模式号归一：心跳/重复呼吸都归到 1（呼吸），已删的 31 归到 30。 */
+    public static int normalizePresetMode(int mode) {
+        if (mode == 2 || mode == 15 || mode == 19) return 1;
+        if (mode == 31) return 30;
+        return mode;
+    }
+
+    public static boolean isWorkTypeUsable(int type) {
+        return type >= 0 && type <= WORK_TYPE_MAX;
+    }
+
+    /** 0–6 按真实驱动引擎命名；旧 Type 2/3/5 只是同引擎的另一编号。7/8 空操作，9/10 未知。 */
+    public static String workTypeEffectName(int type) {
+        if (isWorkTypeUsable(type)) return WORK_TYPE_EFFECT_NAME[type];
+        return type == 7 || type == 8 ? "无效果" : "暂不支持";
+    }
+
+    /** 0=快慢不生效，1=只用第一颗灯，4=四颗灯各自生效。 */
+    public static int workTypeTimingSupport(int type) {
+        if (!isWorkTypeUsable(type) || type == 0) return 0;
+        if (type == 1 || type == 2) return 1;
+        return 4;
+    }
+
+    /** 312 +288 字段：类型 0/3/5 不使用；1/2 呼吸内部使用；4/6 且 >0 时作为控制值。 */
+    public static boolean workTypeUsesDuration(int type) {
+        return type == 1 || type == 2 || type == 4 || type == 6;
+    }
+
+    /**
+     * 给 Ultra 编辑器显示的说明：控制值 0 = 持续循环，1–255 = 有限。
+     * 官方系统把“结束时间为 0”当作无限记录；负数会被拒绝。
+     */
+    public static String workTypeDurationHint(int type) {
+        switch (type) {
+            case 0:
+                return "常亮：不需要控制值。";
+            case 1:
+            case 2:
+                return "呼吸：0 = 持续循环；1–255 = 有限。";
+            case 3:
+            case 4:
+                return "跑马：0 = 持续循环；1–255 = 有限。";
+            case 5:
+            case 6:
+                return "流光：0 = 持续循环；1–255 = 有限。";
+            default:
+                return "这个类型不可用。";
+        }
+    }
+
     private static final int STAGES2_MAX_LENGTH = 4096;
     private static final int STAGES2_FIELDS = 28;
 
@@ -30,6 +121,7 @@ public final class StageCodec {
     }
 
     public static boolean isPresetModeValue(int m) {
+        if (isCustomMode(m) || isCustomPlusMode(m)) return true;
         for (int v : PRESET_MODES) if (v == m) return true;
         return false;
     }
@@ -148,6 +240,7 @@ public final class StageCodec {
                 if (kind != Stage.KIND_PRESET && kind != Stage.KIND_OFFICIAL) return null;
                 if (ms < STAGE_MS_MIN || ms > STAGE_MS_MAX) return null;
                 if (kind == Stage.KIND_PRESET) {
+                    value = normalizePresetMode(value);
                     if (!isPresetModeValue(value)) return null;
                 } else {
                     if (value < 0 || value > 10) return null;
@@ -188,7 +281,7 @@ public final class StageCodec {
             if (f.length != 3) continue;
             if (out.size() >= MAX_STAGES) break;
             try {
-                int m = Integer.parseInt(f[0]);
+                int m = normalizePresetMode(Integer.parseInt(f[0]));
                 int ms = Integer.parseInt(f[2]);
                 if (!isPresetModeValue(m)) continue;
                 if (ms < STAGE_MS_MIN) ms = STAGE_MS_MIN;
