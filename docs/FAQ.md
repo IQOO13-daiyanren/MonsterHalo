@@ -1,6 +1,10 @@
 # FAQ
 
-当前版本 **V27.2.1**（versionCode 314），内置执行器 **26.0**。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，操作细节见 [USAGE.md](USAGE.md)。
+当前版本 **V27.3**（versionCode 316），内置执行器 **26.0**。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，操作细节见 [USAGE.md](USAGE.md)。
+
+### 安全里的“移除执行器”会做什么？
+
+它会先向 `halo_hook_pub` 发送 SIGTERM，等待执行器释放灯光并退出；最多等 8 秒。执行器未退出时不会删除任何文件。确认退出后，只删除 App 自己的 `/data/adb/monster_halo_pub` 目录中的已知执行器文件与锁文件；不递归删除目录，不修改分区、`/system`、`/data/adb/modules` 或其它目录，也不使用 `kill -9`。成功后系统灯光服务恢复接管；App 设置与灯效模块保留。
 
 ### Binder 路线对 iQOO 13 / 15 的系统版本有限制吗？
 
@@ -56,7 +60,7 @@ pm install -r -t /data/local/tmp/h.apk
 - 同包名（`com.monsterhalo.pub`）的后续版本可直接覆盖安装。模块、多段与设置保存在 SharedPreferences 中，覆盖安装不丢失。
 - v21.17 起包名与签名证书更换。v21.16 及更早版本不能直接覆盖到新包，需安装新包；旧包中的模块与配置不迁移。
 - Root 路线升级前先关闭光环并等灯灭（若开启充电灯效，同时拔掉充电器）；升级 App 后启动会弹「重装执行器」提示，也可在 设置 → 执行器 里处理。Binder 路线升级后重新进入 App 即可，不需要 root 执行器。
-- 当前版本 V27.2.1，versionCode 314，内置执行器 26.0。APK 哈希与仓库根目录 `SHA256SUMS` 对照。
+- 当前版本 V27.3，versionCode 316，内置执行器 26.0。APK 哈希与仓库根目录 `SHA256SUMS` 对照。
 
 ## 执行器与系统控制
 

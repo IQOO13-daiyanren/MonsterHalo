@@ -70,6 +70,28 @@ final class RootOps {
         launch(app, true);
     }
 
+    static void launchRemove(final Context app) {
+        WORKER.execute(new Runnable() {
+            @Override public void run() {
+                final String result = RootHook.remove(app);
+                MAIN.post(new Runnable() {
+                    @Override public void run() {
+                        Observer o;
+                        synchronized (LOCK) {
+                            busy = false;
+                            stopping = false;
+                            o = observer;
+                        }
+                        if (result != null && result.length() > 0) {
+                            Toast.makeText(app, result, Toast.LENGTH_SHORT).show();
+                        }
+                        if (o != null) o.onRootOpFinished(result, false);
+                    }
+                });
+            }
+        });
+    }
+
     private static void launch(final Context app, final boolean stop) {
         WORKER.execute(new Runnable() {
             @Override public void run() {

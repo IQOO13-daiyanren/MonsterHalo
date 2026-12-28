@@ -77,6 +77,15 @@ public final class RootHook {
         }
     }
 
+    public static void clearExecutorInstalled(Context c) {
+        if (c == null) return;
+        try {
+            c.getSharedPreferences(META_PREFS, Context.MODE_PRIVATE)
+                    .edit().remove(KEY_INSTALLED).apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
     private static final String[] SU_PATHS = {
             "/system/bin/su",
             "/system/xbin/su",
@@ -386,6 +395,56 @@ public final class RootHook {
             return Lang.tr("停止失败：") + (text.length() == 0 ? Lang.tr("无输出（可能未授权）") : text);
         } catch (Throwable t) {
             return Lang.tr("停止失败：") + t.getMessage();
+        }
+    }
+
+    /**
+     * 移除 App 自己安装的 root 执行器并交还系统灯光。
+     * 只操作 /data/adb/monster_halo_pub 与锁文件；不写分区、/system 或其它目录。
+     * 先让执行器正常收到 SIGTERM 释放灯光并退出；退出失败时不删除任何文件。
+     */
+    public static String remove(Context c) {
+        String su = findSu();
+        if (su == null) {
+            return Lang.tr("未授权：请在 root 管理器里给本应用授权后再点一次");
+        }
+        try {
+            StringBuilder cmd = new StringBuilder();
+            cmd.append("our_pids() { for p in $(pidof halo_hook_pub 2>/dev/null); do ");
+            cmd.append("case \"$(readlink /proc/$p/exe 2>/dev/null)\" in ");
+            cmd.append("/data/adb/monster_halo_pub/halo_hook_pub*) echo $p;; esac; done; }; ");
+            cmd.append("P=$(our_pids); ");
+            cmd.append("if [ -n \"$P\" ]; then for p in $P; do kill -TERM $p 2>/dev/null; done; fi; ");
+            cmd.append("i=0; while [ $i -lt 8 ] && [ -n \"$(our_pids)\" ]; do sleep 1; i=$((i+1)); done; ");
+            cmd.append("if [ -n \"$(our_pids)\" ]; then echo REMOVE_BUSY; exit 0; fi; ");
+            // Fixed files only; no recursive delete, no /dev/block, no /system.
+            cmd.append("rm -f /data/adb/monster_halo_pub/halo_hook_pub ");
+            cmd.append("/data/adb/monster_halo_pub/halo_hook_pub.old ");
+            cmd.append("/data/adb/monster_halo_pub/halo_hook_pub.new.* ");
+            cmd.append("/data/adb/monster_halo_pub/light_owned ");
+            cmd.append("/data/adb/monster_halo_pub/filter ");
+            cmd.append("/data/adb/monster_halo_pub/halo_hook_pub.log ");
+            cmd.append("/data/adb/monster_halo_pub/hook17.log; ");
+            cmd.append("rmdir /data/adb/monster_halo_pub 2>/dev/null; ");
+            // The lock can be shared with an old private executor; remove it only if no other halo process is alive.
+            cmd.append("if ! ps -A 2>/dev/null | grep '[h]alo_hook' | grep -v 'halo_hook_pub' | grep -q .; then ");
+            cmd.append("rm -f /data/adb/monster_halo.lock 2>/dev/null; fi; ");
+            cmd.append("if [ ! -e /data/adb/monster_halo_pub ] && [ -z \"$(our_pids)\" ]; then ");
+            cmd.append("echo REMOVE_OK; else echo REMOVE_PARTIAL; fi; ");
+            Result r = runSu(c, su, cmd.toString(), 30);
+            String text = r.output.trim();
+            if (r.timeout) return Lang.tr("移除超时：执行器可能仍在停止，请稍后再试");
+            if (text.contains("REMOVE_BUSY")) return Lang.tr("执行器未停止，未删除任何文件");
+            if (text.contains("REMOVE_OK")) {
+                clearExecutorInstalled(c);
+                deleteStatusFile(c);
+                return Lang.tr("执行器已移除，系统灯光已恢复");
+            }
+            if (text.contains("REMOVE_PARTIAL")) return Lang.tr("执行器已停止，但部署目录仍有残留文件");
+            if (r.exit != 0 && text.length() == 0) return Lang.tr("移除失败：su 退出码 ") + r.exit;
+            return Lang.tr("移除失败：") + (text.length() == 0 ? Lang.tr("无输出（可能未授权）") : text);
+        } catch (Throwable t) {
+            return Lang.tr("移除失败：") + t.getMessage();
         }
     }
 

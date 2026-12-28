@@ -1,5 +1,16 @@
 # 版本记录
 
+### v27.3（versionCode 316）- 2026-12-28
+
+**App 27.3 / 内置执行器 26.0（执行器未变）。安全面板增加移除执行器，移除确认弹窗改为简短提示。**
+
+- **安全面板**：新增「移除执行器（恢复系统灯光）」；仅当前为 Root 路线且安装过执行器的用户可见。
+- **移除流程**：SIGTERM 停止本包 `halo_hook_pub` 并等待其释放灯光；最多等待 8 秒；进程未退出时不删除任何文件。确认退出后只删除 App 自己的 `/data/adb/monster_halo_pub` 已知文件与锁文件；不使用递归删除，不访问 `/dev/block`、分区、`/system`、`/data/adb/modules` 或其它目录。
+- **移除后状态**：清除已安装标记与状态文件；系统灯光服务恢复接管；App 设置与灯效模块保留。
+- **弹窗**：移除确认只保留「移除后系统灯光服务恢复接管。」一句说明；去掉分区/临时 root/设置保留等大段文字。
+- **版本**：App 27.3 / versionCode 316；内置执行器仍 26.0；权限保持 5 项，没有 `INTERNET`。
+- **测试**：`prefs + interface tests: OK`、`runtime: off / retry / recovery OK`、`halo logic tests: OK (688 checks)`、`binder logic tests: OK (165 checks)`；签名构建通过；移除流程已在 iQOO 13 真机上验证一次。
+
 ### v27.2.1（versionCode 314）- 2026-12-28
 
 **补丁：补齐 Binder 模块删除与恢复默认。App 27.2.1 / 内置执行器 26.0（未变）；包名、签名证书不变，可覆盖 27.2。**

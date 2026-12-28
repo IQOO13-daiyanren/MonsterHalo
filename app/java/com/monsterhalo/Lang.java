@@ -330,6 +330,17 @@ public final class Lang {
         EN_TEXT.put("重装执行器", "Reinstall executor");
         EN_TEXT.put("稍后", "Later");
         EN_TEXT.put("正在重装执行器…", "Reinstalling executor…");
+        EN_TEXT.put("移除执行器（恢复系统灯光）", "Remove executor (restore system light)");
+        EN_TEXT.put("移除执行器", "Remove executor");
+        EN_TEXT.put("移除", "Remove");
+        EN_TEXT.put("正在移除执行器…", "Removing executor…");
+        EN_TEXT.put("移除后系统灯光服务恢复接管。", "The system light service will take over after removal.");
+        EN_TEXT.put("移除超时：执行器可能仍在停止，请稍后再试", "Removal timed out: the executor may still be stopping; try again later");
+        EN_TEXT.put("执行器未停止，未删除任何文件", "The executor did not stop; no files were deleted");
+        EN_TEXT.put("执行器已移除，系统灯光已恢复", "Executor removed; system light control restored");
+        EN_TEXT.put("执行器已停止，但部署目录仍有残留文件", "The executor stopped, but files remain in the deployment directory");
+        EN_TEXT.put("移除失败：su 退出码 ", "Removal failed: su exit code ");
+        EN_TEXT.put("移除失败：", "Removal failed: ");
         EN_TEXT.put("首次使用需要安装 Root 执行器。\n安装后，重装 / 重启入口在 设置 → 执行器。",
                 "First use requires installing the Root executor.\nAfter that, reinstall / restart is in Settings → Executor.");
         EN_TEXT.put("执行器可能仍是旧版本，建议现在重装。\n也可以稍后在 设置 → 执行器 里处理。",

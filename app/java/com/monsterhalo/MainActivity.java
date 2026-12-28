@@ -280,6 +280,7 @@ public class MainActivity extends Activity {
     private TextView connectBtn;
     private TextView settingsBtn;
     private TextView stopBtn;
+    private TextView removeExecBtn;
     private TextView packBtn;
     private AlertDialog typeDevDialog;
     private ScrollView mainScroll;
@@ -363,6 +364,10 @@ public class MainActivity extends Activity {
             @Override public void onRootOpFinished(String result, boolean stop) {
                 syncRootBusyUi();
                 updateStatusUi();
+                if (result != null && result.contains(Lang.tr("执行器已移除"))
+                        && advPanel != null) {
+                    buildAdvanced();
+                }
             }
         };
         RootOps.setObserver(rootObserver);
@@ -725,10 +730,35 @@ public class MainActivity extends Activity {
         RootOps.launchStop(getApplicationContext());
     }
 
+    private void confirmRemoveExecutor() {
+        showDialog(new AlertDialog.Builder(this)
+                .setTitle(Lang.tr("移除执行器"))
+                .setMessage(Lang.tr("移除后系统灯光服务恢复接管。"))
+                .setPositiveButton(Lang.tr("移除"), new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        startRemoveExecutor();
+                    }
+                })
+                .setNegativeButton(Lang.tr("取消"), null)
+                .setCancelable(false));
+    }
+
+    private void startRemoveExecutor() {
+        if (RootOps.isBusy()) {
+            Toast.makeText(this, RootOps.isStopping() ? Lang.tr("正在停止，请稍候") : Lang.tr("正在处理，请稍候"),
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!RootOps.acquire(false)) return;
+        Toast.makeText(this, Lang.tr("正在移除执行器…"), Toast.LENGTH_SHORT).show();
+        RootOps.launchRemove(getApplicationContext());
+    }
+
     private void buildUi() {
         advancedBuilt = false;
         versionInfoText = null;
         stopBtn = null;
+        removeExecBtn = null;
         packBtn = null;
         settingsBtn = null;
         dotBg = null;
@@ -2281,6 +2311,7 @@ public class MainActivity extends Activity {
         connectHint = null;
         connectBtn = null;
         stopBtn = null;
+        removeExecBtn = null;
         packBtn = null;
         power = null;
         chargeSummary = null;
@@ -3669,6 +3700,19 @@ public class MainActivity extends Activity {
         });
         attachTap(stopBtn, Haptics.MEDIUM);
         advPanel.addView(stopBtn, ui.lp(-1, ui.dp(42), 0, 0));
+
+        removeExecBtn = null;
+        if (RootHook.hasInstalledExecutor(this)) {
+            removeExecBtn = ui.chip(Lang.tr("移除执行器（恢复系统灯光）"), false);
+            removeExecBtn.setTextSize(12.5f);
+            removeExecBtn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    confirmRemoveExecutor();
+                }
+            });
+            attachTap(removeExecBtn, Haptics.MEDIUM);
+            advPanel.addView(removeExecBtn, ui.lp(-1, ui.dp(42), 12, 0));
+        }
 
         // 本地体检包入口：只在高级参数里，生成、复制、保存、分享都由用户手动触发。
         packBtn = ui.chip(Lang.tr("生成本地体检包"), false);
@@ -6309,6 +6353,11 @@ public class MainActivity extends Activity {
             setTextIfChanged(stopBtn, busy
                     ? (stopping ? Lang.tr("停止中…") : Lang.tr("处理中…")) : Lang.tr("停止执行器（归还系统控制）"));
             setEnabledAlpha(stopBtn, !busy);
+        }
+        if (removeExecBtn != null) {
+            setTextIfChanged(removeExecBtn, busy ? Lang.tr("处理中…")
+                    : Lang.tr("移除执行器（恢复系统灯光）"));
+            setEnabledAlpha(removeExecBtn, !busy);
         }
     }
 
