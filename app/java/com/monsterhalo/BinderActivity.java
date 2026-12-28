@@ -390,7 +390,13 @@ public class BinderActivity extends Activity {
     }
 
     private BinderCustom.Template templateFor(int idx) {
-        if (idx >= 0 && idx < BinderPresets.NAMES.length) return builtinTpl[idx];
+        if (idx >= 0 && idx < BinderPresets.NAMES.length) {
+            if (builtinTpl[idx] != null) return builtinTpl[idx];
+            if (idx >= BinderPresets.NEW_START) {
+                return BinderPresets.templateForStyle(idx, cols, brightness, periodMs, count);
+            }
+            return null;
+        }
         return isCustomStyle(idx) ? customTpl[styleSlot(idx)] : null;
     }
 
@@ -1306,6 +1312,17 @@ public class BinderActivity extends Activity {
         head.addView(currentStyle);
         card.addView(head);
 
+        TextView customBtn = ui.chip(Lang.tr("自制光效"), false);
+        customBtn.setTextSize(12.5f);
+        customBtn.setContentDescription(Lang.tr("自制光效，打开 Binder 自定义模板"));
+        customBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                showCustomManager();
+            }
+        });
+        attachTap(customBtn, Haptics.LIGHT);
+        card.addView(customBtn, ui.lp(-1, ui.dp(38), 10, 2));
+
         styleRow = new LinearLayout(this);
         styleRow.setOrientation(LinearLayout.VERTICAL);
         styleRow.setOnDragListener(new View.OnDragListener() {
@@ -1316,16 +1333,6 @@ public class BinderActivity extends Activity {
         card.addView(styleRow, ui.lp(-1, -2, 10, 0));
         buildStyleGrid();
 
-        TextView customBtn = ui.chip(Lang.tr("自制光效"), false);
-        customBtn.setTextSize(12.5f);
-        customBtn.setContentDescription(Lang.tr("自制光效，打开 Binder 自定义模板"));
-        customBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                showCustomManager();
-            }
-        });
-        attachTap(customBtn, Haptics.LIGHT);
-        card.addView(customBtn, ui.lp(-1, ui.dp(38), 8, 2));
 
         card.addView(ui.divider());
 
@@ -1491,8 +1498,11 @@ public class BinderActivity extends Activity {
 
     private String styleHint(int idx) {
         BinderCustom.Template t = templateFor(idx);
+        if (idx >= 0 && idx < BinderPresets.NAMES.length) {
+            if (builtinTpl[idx] == null) return Lang.tr(BinderPresets.HINTS[idx]);
+            if (t != null) return BinderCustom.summary(t.segs);
+        }
         if (t != null) return BinderCustom.summary(t.segs);
-        if (idx >= 0 && idx < BinderPresets.NAMES.length) return Lang.tr(BinderPresets.HINTS[idx]);
         return "";
     }
 
@@ -1517,25 +1527,24 @@ public class BinderActivity extends Activity {
                     continue;
                 }
                 String cellName = styleName(idx);
-                String cellHint = styleHint(idx);
                 final StyleCell cell = new StyleCell(idx);
                 cell.setOrientation(LinearLayout.VERTICAL);
                 cell.setGravity(Gravity.CENTER);
-                cell.setPadding(ui.dp(2), ui.dp(9), ui.dp(2), ui.dp(8));
+                cell.setPadding(ui.dp(3), ui.dp(4), ui.dp(3), ui.dp(4));
                 cell.setTag(Integer.valueOf(idx));
+                BinderCustom.Template gradientTpl = templateFor(idx);
+                cell.gradient = gradientTpl != null
+                        ? BinderCustom.previewColors(gradientTpl.segs)
+                        : BinderPresets.gradientForStyle(idx);
 
-                TextView n = ui.text(cellName, 13f, Ui.TEXT);
+                TextView n = ui.text(cellName, 13f, 0xFFFFFFFF);
                 n.setTypeface(Ui.MEDIUM);
                 n.setGravity(Gravity.CENTER);
                 n.setSingleLine(true);
                 n.setEllipsize(TextUtils.TruncateAt.END);
+                n.setShadowLayer(2f, 0f, 1f, 0x99000000);
                 cell.addView(n);
-
-                TextView d = ui.text(cellHint, 9.5f, Ui.FAINT);
-                d.setGravity(Gravity.CENTER);
-                d.setSingleLine(true);
-                d.setEllipsize(TextUtils.TruncateAt.END);
-                cell.addView(d, ui.lp(-2, -2, 3, 0));
+                TileGradient.apply(cell, cell.gradient, 0f, ui);
 
                 attachCardTap(cell, Haptics.LIGHT);
                 cell.setOnClickListener(new View.OnClickListener() {
@@ -1543,8 +1552,7 @@ public class BinderActivity extends Activity {
                         selectStyle(idx);
                     }
                 });
-                cell.setContentDescription(cellName + Lang.tr("，") + styleHint(idx)
-                        + Lang.tr("，长按管理"));
+                cell.setContentDescription(cellName + Lang.tr("，长按管理"));
 
                 LinearLayout.LayoutParams lp =
                         new LinearLayout.LayoutParams(0, ui.dp(60), 1f);
@@ -1570,6 +1578,7 @@ public class BinderActivity extends Activity {
     private final class StyleCell extends LinearLayout {
         final int styleIndex;
         final int touchSlop;
+        int[] gradient;
         boolean fingerDown;
         boolean longPressed;
         boolean dragStarted;
@@ -1916,7 +1925,7 @@ public class BinderActivity extends Activity {
     private void confirmRestoreDefaultStyles() {
         AlertDialog d = new AlertDialog.Builder(this)
                 .setTitle(Lang.tr("恢复默认模块"))
-                .setMessage(Lang.tr("恢复 17 个内置模块并重置模块顺序、名称与参数？自制模块会保留。"))
+                .setMessage(Lang.tr("恢复 52 个内置模块并重置模块顺序、名称与参数？自制模块会保留。"))
                 .setPositiveButton(Lang.tr("恢复"), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         restoreDefaultStyles();
@@ -2234,20 +2243,8 @@ public class BinderActivity extends Activity {
     }
 
     private void applyStyleSelection(LinearLayout cell, float k) {
-        Drawable cur = cell.getBackground();
-        GradientDrawable bg;
-        if (cur instanceof GradientDrawable) bg = (GradientDrawable) cur;
-        else {
-            bg = new GradientDrawable();
-            bg.setCornerRadius(ui.dp(16));
-            cell.setBackground(bg);
-        }
-        bg.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
-        bg.setColors(new int[]{Ui.mix(Ui.INSET, Ui.SELECT_A, k), Ui.mix(Ui.INSET, Ui.SELECT_B, k)});
-        TextView n = (TextView) cell.getChildAt(0);
-        if (n != null) n.setTextColor(Ui.mix(Ui.TEXT, 0xFFFFFFFF, k));
-        if (cell.getChildCount() > 1 && cell.getChildAt(1) instanceof TextView) {
-            ((TextView) cell.getChildAt(1)).setTextColor(Ui.mix(Ui.FAINT, 0xCCFFFFFF, k));
+        if (cell instanceof StyleCell) {
+            TileGradient.apply(cell, ((StyleCell) cell).gradient, k, ui);
         }
     }
 
@@ -2320,7 +2317,8 @@ public class BinderActivity extends Activity {
         if (!active) return Lang.tr("已关闭 · 光环熄灭");
         BinderCustom.Template t = templateFor(style);
         if (t != null) {
-            String suffix = isCustomStyle(style) ? Lang.tr(" · 自制模板") : Lang.tr(" · 已编辑");
+            boolean editedBuiltin = isBuiltinStyle(style) && builtinTpl[style] != null;
+            String suffix = isCustomStyle(style) ? Lang.tr(" · 自制模板") : (editedBuiltin ? Lang.tr(" · 已编辑") : "");
             return styleName(style) + suffix + (forever ? Lang.tr(" · 持续循环") : "");
         }
         return styleName(style) + Lang.tr(" · ") + speedText()

@@ -105,6 +105,58 @@ public class MainActivity extends Activity {
             "全灭"
     };
     private static final int PRESET_LIBRARY_VERSION = 5;
+    /** Root 模块方块的代表渐变，顺序与 EFF_MODE / EFF_NAME 一致。 */
+    private static final int[][] PRESET_GRADIENTS = {
+            {0xFFFFB300, 0xFFFF6F00, 0xFFFFF176},
+            {0xFF00E676, 0xFF00BFA5, 0xFF00E5FF},
+            {0xFF2979FF, 0xFF7C4DFF, 0xFF00E5FF},
+            {0xFFFFD600, 0xFFFF8F00, 0xFFFF1744},
+            {0xFF00E5FF, 0xFF2979FF, 0xFF00B0FF},
+            {0xFFFF4081, 0xFF7C4DFF, 0xFFFFAB40},
+            {0xFFFF1744, 0xFFFF8A00, 0xFFFFD600},
+            {0xFF00E5FF, 0xFF2979FF, 0xFF7C4DFF},
+            {0xFFD500F9, 0xFFFF4081, 0xFFFFAB40},
+            {0xFFFFEA00, 0xFFFF6D00, 0xFFFF1744},
+            {0xFF304FFE, 0xFF00B0FF, 0xFF00E5FF},
+            {0xFFFF4081, 0xFF7C4DFF, 0xFF00E5FF},
+            {0xFF00BFA5, 0xFF00E5FF, 0xFF2979FF},
+            {0xFFFF6D00, 0xFFFFD600, 0xFFFF1744},
+            {0xFF00B0FF, 0xFF00E5FF, 0xFF00BFA5},
+            {0xFFB2FF59, 0xFFFFEA00, 0xFF00E676},
+            {0xFF00E676, 0xFF00E5FF, 0xFF7C4DFF},
+            {0xFFFFD600, 0xFFB388FF, 0xFF2979FF},
+            {0xFFB0BEC5, 0xFF90CAF9, 0xFFE3F2FD},
+            {0xFF7C4DFF, 0xFFFF4081, 0xFF00E5FF},
+            {0xFF2979FF, 0xFF00E5FF, 0xFF00BFA5},
+            {0xFF304FFE, 0xFF7C4DFF, 0xFF00B0FF},
+            {0xFFFF80AB, 0xFF84FFFF, 0xFFB388FF},
+            {0xFF424242, 0xFF212121, 0xFF616161}
+    };
+
+    private static final int[][] CUSTOM_GRADIENTS = {
+            {0xFFFF4081, 0xFF7C4DFF, 0xFF00E5FF},
+            {0xFF00E5FF, 0xFF00BFA5, 0xFFB2FF59},
+            {0xFFFFD600, 0xFFFF6D00, 0xFFFF1744},
+            {0xFFB388FF, 0xFF7C4DFF, 0xFF2979FF},
+            {0xFF00E676, 0xFFFFEA00, 0xFF00E5FF},
+            {0xFFFF80AB, 0xFFFFAB40, 0xFFFF1744},
+            {0xFF00B0FF, 0xFF304FFE, 0xFF00E5FF},
+            {0xFFB2FF59, 0xFF00E676, 0xFF00BFA5}
+    };
+
+    private static final int[][] TYPE_GRADIENTS = {
+            {0xFFFF6D00, 0xFFFFD600, 0xFFFF1744},
+            {0xFF00E676, 0xFF00BFA5, 0xFF00E5FF},
+            {0xFF00E5FF, 0xFF2979FF, 0xFF7C4DFF},
+            {0xFFFF4081, 0xFFFF8A80, 0xFFFFAB40},
+            {0xFF7C4DFF, 0xFFB388FF, 0xFF00E5FF},
+            {0xFFFFD600, 0xFFFF8F00, 0xFFFF1744},
+            {0xFF00E5FF, 0xFF00B0FF, 0xFF304FFE},
+            {0xFFB2FF59, 0xFF00E676, 0xFF00BFA5},
+            {0xFFD500F9, 0xFFFF4081, 0xFF7C4DFF},
+            {0xFF00B0FF, 0xFF00E5FF, 0xFFFF80AB},
+            {0xFFFF80AB, 0xFFB388FF, 0xFF2979FF}
+    };
     private static final String KEY_PRESET_LIBRARY_VERSION = "preset_library_version";
 
     // 312 直接下发的底层类型：0–6 可用（4 套引擎成对），7/8 驱动空操作，7–10 置灰。
@@ -4337,6 +4389,27 @@ public class MainActivity extends Activity {
         return tokens;
     }
 
+    private int[] moduleGradient(int presetMode, int customType) {
+        if (presetMode < 0) {
+            if (customType >= 0 && customType < TYPE_GRADIENTS.length) return TYPE_GRADIENTS[customType];
+            return PRESET_GRADIENTS[0];
+        }
+        if (StageCodec.isCustomMode(presetMode)) {
+            int slot = presetMode - StageCodec.CUSTOM_MODE_START;
+            return CUSTOM_GRADIENTS[Math.max(0, Math.min(CUSTOM_GRADIENTS.length - 1, slot))];
+        }
+        if (StageCodec.isCustomPlusMode(presetMode)) {
+            int slot = presetMode - StageCodec.CUSTOM_PLUS_START;
+            if (slot >= 0 && slot < customPlus.length && customPlus[slot] != null) {
+                return customPlus[slot].colors;
+            }
+            return CUSTOM_GRADIENTS[Math.max(0, Math.min(CUSTOM_GRADIENTS.length - 1, slot))];
+        }
+        int idx = idxOf(presetMode);
+        if (idx >= 0 && idx < PRESET_GRADIENTS.length) return PRESET_GRADIENTS[idx];
+        return PRESET_GRADIENTS[0];
+    }
+
     private void buildEffects() {
         if (moduleDragging) return;
         renderEffectGrid(visibleModuleTokens(), null);
@@ -4367,28 +4440,23 @@ public class MainActivity extends Activity {
                 int customType = custom ? customTypeOf(cellToken) : -1;
                 final int cellMode = custom ? 100 + customType : presetMode;
                 String cellName = custom ? workModeName(customType) : presetName(presetMode);
-                String cellDesc = custom ? Lang.tr("自定义")
-                        : (StageCodec.isCustomMode(presetMode) ? "Plus"
-                        : (StageCodec.isCustomPlusMode(presetMode) ? Lang.tr("Ultra！") : Lang.tr(EFF_DESC[idxOf(presetMode)])));
 
                 final ModuleCell cell = new ModuleCell(cellToken);
                 cell.setOrientation(LinearLayout.VERTICAL);
                 cell.setGravity(Gravity.CENTER);
-                cell.setPadding(ui.dp(2), ui.dp(9), ui.dp(2), ui.dp(8));
+                cell.setPadding(ui.dp(3), ui.dp(4), ui.dp(3), ui.dp(4));
                 cell.setTag(Integer.valueOf(cellMode));
+                cell.gradient = moduleGradient(presetMode, customType);
 
-                TextView n = ui.text(cellName, 13f, Ui.TEXT);
+                TextView n = ui.text(cellName, 13f, 0xFFFFFFFF);
                 n.setTypeface(Ui.MEDIUM);
                 n.setGravity(Gravity.CENTER);
                 n.setSingleLine(true);
                 n.setEllipsize(TextUtils.TruncateAt.END);
+                n.setShadowLayer(2f, 0f, 1f, 0x99000000);
                 cell.addView(n);
-
-                TextView d = ui.text(cellDesc, 9.5f, Ui.FAINT);
-                d.setGravity(Gravity.CENTER);
-                d.setSingleLine(true);
-                d.setEllipsize(TextUtils.TruncateAt.END);
-                cell.addView(d, ui.lp(-2, -2, 3, 0));
+                TileGradient.apply(cell, cell.gradient, 0f, ui);
+                cell.setContentDescription(cellName + Lang.tr("，长按改名"));
 
                 attachCardTap(cell, cellMode == 11 ? Haptics.HEAVY : Haptics.LIGHT);
                 cell.setOnClickListener(new View.OnClickListener() {
@@ -4442,6 +4510,7 @@ public class MainActivity extends Activity {
     private final class ModuleCell extends LinearLayout {
         final String token;
         final int touchSlop;
+        int[] gradient;
         float selectK;
         ValueAnimator selectAnim;
         boolean fingerDown;
@@ -4918,23 +4987,7 @@ public class MainActivity extends Activity {
     }
 
     private void applyEffectSelection(ModuleCell cell, float k) {
-        GradientDrawable bg;
-        android.graphics.drawable.Drawable cur = cell.getBackground();
-        if (cur instanceof GradientDrawable) {
-            bg = (GradientDrawable) cur;
-        } else {
-            bg = new GradientDrawable();
-            bg.setCornerRadius(ui.dp(16));
-            cell.setBackground(bg);
-        }
-        bg.setColors(new int[]{Ui.mix(Ui.INSET, Ui.SELECT_A, k), Ui.mix(Ui.INSET, Ui.SELECT_B, k)});
-        bg.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
-        if (cell.getChildCount() > 0 && cell.getChildAt(0) instanceof TextView) {
-            ((TextView) cell.getChildAt(0)).setTextColor(Ui.mix(Ui.TEXT, 0xFFFFFFFF, k));
-        }
-        if (cell.getChildCount() > 1 && cell.getChildAt(1) instanceof TextView) {
-            ((TextView) cell.getChildAt(1)).setTextColor(Ui.mix(Ui.FAINT, 0xCCFFFFFF, k));
-        }
+        TileGradient.apply(cell, cell.gradient, k, ui);
     }
 
     // ---------------- 色环 ----------------

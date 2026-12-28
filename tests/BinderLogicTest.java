@@ -67,9 +67,9 @@ public final class BinderLogicTest {
 
     private static void presetTable() {
         int[] colors = {0xFFFF2979, 0xFFFF0000, 0xFFFFD400, 0xFF9C27FF};
-        check(BinderPresets.NAMES.length == 17, "7 basic + 10 color styles");
-        check(BinderPresets.HINTS.length == 17, "17 hints");
-        check(BinderPresets.PREVIEW_MODES.length == 17, "17 preview modes");
+        check(BinderPresets.NAMES.length == 52, "7 basic + 45 color styles");
+        check(BinderPresets.HINTS.length == 52, "52 hints");
+        check(BinderPresets.PREVIEW_MODES.length == 52, "52 preview modes");
         String[] allowed = {"\"type\":\"strobe\"", "\"type\":\"marquee\"", "\"type\":\"breathing\""};
         for (int i = 0; i < BinderPresets.NAMES.length; i++) {
             BinderEffect e = BinderPresets.create(i, colors, 80, 1200, 3);
@@ -82,23 +82,32 @@ public final class BinderLogicTest {
             check(ok, "style " + i + " JSON type allowed");
             notContains(json, "\"type\":\"flash\"");
             notContains(json, "\"type\":\"laser\"");
-            check(json.contains("\"brightness\":80"), "style " + i + " brightness");
+            if (i < BinderPresets.NEW_START) check(json.contains("\"brightness\":80"), "style " + i + " brightness");
+            else check(json.contains("\"brightness\":"), "style " + i + " brightness");
+
             for (BinderEffect.Seg seg : e.segs) {
                 check(seg.durationMs() >= 50, "style " + i + " duration");
+            }
+        }
+        for (int i = BinderPresets.NEW_START; i < BinderPresets.NAMES.length; i++) {
+            BinderEffect e = BinderPresets.create(i, colors, 80, 1200, 3);
+            for (BinderEffect.Seg seg : e.segs) {
+                check(seg.subType != BinderEffect.M_SQUARE, "new style " + i + " must not use square");
+                check(seg.subType != BinderEffect.M_COMET, "new style " + i + " must not use comet");
             }
         }
         BinderEffect strobe = BinderPresets.create(0, colors, 100, 1000, 8);
         check(strobe.segs.size() == 1, "strobe one segment");
         check(strobe.segs.get(0).durationMs() == 8000, "strobe duration");
         check(BinderPresets.clampStyle(-1) == 0, "style clamp low");
-        check(BinderPresets.clampStyle(99) == 16, "style clamp high");
+        check(BinderPresets.clampStyle(99) == 51, "style clamp high");
         check(BinderPresets.migrateV1Style(0) == 0, "v1 solid removed");
         check(BinderPresets.migrateV1Style(1) == 0, "v1 strobe shifts");
         check(BinderPresets.migrateV1Style(8) == 7, "v1 heart old index shifts");
         check(BinderPresets.migrateStyle(7, 2) == 3, "v2 heart becomes breathe");
         check(BinderPresets.migrateStyle(8, 1) == 3, "v1 heart becomes breathe");
         check(BinderPresets.migrateStyle(3, 3) == 3, "v3 breathe unchanged");
-        check(BinderPresets.migrateStyle(99, 3) == 16, "v3 clamps");
+        check(BinderPresets.migrateStyle(99, 3) == 51, "v3 clamps");
         BinderCustom.Template tpl = BinderCustom.newTemplate(colors);
         BinderCustom.Segment s2 = new BinderCustom.Segment();
         s2.kind = 4;

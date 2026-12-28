@@ -26,7 +26,7 @@ final class ModeChooser {
     static AlertDialog show(final Activity activity, boolean allowCancel, final OnMode cb) {
         AlertDialog.Builder b = new AlertDialog.Builder(activity)
                 .setTitle(Lang.tr("是否使用 Root？"))
-                .setMessage(Lang.tr("Root 完整模式：\n4 套引擎、逐灯时序、多段编排、充电灯效、自定义 Plus/Ultra、官方场景接管。\n\n免 root（Binder）：\n17 个内置光效、四灯颜色、亮度/速度/循环、1–8 段自制模板，无需 root。"))
+                .setMessage(Lang.tr("Root 完整模式：\n4 套引擎、逐灯时序、多段编排、充电灯效、自定义 Plus/Ultra、官方场景接管。\n\n免 root（Binder）：\n52 个内置光效、四灯颜色、亮度/速度/循环、1–8 段自制模板，无需 root。"))
                 .setPositiveButton(Lang.tr("是，Root"), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int which) {
                         if (cb != null) cb.onMode(ModeStore.ROOT);

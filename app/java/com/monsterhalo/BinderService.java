@@ -18,6 +18,7 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.util.Log;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -40,6 +41,8 @@ public class BinderService extends Service {
     static final String K_ACTIVE = "active";
     static final String K_COLOR_PREFIX = "color";
     static final String K_NOTIF_ASKED = "notif_asked";
+    static final String K_STYLE_LAYOUT_VERSION = "style_layout_version";
+    static final int STYLE_LAYOUT_VERSION = 4;
 
     static final String ACTION_APPLY = "com.monsterhalo.action.BINDER_APPLY";
     static final String ACTION_STOP = "com.monsterhalo.action.BINDER_STOP";
@@ -137,12 +140,70 @@ public class BinderService extends Service {
         return c;
     }
 
-    /** 读取光效编号；支持内置 17 项和自定义模板槽位（17+slot）。 */
+    /**
+     * v27.5 把 Binder 内置从 17 扩充到 36、48、52。
+     * 旧版自定义模板编号分别为 17+slot（layout 1）、36+slot（layout 2）、
+     * 48+slot（layout 3）；新版落到 52+slot，避免落到新增内置项上。按一次迁移处理。
+     */
+    static void ensureStyleLayout(SharedPreferences sp) {
+        if (sp == null) return;
+        if (sp.getInt(K_STYLE_LAYOUT_VERSION, 1) >= STYLE_LAYOUT_VERSION) return;
+        SharedPreferences.Editor ed = sp.edit();
+        final int layout = sp.getInt(K_STYLE_LAYOUT_VERSION, 1);
+        final int oldBuiltins = layout >= 3 ? 48 : (layout >= 2 ? 36 : 17);
+        final int newBuiltins = BinderPresets.NAMES.length;
+        int current = sp.getInt(K_STYLE, -1);
+        if (current >= oldBuiltins && current < oldBuiltins + BinderCustom.MAX_TEMPLATES) {
+            int slot = current - oldBuiltins;
+            if (sp.contains("custom_style_" + slot + "_spec")) {
+                ed.putInt(K_STYLE, newBuiltins + slot);
+            } else {
+                ed.putInt(K_STYLE, 0);
+            }
+        }
+        String rawOrder = sp.getString("style_order", "");
+        if (rawOrder != null && rawOrder.length() > 0) {
+            List<Integer> order = new ArrayList<Integer>();
+            for (String part : rawOrder.split(",")) {
+                try {
+                    int idx = Integer.parseInt(part.trim());
+                    int mapped = idx;
+                    if (idx >= oldBuiltins && idx < oldBuiltins + BinderCustom.MAX_TEMPLATES) {
+                        int slot = idx - oldBuiltins;
+                        if (!sp.contains("custom_style_" + slot + "_spec")) continue;
+                        mapped = newBuiltins + slot;
+                    }
+                    if (mapped >= 0 && !order.contains(Integer.valueOf(mapped))) {
+                        order.add(Integer.valueOf(mapped));
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            for (int i = oldBuiltins; i < newBuiltins; i++) {
+                if (!order.contains(Integer.valueOf(i))) order.add(Integer.valueOf(i));
+            }
+            StringBuilder out = new StringBuilder();
+            for (int i = 0; i < order.size(); i++) {
+                if (i > 0) out.append(',');
+                out.append(order.get(i));
+            }
+            ed.putString("style_order", out.toString());
+        }
+        ed.putInt(K_STYLE_LAYOUT_VERSION, STYLE_LAYOUT_VERSION).apply();
+    }
+
+    /** 读取光效编号；支持内置 NAMES.length 项和自定义模板槽位（内置数量 + slot）。 */
     static int loadStyle(SharedPreferences sp) {
+        ensureStyleLayout(sp);
         int version = sp.getInt(K_STYLE_VERSION,
                 sp.contains(K_STYLE) ? 1 : STYLE_VERSION);
         int raw = sp.getInt(K_STYLE, 0);
         if (version < STYLE_VERSION) {
+            // 新布局下的自定义槽位/新增内置项不再套用旧内置索引迁移，避免被 clamp 回旧范围。
+            if (raw >= BinderPresets.NEW_START) {
+                sp.edit().putInt(K_STYLE_VERSION, STYLE_VERSION).apply();
+                return raw;
+            }
             int migrated = BinderPresets.migrateStyle(raw, version);
             sp.edit()
                     .putInt(K_STYLE, migrated)

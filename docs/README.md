@@ -1,6 +1,6 @@
 # 文档索引
 
-当前版本 **V27.4**（versionCode 318），内置执行器 `halo_hook_pub` **26.0**（协议逻辑未变）。V27.4 增加四灯颜色重置，并在 iQOO 15 上移除 Root 启动提示、确认 OriginOS 7 支持；执行器仍 26.0。
+当前版本 **V27.5**（versionCode 323），内置执行器 `halo_hook_pub` **26.0**（协议逻辑未变）。V27.5 Binder 内置光效扩充到 52 个，模块方块只留名称和自己的渐变；并包含颜色重置与 iQOO 15 Root 支持说明；执行器仍 26.0。
 
 ## 使用文档
 
@@ -9,7 +9,7 @@
 | [README](../README.md) | 项目简介、功能、支持情况、安装、权限、限制、联系、致谢 |
 | [USAGE.md](USAGE.md) | 双路线、安装、首次启动、Root 预设/四引擎/自定义 Plus/自定义 Ultra！、Binder 路线、关闭此灯、模式选择、充电灯效、多段、预览、状态、安全面板、停止与卸载、访问范围 |
 | [FAQ.md](FAQ.md) | 是否还需要 root、安装位置、升级与执行器重装、系统控制、灯效与预览、逐灯关闭与硬件混色、体检包、权限、机型检查 |
-| [KNOWN-ISSUES.md](KNOWN-ISSUES.md) | V27.4 验证范围、平台支持、四引擎语义、Binder 限制、预览与硬件漏光说明 |
+| [KNOWN-ISSUES.md](KNOWN-ISSUES.md) | V27.5 验证范围、平台支持、四引擎语义、Binder 限制、预览与硬件漏光说明 |
 | [COMPATIBILITY.md](COMPATIBILITY.md) | 支持矩阵、验证环境、312/304 协议、服务线程要求、WorkMode 与 Type、适用范围 |
 | [CHANGELOG.md](../CHANGELOG.md) | 版本记录，v27.0 至 v21.2 |
 
@@ -26,7 +26,7 @@
 
 | 文档 | 内容 |
 |---|---|
-| [MonsterHalo-APK-技术原理解析.md](MonsterHalo-APK-技术原理解析.md) | APK、执行器、312/304 结构、ioctl、ptrace、prefs 与状态回写。主体基于 v22.7 编写，属历史基线文档；V27.4 的移除执行器行为以 [README](../README.md) / [USAGE.md](USAGE.md) / [CHANGELOG.md](../CHANGELOG.md) 为准 |
+| [MonsterHalo-APK-技术原理解析.md](MonsterHalo-APK-技术原理解析.md) | APK、执行器、312/304 结构、ioctl、ptrace、prefs 与状态回写。主体基于 v22.7 编写，属历史基线文档；V27.5 的移除执行器行为以 [README](../README.md) / [USAGE.md](USAGE.md) / [CHANGELOG.md](../CHANGELOG.md) 为准 |
 | [OriginOS6-OOS7-vlight驱动逆向.md](OriginOS6-OOS7-vlight驱动逆向.md) | OOS6 / OOS7 的 vlight HAL 与 `leds-aw22xxx.ko` 静态逆向记录，含 OOS5 补充；其中 root 执行器描述仅对应 Root 完整模式 |
 | [iQOO15-vlight-全量包取证与接口笔记.md](iQOO15-vlight-全量包取证与接口笔记.md) | iQOO 15（V2505A）海外 OOS6 全量包与国行增量包的取证笔记；Binder 已有真机可点亮数据，Root 在 OriginOS 7 已真机确认、OriginOS 6 / 5 理论支持 |
 
