@@ -1,5 +1,20 @@
 # 版本记录
 
+### v27.8（versionCode 326）- 2026-12-29
+
+**App 27.8 / 内置执行器 26.0。继续修复 Binder 路线关闭不稳定：先 stop 旧效果，再发送全黑单帧，最后让黑帧自行结束。**
+
+- **Binder 关闭**：`stopById` → `stopAll` → 全黑单帧；避免停止指令与旧灯效互相覆盖导致偶发不灭。
+- **版本**：App 27.8 / versionCode 326；内置执行器 26.0。
+
+### v27.7（versionCode 325）- 2026-12-29
+
+**App 27.7 / 内置执行器 26.0。修复关闭灯效后仍亮约 10 秒的问题。**
+
+- **关闭即灭**：Binder 路线在停止前先向系统灯光服务补发全黑单帧，再 stop 当前灯效，避免系统按上一帧效果继续淡出。
+- **版本**：App 27.7 / versionCode 325；内置执行器 26.0。
+- **测试**：`prefs + interface tests: OK`、`runtime: off / retry / recovery OK`、`halo logic tests: OK (688 checks)`、`binder logic tests: OK (538 checks)`；签名构建通过。
+
 ### v27.6（versionCode 324）- 2026-12-29
 
 **App 27.6 / 内置执行器 26.0（协议逻辑未变）。新增匿名安装计数和设置页查看入口；权限新增 `INTERNET`。**
