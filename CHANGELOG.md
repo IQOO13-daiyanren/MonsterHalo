@@ -1,5 +1,44 @@
 # 版本记录
 
+### v27.9（versionCode 327 / 执行器 26.1）- 2026-12-29
+
+**底层控制回归修复：Binder 关闭状态机、Root 停止确认、主开关优先于充电效果；同时修正“频闪”命名并补联网隐私说明。**
+
+- **Binder 关闭**：停止失败不再直接连同 `K_ACTIVE` 一起清空；保留当前效果并 500ms 退避重试。停止成功前保留 `pending_stop` 标记，重新打开 App 会补发一次强制停止。
+- **快速操作**：服务不再用旧 STOP 回写用户最新的开启意图；`stopSelf(startId)` 避免旧停止请求误停新服务；任务被划掉且期望关闭时补一次清理。
+- **Root 停止/移除**：执行器退出前要求 STOP 成功，失败时保留 `light_owned` 标记；停止/移除在进程消失后会尝试独立的 `--stop` 兜底，标记仍在时不再报成功、不再删标记。
+- **Root 主开关**：`mode=11` 现在优先于充电灯效；关闭光环时插电也不会再被充电状态机点亮。
+- **命名**：Binder 第一项“频闪”改为“流光”；Root 对应预设和充电摘要改为“流光循环”；预览示意跟随真实流动引擎。
+- **统计隐私**：HTTP 请求固定 User-Agent，不再由 Android 默认值带出 Build.MODEL 和系统版本；服务端对 Gitee 内容缺失不再按空列表覆盖，并对 Gitee 冲突/限流做有界重试。
+- **版本**：App 27.9 / versionCode 327；内置执行器 26.1；权限 6 项（含 `INTERNET`，仅安装计数与手动查看）。
+- **测试**：`prefs + interface tests: OK`、`runtime: off / retry / recovery OK`、`halo logic tests: OK (688 checks)`、`binder logic tests: OK (538 checks)`；签名构建通过。
+
+### v27.8（versionCode 326）- 2026-12-29
+
+**App 27.8 / 内置执行器 26.0。继续修复 Binder 路线关闭不稳定：先 stop 旧效果，再发送全黑单帧，最后让黑帧自行结束。**
+
+- **Binder 关闭**：`stopById` → `stopAll` → 全黑单帧；避免停止指令与旧灯效互相覆盖导致偶发不灭。
+- **版本**：App 27.8 / versionCode 326；内置执行器 26.0。
+
+### v27.7（versionCode 325）- 2026-12-29
+
+**App 27.7 / 内置执行器 26.0。修复关闭灯效后仍亮约 10 秒的问题。**
+
+- **关闭即灭**：Binder 路线在停止前先向系统灯光服务补发全黑单帧，再 stop 当前灯效，避免系统按上一帧效果继续淡出。
+- **版本**：App 27.7 / versionCode 325；内置执行器 26.0。
+- **测试**：`prefs + interface tests: OK`、`runtime: off / retry / recovery OK`、`halo logic tests: OK (688 checks)`、`binder logic tests: OK (538 checks)`；签名构建通过。
+
+### v27.6（versionCode 324）- 2026-12-29
+
+**App 27.6 / 内置执行器 26.0（协议逻辑未变）。新增匿名安装计数和设置页查看入口；权限新增 `INTERNET`。**
+
+- **安装计数**：首次启动生成随机安装 UUID，只发送一次；不发送设备型号、系统版本、账号、位置或灯效设置。
+- **去重**：服务端保存 UUID 的 SHA-256 哈希并去重；同一安装重复请求不增加计数。覆盖安装保留安装 UUID，不会重复计数；卸载重装或清除应用数据会重新计数。
+- **公开使用量**：所有用户都可以在「设置 → 安装数」看到当前 App 的累计安装数（按安装 ID 去重；覆盖安装不重复，卸载重装或清除数据会重新计数）。
+- **网络**：`INTERNET` 仅用于安装计数和手动查看安装数，不做后台轮询。请求失败不阻塞 App，也不影响灯效。
+- **版本**：App 27.6 / versionCode 324；内置执行器 26.0。
+- **测试**：`prefs + interface tests: OK`、`runtime: off / retry / recovery OK`、`halo logic tests: OK (688 checks)`、`binder logic tests: OK (538 checks)`；签名构建通过。
+
 ### v27.5（versionCode 323）- 2026-12-28
 
 **App 27.5 / 内置执行器 26.0（协议逻辑未变）。Binder 内置光效扩充到 52 个，模块方块改为只留名称 + 各自渐变，自制光效入口置顶。**
