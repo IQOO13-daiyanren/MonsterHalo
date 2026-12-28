@@ -11,6 +11,7 @@ public class LauncherActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        InstallStats.reportOnce(getApplicationContext());
         Ui.applyTheme(this);
         Ui.applySystemBars(this);
 
