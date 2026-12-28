@@ -78,18 +78,18 @@ final class ChargeEffect {
     String summary() {
         String what;
         if (mode == 11) {
-            what = "关闭";
+            what = Lang.tr("关闭");
         } else if (stagesActive()) {
-            what = "多段 " + stages.size() + " 段";
+            what = Lang.tr("多段 ") + stages.size() + Lang.tr(" 段");
         } else if (workModeOn) {
             what = workModeName != null && workModeName.length() > 0
                     ? workModeName : "Type " + workMode;
         } else {
-            String[] names = {"常亮", "呼吸", "脉冲", "闪烁", "流光", "跑马",
-                    "频闪", "追逐", "双闪", "方波", "彗星", "交替",
-                    "潮汐", "星火", "涟漪", "萤火", "极光", "星环", "月相",
-                    "旋涡", "浪涌", "幻影", "风铃", "关闭"};
-            String name = "效果";
+            String[] names = {Lang.tr("常亮"), Lang.tr("呼吸"), Lang.tr("脉冲"), Lang.tr("闪烁"), Lang.tr("流光"), Lang.tr("跑马"),
+                    Lang.tr("频闪"), Lang.tr("追逐"), Lang.tr("双闪"), Lang.tr("方波"), Lang.tr("彗星"), Lang.tr("交替"),
+                    Lang.tr("潮汐"), Lang.tr("星火"), Lang.tr("涟漪"), Lang.tr("萤火"), Lang.tr("极光"), Lang.tr("星环"), Lang.tr("月相"),
+                    Lang.tr("旋涡"), Lang.tr("浪涌"), Lang.tr("幻影"), Lang.tr("风铃"), Lang.tr("关闭")};
+            String name = Lang.tr("效果");
             for (int i = 0; i < StageCodec.PRESET_MODES.length; i++) {
                 if (StageCodec.PRESET_MODES[i] == mode) {
                     name = names[Math.min(i, names.length - 1)];
@@ -99,7 +99,7 @@ final class ChargeEffect {
             what = name;
         }
         int lit = 4 - Integer.bitCount(lampOffMask & 15);
-        if (mode != 11 && !stagesActive()) what += " · " + lit + " 灯";
+        if (mode != 11 && !stagesActive()) what += Lang.tr(" · ") + lit + Lang.tr(" 灯");
         return what;
     }
 }

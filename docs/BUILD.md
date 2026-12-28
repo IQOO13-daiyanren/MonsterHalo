@@ -1,6 +1,6 @@
 # 构建与测试
 
-当前版本 **V26.1**（versionCode 287），内置执行器 **26.0**（本次执行器未变）。V26.0 起 App 有 Root 完整模式与免 root（Binder）模式两条路线；构建产物仍是同一个 APK 与同一个 root 执行器。
+当前版本 **V26.2**（versionCode 288），内置执行器 **26.0**（本次执行器未变）。V26.0 起 App 有 Root 完整模式与免 root（Binder）模式两条路线；构建产物仍是同一个 APK 与同一个 root 执行器。
 
 ## 1. 环境要求
 
@@ -38,7 +38,7 @@ export KEY_ALIAS=halo
 
 产物：`HaloControlPub.apk`。两个二进制的 SHA-256 见根目录 `SHA256SUMS`；执行器哈希见 `src/halo_hook_pub.sha256`；APK 内置执行器版本见 `app/assets/halo_hook_pub.version`（由 `build-hook.sh` 从 C 源码 `HALO_VERSION` 生成）。
 
-`build-pub.sh` 校验执行器架构/路径/哈希、证书指纹、v2/v3 签名、zipalign、包名版本与 APK 内执行器哈希，全部通过后才替换正式 APK。默认版本由脚本常量给出：v26.1 对应 `VERSION_CODE=287`、`VERSION_NAME=26.1`，可用环境变量覆盖。
+`build-pub.sh` 校验执行器架构/路径/哈希、证书指纹、v2/v3 签名、zipalign、包名版本与 APK 内执行器哈希，全部通过后才替换正式 APK。默认版本由脚本常量给出：v26.2 对应 `VERSION_CODE=288`、`VERSION_NAME=26.2`，可用环境变量覆盖。
 
 可选环境变量：`BT_DIR`、`ANDROID_JAR`、`D8_JAR`、`APKSIGNER_JAR`、`HOOK_HASH_FILE`、`KEY_PASS`、`VERSION_CODE`、`VERSION_NAME`、`SOURCE_DATE_EPOCH`。
 
@@ -52,7 +52,7 @@ DE:B3:09:4B:79:77:8A:51:24:31:89:C7:9C:D2:13:18:7B:9E:3E:7E:AE:15:74:11:46:87:78
 
 keystore alias 为 `halo`。`build-pub.sh` 默认固定校验该指纹，不匹配时不产出新 APK。v21.17 更换包名与签名证书，旧版 APK 无法覆盖升级。
 
-`--target-sdk-version 37`。App 申请 `VIBRATE`、`WAKE_LOCK`、`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`；没有 `INTERNET`、没有存储权限。状态文件写在 App 自己的外部私有目录。Android 15+ 的强制 edge-to-edge 已通过 `WindowInsets` 给状态栏/导航栏留出间距。Binder 路线使用前台服务、常驻通知和 WakeLock；Root 执行器仍保持 root-only 部署。
+`--target-sdk-version 37`。App 申请 `VIBRATE`、`WAKE_LOCK`、`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`；没有 `INTERNET`、没有存储权限。状态文件写在 App 自己的外部私有目录。Android 15+ 的强制 edge-to-edge 已通过 `WindowInsets` 给状态栏/导航栏留出间距。Binder 路线使用前台服务、常驻通知和 WakeLock；Root 执行器仍保持 root-only 部署。V26.2 的“检查更新”通过 `Intent.ACTION_VIEW` 打开浏览器，不新增网络权限。
 
 ## 4. 构建执行器
 
@@ -90,7 +90,7 @@ C 测试覆盖：
 - 机型档位：V2505A 只走 312；V2408A 保持 SDK 35/36 优先 304；
 - 官方动作命令拦截名单：`0x7610` 查询必须放行；STOP 不误判。
 
-测试当前输出：`prefs + interface tests: OK`、`runtime: off / retry / recovery OK`、`halo logic tests: OK (681 checks)`、`binder logic tests: OK (165 checks)`。
+测试当前输出：`prefs + interface tests: OK`、`runtime: off / retry / recovery OK`、`halo logic tests: OK (688 checks)`、`binder logic tests: OK (165 checks)`。
 
 纯 Java 测试（`tests/HaloLogicTest.java`、`tests/BinderLogicTest.java`，检查项数以脚本输出为准）覆盖：
 
@@ -100,6 +100,7 @@ C 测试覆盖：
 - V26.0 的 `UltraCodec`：Ultra 7 行格式往返、旧 Type 2/3/5 与旧大数迁移、0–255 控制值、旧 fallback/循环字段兼容、非法值拒绝。
 - V26.0 的 `StageCodec` Type 语义、Root 24 项预设/旧模式归一、`BinderPresets` 17 项与 `BinderCustom` 多段模板解析/构建。
 - V26.1 的 `StageCodec` 单色呼吸命名与提示（T1/T2 显示「单色呼吸」、T4 提示四色呼吸使用跑马引擎）。
+- V26.2 的 `Lang` 字典样例（英文效果名、全角括号/引号标点、未收录回退、中文恢复）；`LangPrefs` 在前台 Activity 中负责语言偏好读写。
 - C prefs/runtime 测试补充 `custom_plus` 迁移、常亮控制值 0、Type 7–10 不原样下发等断言。
 
 Java 部分需要 `javac` / `java`（JDK 17+；脚本优先使用 `JAVA_HOME`，否则用 PATH 中的 JDK），无第三方依赖。测试只依赖本机 C 编译器与 JDK，不需要 Android SDK、keystore 或真机。

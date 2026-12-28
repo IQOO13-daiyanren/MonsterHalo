@@ -167,11 +167,11 @@ public final class HaloStatus {
      */
     public static String statusLabel(boolean live, boolean hasAttach, boolean hasIntercept,
                                      boolean interceptOk, boolean applied) {
-        if (!live) return "未连接";
-        if (!hasAttach || !hasIntercept) return "旧执行器 · 未验证";
-        if (!interceptOk) return "已连接 · 拦截异常";
-        if (!applied) return "已连接 · 未生效";
-        return "已连接";
+        if (!live) return Lang.tr("未连接");
+        if (!hasAttach || !hasIntercept) return Lang.tr("旧执行器 · 未验证");
+        if (!interceptOk) return Lang.tr("已连接 · 拦截异常");
+        if (!applied) return Lang.tr("已连接 · 未生效");
+        return Lang.tr("已连接");
     }
 
     /** 去掉首尾空白，并把 "v22.9" 归一成 "22.9"；空串视为缺失。 */
@@ -208,19 +208,19 @@ public final class HaloStatus {
                                     String builtinVersion) {
         if (baseLabel == null) return null;
         if (!live || !hasUpdateHint(runningVersion, builtinVersion)) return baseLabel;
-        return baseLabel + "\n" + UPDATE_HINT;
+        return baseLabel + "\n" + Lang.tr(UPDATE_HINT);
     }
 
     public static String displayVersion(String v) {
         String n = normalizeVersion(v);
-        return n == null ? UNKNOWN : n;
+        return n == null ? Lang.tr(UNKNOWN) : n;
     }
 
     public static String displayProto(String proto) {
-        if (proto == null) return UNKNOWN;
+        if (proto == null) return Lang.tr(UNKNOWN);
         String p = proto.trim();
-        if (p.length() == 0) return UNKNOWN;
-        if ("unknown".equalsIgnoreCase(p)) return UNKNOWN;
+        if (p.length() == 0) return Lang.tr(UNKNOWN);
+        if ("unknown".equalsIgnoreCase(p)) return Lang.tr(UNKNOWN);
         if ("312".equals(p) || "312b".equalsIgnoreCase(p)) return "312B";
         if ("304".equals(p) || "304b".equalsIgnoreCase(p)) return "304B";
         return p;
@@ -231,12 +231,12 @@ public final class HaloStatus {
         String running = normalizeVersion(runningVersion);
         String builtin = normalizeVersion(builtinVersion);
         if (builtin == null) {
-            if (running == null) return "执行器可更新（运行版本缺失，内置版本未知）";
-            return "无法判断（内置版本未知）";
+            if (running == null) return Lang.tr("执行器可更新（运行版本缺失，内置版本未知）");
+            return Lang.tr("无法判断（内置版本未知）");
         }
-        if (running == null) return "执行器可更新（运行版本缺失）";
-        if (!running.equals(builtin)) return "执行器可更新（运行版本与内置不一致）";
-        return "一致";
+        if (running == null) return Lang.tr("执行器可更新（运行版本缺失）");
+        if (!running.equals(builtin)) return Lang.tr("执行器可更新（运行版本与内置不一致）");
+        return Lang.tr("一致");
     }
 
     /**
@@ -249,14 +249,14 @@ public final class HaloStatus {
                                          String runningVersion, String proto, boolean live) {
         StringBuilder sb = new StringBuilder();
         sb.append("App ").append(displayVersion(appVersion))
-                .append(" · 内置执行器 ").append(displayVersion(builtinVersion))
+                .append(Lang.tr(" · 内置执行器 ")).append(displayVersion(builtinVersion))
                 .append('\n');
         if (live) {
-            sb.append("运行执行器 ").append(displayVersion(runningVersion));
-            if (hasUpdateHint(runningVersion, builtinVersion)) sb.append("（可更新）");
-            sb.append(" · 协议 ").append(displayProto(proto));
+            sb.append(Lang.tr("运行执行器 ")).append(displayVersion(runningVersion));
+            if (hasUpdateHint(runningVersion, builtinVersion)) sb.append(Lang.tr("（可更新）"));
+            sb.append(Lang.tr(" · 协议 ")).append(displayProto(proto));
         } else {
-            sb.append("运行执行器 未连接 · 协议 —");
+            sb.append(Lang.tr("运行执行器 未连接 · 协议 —"));
         }
         return sb.toString();
     }

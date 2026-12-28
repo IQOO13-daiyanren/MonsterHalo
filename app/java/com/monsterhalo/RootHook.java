@@ -102,7 +102,7 @@ public final class RootHook {
         if (!tmp.renameTo(f)) {
             //noinspection ResultOfMethodCallIgnored
             tmp.delete();
-            throw new java.io.IOException("无法替换执行器临时文件");
+            throw new java.io.IOException(Lang.tr("无法替换执行器临时文件"));
         }
         return f;
     }
@@ -162,7 +162,7 @@ public final class RootHook {
     public static String start(Context c) {
         String su = findSu();
         if (su == null) {
-            return "未授权：请在 root 管理器里给本应用授权后再点一次";
+            return Lang.tr("未授权：请在 root 管理器里给本应用授权后再点一次");
         }
         try {
             File bin = extract(c);
@@ -210,15 +210,15 @@ public final class RootHook {
 
             Result r = runSu(c, su, sb.toString(), 60);
             String text = r.output.trim();
-            if (r.timeout) return "启动超时：可能还在等 root 授权，或部署卡住";
-            if (text.contains("DEPLOY_ROLLED_BACK")) return "新执行器启动失败，已恢复旧执行器";
-            if (text.contains("DEPLOY_OK")) return "已启动执行器并确认接管灯光服务";
-            if (text.contains("DEPLOY_BUSY")) return "旧执行器 5 秒内没有退出，未替换；请先停止它再试";
-            if (text.contains("DEPLOY_WARN")) return "执行器已启动，但还没确认接管灯光服务（可能未就绪）";
-            if (r.exit != 0 && text.length() == 0) return "启动失败：su 退出码 " + r.exit;
-            return "启动失败：" + (text.length() == 0 ? "无输出（可能未授权）" : text);
+            if (r.timeout) return Lang.tr("启动超时：可能还在等 root 授权，或部署卡住");
+            if (text.contains("DEPLOY_ROLLED_BACK")) return Lang.tr("新执行器启动失败，已恢复旧执行器");
+            if (text.contains("DEPLOY_OK")) return Lang.tr("已启动执行器并确认接管灯光服务");
+            if (text.contains("DEPLOY_BUSY")) return Lang.tr("旧执行器 5 秒内没有退出，未替换；请先停止它再试");
+            if (text.contains("DEPLOY_WARN")) return Lang.tr("执行器已启动，但还没确认接管灯光服务（可能未就绪）");
+            if (r.exit != 0 && text.length() == 0) return Lang.tr("启动失败：su 退出码 ") + r.exit;
+            return Lang.tr("启动失败：") + (text.length() == 0 ? Lang.tr("无输出（可能未授权）") : text);
         } catch (Throwable t) {
-            return "启动失败：" + t.getMessage();
+            return Lang.tr("启动失败：") + t.getMessage();
         }
     }
 
@@ -251,7 +251,7 @@ public final class RootHook {
         int lines = Math.max(1, Math.min(200, logLines));
         String su = findSu();
         if (su == null) {
-            return new Diagnostics(false, null, null, null, null, "未找到 su（设备可能未 root 或未授权）");
+            return new Diagnostics(false, null, null, null, null, Lang.tr("未找到 su（设备可能未 root 或未授权）"));
         }
         try {
             String nonce = Long.toHexString(System.nanoTime()
@@ -275,34 +275,34 @@ public final class RootHook {
                     + "echo '" + end + "'";
             Result r = runSu(c, su, cmd, 20);
             if (r.timeout) {
-                return new Diagnostics(false, null, null, null, null, "读取超时（可能还在等 root 授权）");
+                return new Diagnostics(false, null, null, null, null, Lang.tr("读取超时（可能还在等 root 授权）"));
             }
             String out = r.output == null ? "" : r.output;
             if (!out.contains(begin) || !out.contains(end)) {
                 if (r.exit != 0) {
-                    return new Diagnostics(false, null, null, null, null, "未获取 root（su 退出码 " + r.exit + "）");
+                    return new Diagnostics(false, null, null, null, null, Lang.tr("未获取 root（su 退出码 ") + r.exit + Lang.tr("）"));
                 }
-                return new Diagnostics(false, null, null, null, null, "未获取 root（su 无有效输出，可能未授权）");
+                return new Diagnostics(false, null, null, null, null, Lang.tr("未获取 root（su 无有效输出，可能未授权）"));
             }
             String filter = null;
             String filterNote = null;
             String log = null;
             String logNote = null;
             if (out.contains(fMissing)) {
-                filterNote = "文件不存在或不可读";
+                filterNote = Lang.tr("文件不存在或不可读");
             } else {
                 filter = section(out, fBegin, fEnd);
-                if (filter == null) filterNote = "读取结果不完整";
+                if (filter == null) filterNote = Lang.tr("读取结果不完整");
             }
             if (out.contains(lMissing)) {
-                logNote = "文件不存在或不可读";
+                logNote = Lang.tr("文件不存在或不可读");
             } else {
                 log = section(out, lBegin, lEnd);
-                if (log == null) logNote = "读取结果不完整";
+                if (log == null) logNote = Lang.tr("读取结果不完整");
             }
             return new Diagnostics(true, filter, filterNote, log, logNote, null);
         } catch (Throwable t) {
-            return new Diagnostics(false, null, null, null, null, "读取失败：" + t.getClass().getSimpleName());
+            return new Diagnostics(false, null, null, null, null, Lang.tr("读取失败：") + t.getClass().getSimpleName());
         }
     }
 
@@ -319,7 +319,7 @@ public final class RootHook {
     public static String stop(Context c) {
         String su = findSu();
         if (su == null) {
-            return "未授权：请在 root 管理器里给本应用授权后再点一次";
+            return Lang.tr("未授权：请在 root 管理器里给本应用授权后再点一次");
         }
         try {
             String cmd = "our_pids() { for p in $(pidof halo_hook_pub 2>/dev/null); do "
@@ -332,16 +332,16 @@ public final class RootHook {
                     + "echo STOP_OK";
             Result r = runSu(c, su, cmd, 20);
             String text = r.output.trim();
-            if (r.timeout) return "停止超时：可能还在等 root 授权";
-            if (text.contains("STOP_TIMEOUT")) return "停止超时：执行器还在运行，请再试一次";
+            if (r.timeout) return Lang.tr("停止超时：可能还在等 root 授权");
+            if (text.contains("STOP_TIMEOUT")) return Lang.tr("停止超时：执行器还在运行，请再试一次");
             if (text.contains("STOP_OK")) {
                 deleteStatusFile(c);
-                return "已停止执行器，系统控制已归还";
+                return Lang.tr("已停止执行器，系统控制已归还");
             }
-            if (r.exit != 0 && text.length() == 0) return "停止失败：su 退出码 " + r.exit;
-            return "停止失败：" + (text.length() == 0 ? "无输出（可能未授权）" : text);
+            if (r.exit != 0 && text.length() == 0) return Lang.tr("停止失败：su 退出码 ") + r.exit;
+            return Lang.tr("停止失败：") + (text.length() == 0 ? Lang.tr("无输出（可能未授权）") : text);
         } catch (Throwable t) {
-            return "停止失败：" + t.getMessage();
+            return Lang.tr("停止失败：") + t.getMessage();
         }
     }
 

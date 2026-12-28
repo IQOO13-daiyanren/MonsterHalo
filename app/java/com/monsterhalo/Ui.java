@@ -388,7 +388,7 @@ public final class Ui {
 
     public void applyLampDot(TextView v, final int index, int color, boolean active, boolean off) {
         if (off) {
-            v.setText("关");
+            v.setText(Lang.tr("关"));
             v.setTextColor(SUB);
             GradientDrawable g = new GradientDrawable();
             g.setShape(GradientDrawable.OVAL);

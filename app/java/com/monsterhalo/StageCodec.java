@@ -76,8 +76,8 @@ public final class StageCodec {
 
     /** 0–6 按真实驱动引擎命名；旧 Type 2/3/5 只是同引擎的另一编号。7/8 空操作，9/10 未知。 */
     public static String workTypeEffectName(int type) {
-        if (isWorkTypeUsable(type)) return WORK_TYPE_EFFECT_NAME[type];
-        return type == 7 || type == 8 ? "无效果" : "暂不支持";
+        if (isWorkTypeUsable(type)) return Lang.tr(WORK_TYPE_EFFECT_NAME[type]);
+        return type == 7 || type == 8 ? Lang.tr("无效果") : Lang.tr("暂不支持");
     }
 
     /** 0=快慢不生效，1=只用第一颗灯，4=四颗灯各自生效。 */
@@ -99,18 +99,18 @@ public final class StageCodec {
     public static String workTypeDurationHint(int type) {
         switch (type) {
             case 0:
-                return "常亮：不需要控制值。";
+                return Lang.tr("常亮：不需要控制值。");
             case 1:
             case 2:
-                return "单色呼吸：0 = 持续循环；1–255 = 有限。\n只用第一颗灯；四色呼吸请改用跑马引擎。";
+                return Lang.tr("单色呼吸：0 = 持续循环；1–255 = 有限。\n只用第一颗灯；四色呼吸请改用跑马引擎。");
             case 3:
             case 4:
-                return "跑马：0 = 持续循环；1–255 = 有限。\n四色呼吸与多色自定义波形也由这个引擎实现。";
+                return Lang.tr("跑马：0 = 持续循环；1–255 = 有限。\n四色呼吸与多色自定义波形也由这个引擎实现。");
             case 5:
             case 6:
-                return "流光：0 = 持续循环；1–255 = 有限。";
+                return Lang.tr("流光：0 = 持续循环；1–255 = 有限。");
             default:
-                return "这个类型不可用。";
+                return Lang.tr("这个类型不可用。");
         }
     }
 

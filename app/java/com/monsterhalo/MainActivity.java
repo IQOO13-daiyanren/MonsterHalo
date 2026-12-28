@@ -281,12 +281,15 @@ public class MainActivity extends Activity {
     // 多段里每一段的数据在 Stage.java（纯 Java，解析见 StageCodec）。
     private static final int STAGE_PRESET = Stage.KIND_PRESET;
     private static final int STAGE_OFFICIAL = Stage.KIND_OFFICIAL;
+    private String languageAtCreate;
 
     // ---------------- 生命周期 ----------------
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        LangPrefs.init(this);
+        languageAtCreate = Lang.tag();
         // 直接通过内部入口/旧任务栈拉起根界面时，仍以已保存的控制方式为准。
         if (!ModeStore.ROOT.equals(ModeStore.getMode(this))) {
             ModeStore.open(this, ModeStore.getMode(this));
@@ -338,6 +341,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (languageAtCreate != null && !languageAtCreate.equals(Lang.tag())) {
+            recreate();
+            return;
+        }
         activityResumed = true;
         updatePreviewAnimation();
         rootObserver = new RootOps.Observer() {
@@ -462,7 +469,7 @@ public class MainActivity extends Activity {
             String err = pendingHealthError;
             pendingHealthError = null;
             if (!isFinishing() && !isDestroyed()) {
-                Toast.makeText(this, "生成体检包失败：" + err, Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, Lang.tr("生成体检包失败：") + err, Toast.LENGTH_SHORT).show();
             }
         }
         if (pendingHealthReport != null) {
@@ -527,11 +534,11 @@ public class MainActivity extends Activity {
 
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
-        texts.addView(ui.text("执行器未连接", 12f, Ui.SUB));
-        texts.addView(ui.text("请先在 root 管理器里允许本应用", 10.5f, Ui.FAINT));
+        texts.addView(ui.text(Lang.tr("执行器未连接"), 12f, Ui.SUB));
+        texts.addView(ui.text(Lang.tr("请先在 root 管理器里允许本应用"), 10.5f, Ui.FAINT));
         row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        connectBtn = ui.chip("一键启动", true);
+        connectBtn = ui.chip(Lang.tr("一键启动"), true);
         connectBtn.setTextSize(12f);
         connectBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -551,7 +558,7 @@ public class MainActivity extends Activity {
     /** 一键启动前检查机型和系统版本；不支持的机型直接拒绝，未验证的 Android 版本弹窗确认后仍可尝试。 */
     private void startHook() {
         if (RootOps.isBusy()) {
-            Toast.makeText(this, RootOps.isStopping() ? "正在停止，请稍候" : "正在启动，请稍候",
+            Toast.makeText(this, RootOps.isStopping() ? Lang.tr("正在停止，请稍候") : Lang.tr("正在启动，请稍候"),
                     Toast.LENGTH_SHORT).show();
             return;
         }
@@ -560,24 +567,24 @@ public class MainActivity extends Activity {
         boolean knownModel = upperModel.contains("V2408A") || upperModel.contains("V2505A");
         if (!knownModel) {
             showDialog(new AlertDialog.Builder(this)
-                    .setTitle("不支持的机型")
-                    .setMessage("当前版本已验证的机型是 iQOO 13（V2408A）。\n当前机型：" + model + "\n已取消启动。")
-                    .setPositiveButton("知道了", null));
+                    .setTitle(Lang.tr("不支持的机型"))
+                    .setMessage(Lang.tr("当前版本已验证的机型是 iQOO 13（V2408A）。\n当前机型：") + model + Lang.tr("\n已取消启动。"))
+                    .setPositiveButton(Lang.tr("知道了"), null));
             return;
         }
         if (upperModel.contains("V2505A")) {
             showDialog(new AlertDialog.Builder(this)
-                    .setTitle("iQOO 15 仅有理论适配")
-                    .setMessage("当前机型：" + model + "\n"
-                            + "目前只有海外 OOS6 全量包的静态反推，理论可行；\n"
-                            + "尚未在任何 iQOO 15 真机验证，不构成真机保证。\n"
-                            + "仍要尝试启动 Root 执行器吗？")
-                    .setPositiveButton("继续", new DialogInterface.OnClickListener() {
+                    .setTitle(Lang.tr("iQOO 15 仅有理论适配"))
+                    .setMessage(Lang.tr("当前机型：") + model + "\n"
+                            + Lang.tr("目前只有海外 OOS6 全量包的静态反推，理论可行；\n")
+                            + Lang.tr("尚未在任何 iQOO 15 真机验证，不构成真机保证。\n")
+                            + Lang.tr("仍要尝试启动 Root 执行器吗？"))
+                    .setPositiveButton(Lang.tr("继续"), new DialogInterface.OnClickListener() {
                         @Override public void onClick(DialogInterface d, int w) {
                             checkSystemAndStart();
                         }
                     })
-                    .setNegativeButton("取消", null));
+                    .setNegativeButton(Lang.tr("取消"), null));
             return;
         }
         checkSystemAndStart();
@@ -589,16 +596,16 @@ public class MainActivity extends Activity {
         int sdk = Build.VERSION.SDK_INT;
         if (sdk != 35 && sdk != 36 && sdk != 37) {
             showDialog(new AlertDialog.Builder(this)
-                    .setTitle("未验证的系统版本")
-                    .setMessage("当前是 Android " + release + "（SDK " + sdk + "）。\n"
-                            + "当前版本支持 Android 15（OOS5）/ 16（OOS6）/ 17（OOS7）；其它版本未验证，继续可能不会成功。\n仍要尝试吗？")
-                    .setPositiveButton("继续", new DialogInterface.OnClickListener() {
+                    .setTitle(Lang.tr("未验证的系统版本"))
+                    .setMessage(Lang.tr("当前是 Android ") + release + Lang.tr("（SDK ") + sdk + Lang.tr("）。\n")
+                            + Lang.tr("当前版本支持 Android 15（OOS5）/ 16（OOS6）/ 17（OOS7）；其它版本未验证，继续可能不会成功。\n仍要尝试吗？"))
+                    .setPositiveButton(Lang.tr("继续"), new DialogInterface.OnClickListener() {
                         @Override
                         public void onClick(DialogInterface d, int w) {
                             reallyStartHook();
                         }
                     })
-                    .setNegativeButton("取消", null));
+                    .setNegativeButton(Lang.tr("取消"), null));
             return;
         }
         reallyStartHook();
@@ -619,10 +626,10 @@ public class MainActivity extends Activity {
 
     private void stopHook() {
         if (!RootOps.acquire(true)) {
-            Toast.makeText(this, "正在处理，请稍候", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Lang.tr("正在处理，请稍候"), Toast.LENGTH_SHORT).show();
             return;
         }
-        Toast.makeText(this, "正在停止执行器…", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, Lang.tr("正在停止执行器…"), Toast.LENGTH_SHORT).show();
         stopTour();
         flushSave();
         syncRootBusyUi();
@@ -685,14 +692,14 @@ public class MainActivity extends Activity {
 
         entranceHeader = header();
         root.addView(entranceHeader, ui.lp(-1, -2, 0, 18));
-        retrySave = ui.chip("设置未保存 · 点此重试", false);
+        retrySave = ui.chip(Lang.tr("设置未保存 · 点此重试"), false);
         retrySave.setTextColor(Ui.WARN);
         retrySave.setOnClickListener(v -> retrySaveNow());
         attachTap(retrySave, Haptics.LIGHT);
         root.addView(retrySave, ui.lp(-1, ui.dp(44), 0, 8));
         updateSaveWarning();
 
-        redeployBtn = ui.chip("重装 / 重启执行器", true);
+        redeployBtn = ui.chip(Lang.tr("重装 / 重启执行器"), true);
         redeployBtn.setTextSize(13f);
         redeployBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -705,9 +712,9 @@ public class MainActivity extends Activity {
         topActions.setOrientation(LinearLayout.HORIZONTAL);
         topActions.addView(redeployBtn,
                 new LinearLayout.LayoutParams(0, ui.dp(48), 1f));
-        settingsBtn = ui.chip("设置", false);
+        settingsBtn = ui.chip(Lang.tr("设置"), false);
         settingsBtn.setTextSize(13f);
-        settingsBtn.setContentDescription("设置，更改控制方式");
+        settingsBtn.setContentDescription(Lang.tr("设置，更改控制方式"));
         settingsBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 startActivity(new Intent(MainActivity.this, SettingsActivity.class));
@@ -736,7 +743,7 @@ public class MainActivity extends Activity {
         root.addView(entranceStageCard, ui.lp(-1, -2, 0, 12));
         root.addView(chargeCard(), ui.lp(-1, -2, 0, 12));
 
-        tourBtn = ui.chip(tourRunning ? "停止试听" : "试听全部效果", false);
+        tourBtn = ui.chip(tourRunning ? Lang.tr("停止试听") : Lang.tr("试听全部效果"), false);
         if (tourRunning) styleChip(tourBtn, true);
         tourBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -747,7 +754,7 @@ public class MainActivity extends Activity {
         attachTap(tourBtn, Haptics.MEDIUM);
         root.addView(tourBtn, ui.lp(-1, ui.dp(50), 0, 10));
 
-        advToggle = ui.chip(advOpen ? "高级参数  ⌄" : "高级参数  ›", false);
+        advToggle = ui.chip(advOpen ? Lang.tr("高级参数  ⌄") : Lang.tr("高级参数  ›"), false);
         advToggle.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -762,7 +769,7 @@ public class MainActivity extends Activity {
                             new AutoTransition().setDuration(180));
                 }
                 advPanel.setVisibility(advOpen ? View.VISIBLE : View.GONE);
-                advToggle.setText(advOpen ? "高级参数  ⌄" : "高级参数  ›");
+                advToggle.setText(advOpen ? Lang.tr("高级参数  ⌄") : Lang.tr("高级参数  ›"));
             }
         });
         attachTap(advToggle, Haptics.MEDIUM);
@@ -778,15 +785,15 @@ public class MainActivity extends Activity {
         LinearLayout foot = new LinearLayout(this);
         foot.setOrientation(LinearLayout.VERTICAL);
         foot.setGravity(Gravity.CENTER);
-        TextView ft0 = ui.text("已验证于 iQOO 13（V2408A）", 10.5f, Ui.FAINT);
+        TextView ft0 = ui.text(Lang.tr("已验证于 iQOO 13（V2408A）"), 10.5f, Ui.FAINT);
         ft0.setGravity(Gravity.CENTER);
         foot.addView(ft0);
 
-        TextView ft1 = ui.text("Android 15（OOS5）/ 16（OOS6 · @抉择 实测）/ 17（OOS7）已适配", 10f, Ui.FAINT);
+        TextView ft1 = ui.text(Lang.tr("Android 15（OOS5）/ 16（OOS6 · @抉择 实测）/ 17（OOS7）已适配"), 10f, Ui.FAINT);
         ft1.setGravity(Gravity.CENTER);
         foot.addView(ft1, ui.lp(-1, -2, 3, 0));
 
-        TextView ft = ui.text("灯效由后盖硬件直驱，App 只下参数", 10.5f, Ui.FAINT);
+        TextView ft = ui.text(Lang.tr("灯效由后盖硬件直驱，App 只下参数"), 10.5f, Ui.FAINT);
         ft.setGravity(Gravity.CENTER);
         foot.addView(ft, ui.lp(-1, -2, 3, 0));
         root.addView(foot, ui.lp(-1, -2, 22, 0));
@@ -1020,7 +1027,7 @@ public class MainActivity extends Activity {
         brandTitle = t;
         left.addView(t);
 
-        TextView sub = ui.text("iQOO 13 · 把光环的控制权还给用户", 11.5f, Ui.SUB);
+        TextView sub = ui.text(Lang.tr("iQOO 13 · 把光环的控制权还给用户"), 11.5f, Ui.SUB);
         sub.setLetterSpacing(0.04f);
         brandSubtitle = sub;
         left.addView(sub, ui.lp(-2, -2, 3, 0));
@@ -1042,7 +1049,7 @@ public class MainActivity extends Activity {
         setDotColor(Ui.FAINT);
         chip.addView(statusDot, new LinearLayout.LayoutParams(ui.dp(7), ui.dp(7)));
 
-        statusText = ui.text("未连接", 11f, Ui.SUB);
+        statusText = ui.text(Lang.tr("未连接"), 11f, Ui.SUB);
         // “执行器可更新”会作为同一状态文本的第二行小字追加，行距留一点点，避免挤在一起。
         statusText.setLineSpacing(ui.dp(1), 1f);
         LinearLayout.LayoutParams stp = new LinearLayout.LayoutParams(-2, -2);
@@ -1087,8 +1094,8 @@ public class MainActivity extends Activity {
 
         LinearLayout left = new LinearLayout(this);
         left.setOrientation(LinearLayout.VERTICAL);
-        left.addView(ui.title("光环", 16.5f, Ui.TEXT));
-        left.addView(ui.sub("点亮后盖 Monster Halo"), ui.lp(-2, -2, 3, 0));
+        left.addView(ui.title(Lang.tr("光环"), 16.5f, Ui.TEXT));
+        left.addView(ui.sub(Lang.tr("点亮后盖 Monster Halo")), ui.lp(-2, -2, 3, 0));
         row.addView(left, new LinearLayout.LayoutParams(0, -2, 1f));
 
         power = new ToggleView(this);
@@ -1107,7 +1114,7 @@ public class MainActivity extends Activity {
                         if (target == 11) {
                             power.setChecked(false);
                             Toast.makeText(MainActivity.this,
-                                    "没有可用预设模块，请先恢复默认模块", Toast.LENGTH_SHORT).show();
+                                    Lang.tr("没有可用预设模块，请先恢复默认模块"), Toast.LENGTH_SHORT).show();
                             save();
                             refreshState();
                             return;
@@ -1135,11 +1142,11 @@ public class MainActivity extends Activity {
     private View modeCard() {
         LinearLayout card = ui.card();
 
-        card.addView(ui.label("模式选择"));
+        card.addView(ui.label(Lang.tr("模式选择")));
 
-        modeAlwaysRow = modeOptionRow("永远亮", "通知、充电等官方灯效无法打断", true);
+        modeAlwaysRow = modeOptionRow(Lang.tr("永远亮"), Lang.tr("通知、充电等官方灯效无法打断"), true);
         card.addView(modeAlwaysRow, ui.lp(-1, -2, 12, 0));
-        modeFollowRow = modeOptionRow("跟随系统", "通知、充电等官方灯效会暂时接管，结束后自动恢复", false);
+        modeFollowRow = modeOptionRow(Lang.tr("跟随系统"), Lang.tr("通知、充电等官方灯效会暂时接管，结束后自动恢复"), false);
         card.addView(modeFollowRow, ui.lp(-1, -2, 8, 0));
 
         refreshModeUi();
@@ -1161,7 +1168,7 @@ public class MainActivity extends Activity {
         texts.addView(descView, ui.lp(-1, -2, 3, 0));
         row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        TextView mark = ui.text("已选", 11f, Ui.PINK);
+        TextView mark = ui.text(Lang.tr("已选"), 11f, Ui.PINK);
         mark.setTypeface(Ui.MEDIUM);
         row.addView(mark, ui.lp(-2, -2, 0, 0));
         if (always) modeAlwaysMark = mark;
@@ -1188,10 +1195,10 @@ public class MainActivity extends Activity {
         if (modeFollowMark != null) {
             modeFollowMark.setVisibility(exclusiveMode ? View.INVISIBLE : View.VISIBLE);
         }
-        modeAlwaysRow.setContentDescription("永远亮，通知、充电等官方灯效无法打断"
-                + (exclusiveMode ? "，已选" : ""));
-        modeFollowRow.setContentDescription("跟随系统，通知、充电等官方灯效会暂时接管，结束后自动恢复"
-                + (exclusiveMode ? "" : "，已选"));
+        modeAlwaysRow.setContentDescription(Lang.tr("永远亮，通知、充电等官方灯效无法打断")
+                + (exclusiveMode ? Lang.tr("，已选") : ""));
+        modeFollowRow.setContentDescription(Lang.tr("跟随系统，通知、充电等官方灯效会暂时接管，结束后自动恢复")
+                + (exclusiveMode ? "" : Lang.tr("，已选")));
     }
 
     private void setExclusiveMode(boolean always) {
@@ -1201,8 +1208,8 @@ public class MainActivity extends Activity {
         save();
         flushSave();
         Toast.makeText(this, always
-                ? "已切换：永远亮（官方灯效无法打断）"
-                : "已切换：跟随系统（官方灯效结束后自动恢复）", Toast.LENGTH_SHORT).show();
+                ? Lang.tr("已切换：永远亮（官方灯效无法打断）")
+                : Lang.tr("已切换：跟随系统（官方灯效结束后自动恢复）"), Toast.LENGTH_SHORT).show();
     }
 
     // ---------------- 充电灯效 ----------------
@@ -1212,12 +1219,12 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(ui.title("充电灯效", 16.5f, Ui.TEXT),
+        row.addView(ui.title(Lang.tr("充电灯效"), 16.5f, Ui.TEXT),
                 new LinearLayout.LayoutParams(0, -2, 1f));
 
         chargeToggle = new ToggleView(this);
         chargeToggle.setChecked(chargeEnabled);
-        chargeToggle.setContentDescription("充电灯效开关");
+        chargeToggle.setContentDescription(Lang.tr("充电灯效开关"));
         chargeToggle.setOnChange(new ToggleView.OnChange() {
             @Override public void on(boolean on) {
                 setChargeEnabled(on);
@@ -1244,9 +1251,9 @@ public class MainActivity extends Activity {
         }
         if (chargeSummary == null) return;
         String text;
-        if (!chargeEnabled) text = "未开启。打开后充电时按下面区间生效。";
-        else if (chargeRules.isEmpty() && chargeFull == null) text = "已开启。还没有区间或充满效果。";
-        else text = "已开启，充电时按下面区间切换（不用开上面的“光环”开关）。";
+        if (!chargeEnabled) text = Lang.tr("未开启。打开后充电时按下面区间生效。");
+        else if (chargeRules.isEmpty() && chargeFull == null) text = Lang.tr("已开启。还没有区间或充满效果。");
+        else text = Lang.tr("已开启，充电时按下面区间切换（不用开上面的“光环”开关）。");
         chargeSummary.setText(text);
     }
 
@@ -1258,7 +1265,7 @@ public class MainActivity extends Activity {
         refreshChargeCardBody();
         save();
         flushSave();
-        Toast.makeText(this, on ? "充电灯效已开启" : "充电灯效已关闭",
+        Toast.makeText(this, on ? Lang.tr("充电灯效已开启") : Lang.tr("充电灯效已关闭"),
                 Toast.LENGTH_SHORT).show();
     }
 
@@ -1285,7 +1292,7 @@ public class MainActivity extends Activity {
             final ChargeRule rule = chargeRules.get(i);
             final int index = i;
             LinearLayout row = chargeTierRow(rule.effect,
-                    rule.start + "%–" + rule.end + "%",
+                    rule.start + Lang.tr("%–") + rule.end + "%",
                     rule.effect.summary(),
                     new Runnable() {
                         @Override public void run() {
@@ -1297,11 +1304,11 @@ public class MainActivity extends Activity {
                             confirmDeleteChargeRule(rule);
                         }
                     },
-                    "删除 " + rule.start + "%–" + rule.end + "% 这一档");
+                    Lang.tr("删除 ") + rule.start + Lang.tr("%–") + rule.end + Lang.tr("% 这一档"));
             body.addView(row, ui.lp(-1, -2, 0, 6));
         }
 
-        LinearLayout fullRow = chargeTierRow(chargeFull, "100% 充满",
+        LinearLayout fullRow = chargeTierRow(chargeFull, Lang.tr("100% 充满"),
                 chargeEffectLine(chargeFull, true),
                 new Runnable() {
                     @Override public void run() {
@@ -1313,10 +1320,10 @@ public class MainActivity extends Activity {
                         confirmDeleteChargeFull();
                     }
                 },
-                "删除 100% 充满档");
+                Lang.tr("删除 100% 充满档"));
         body.addView(fullRow, ui.lp(-1, -2, 0, 6));
 
-        TextView add = ui.chip("+ 添加区间", false);
+        TextView add = ui.chip(Lang.tr("+ 添加区间"), false);
         add.setTextSize(12.5f);
         add.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -1326,7 +1333,7 @@ public class MainActivity extends Activity {
         attachTap(add, Haptics.MEDIUM);
         body.addView(add, ui.lp(-1, ui.dp(42), 6, 6));
 
-        body.addView(ui.text("只替换充电灯效；没覆盖到的区间显示普通灯效。",
+        body.addView(ui.text(Lang.tr("只替换充电灯效；没覆盖到的区间显示普通灯效。"),
                         10.5f, Ui.FAINT),
                 ui.lp(-1, -2, 4, 0));
     }
@@ -1393,7 +1400,7 @@ public class MainActivity extends Activity {
     }
 
     private String chargeColorLabel(ChargeEffect effect) {
-        if (effect == null) return "未设";
+        if (effect == null) return Lang.tr("未设");
         int[] colors = effect.colors;
         boolean off = effect.mode == 11;
         if (effect.stagesActive() && effect.stages != null && !effect.stages.isEmpty()) {
@@ -1401,7 +1408,7 @@ public class MainActivity extends Activity {
             colors = first.colors;
             off = first.kind == Stage.KIND_PRESET && first.value == 11;
         }
-        if (off || colors == null) return "关闭";
+        if (off || colors == null) return Lang.tr("关闭");
         int firstColor = 0;
         boolean haveColor = false;
         boolean anyOff = false;
@@ -1418,8 +1425,8 @@ public class MainActivity extends Activity {
                 sameColor = false;
             }
         }
-        if (!haveColor) return "关闭";
-        if (anyOff || !sameColor) return "多色";
+        if (!haveColor) return Lang.tr("关闭");
+        if (anyOff || !sameColor) return Lang.tr("多色");
         return chargeColorName(firstColor);
     }
 
@@ -1430,9 +1437,9 @@ public class MainActivity extends Activity {
         int max = Math.max(r, Math.max(g, b));
         int min = Math.min(r, Math.min(g, b));
         if (max - min <= 18) {
-            if (max >= 230) return "白";
-            if (max <= 40) return "黑";
-            return "灰";
+            if (max >= 230) return Lang.tr("白");
+            if (max <= 40) return Lang.tr("黑");
+            return Lang.tr("灰");
         }
         float hue;
         if (max == r) {
@@ -1443,22 +1450,22 @@ public class MainActivity extends Activity {
             hue = 60f * (4f + (r - g) / (float)(max - min));
         }
         if (hue < 0) hue += 360f;
-        if (hue < 10f || hue >= 345f) return "红";
-        if (hue < 25f) return "橙";
-        if (hue < 45f) return "橙黄";
-        if (hue < 70f) return "黄";
-        if (hue < 160f) return "绿";
-        if (hue < 200f) return "青";
-        if (hue < 260f) return "蓝";
-        if (hue < 300f) return "紫";
-        return "粉";
+        if (hue < 10f || hue >= 345f) return Lang.tr("红");
+        if (hue < 25f) return Lang.tr("橙");
+        if (hue < 45f) return Lang.tr("橙黄");
+        if (hue < 70f) return Lang.tr("黄");
+        if (hue < 160f) return Lang.tr("绿");
+        if (hue < 200f) return Lang.tr("青");
+        if (hue < 260f) return Lang.tr("蓝");
+        if (hue < 300f) return Lang.tr("紫");
+        return Lang.tr("粉");
     }
 
     private void confirmDeleteChargeRule(final ChargeRule rule) {
         AlertDialog confirm = showDialog(new AlertDialog.Builder(this)
-                .setTitle("删除档位")
-                .setMessage("删除 " + rule.start + "%–" + rule.end + "% 这一档？")
-                .setPositiveButton("删除", new DialogInterface.OnClickListener() {
+                .setTitle(Lang.tr("删除档位"))
+                .setMessage(Lang.tr("删除 ") + rule.start + Lang.tr("%–") + rule.end + Lang.tr("% 这一档？"))
+                .setPositiveButton(Lang.tr("删除"), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dia, int which) {
                         chargeRules.remove(rule);
                         if (chargeRules.isEmpty() && chargeFull == null) chargeEnabled = false;
@@ -1466,18 +1473,18 @@ public class MainActivity extends Activity {
                         flushSave();
                         refreshChargeUi();
                         refreshChargeCardBody();
-                        Toast.makeText(MainActivity.this, "已删除", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(MainActivity.this, Lang.tr("已删除"), Toast.LENGTH_SHORT).show();
                     }
                 })
-                .setNegativeButton("取消", null));
+                .setNegativeButton(Lang.tr("取消"), null));
         attachDialogButtons(confirm);
     }
 
     private void confirmDeleteChargeFull() {
         AlertDialog confirm = showDialog(new AlertDialog.Builder(this)
-                .setTitle("删除档位")
-                .setMessage("删除 100% 充满这一档？")
-                .setPositiveButton("删除", new DialogInterface.OnClickListener() {
+                .setTitle(Lang.tr("删除档位"))
+                .setMessage(Lang.tr("删除 100% 充满这一档？"))
+                .setPositiveButton(Lang.tr("删除"), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dia, int which) {
                         chargeFull = null;
                         if (chargeRules.isEmpty()) chargeEnabled = false;
@@ -1485,10 +1492,10 @@ public class MainActivity extends Activity {
                         flushSave();
                         refreshChargeUi();
                         refreshChargeCardBody();
-                        Toast.makeText(MainActivity.this, "已删除", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(MainActivity.this, Lang.tr("已删除"), Toast.LENGTH_SHORT).show();
                     }
                 })
-                .setNegativeButton("取消", null));
+                .setNegativeButton(Lang.tr("取消"), null));
         attachDialogButtons(confirm);
     }
 
@@ -1534,10 +1541,10 @@ public class MainActivity extends Activity {
             ChargeRule r = new ChargeRule();
             r.start = d[0];
             r.end = d[1];
-            r.effect = officialChargeEffect(3, d[2], "官方充电");
+            r.effect = officialChargeEffect(3, d[2], Lang.tr("官方充电"));
             chargeRules.add(r);
         }
-        chargeFull = officialChargeEffect(4, 0xFF1AFF00, "官方充满");
+        chargeFull = officialChargeEffect(4, 0xFF1AFF00, Lang.tr("官方充满"));
         sortChargeRules();
     }
 
@@ -1547,8 +1554,8 @@ public class MainActivity extends Activity {
     }
 
     private String chargeEffectLine(ChargeEffect e, boolean full) {
-        if (e == null) return "未设置";
-        return e.summary() + (full ? " · 一次性" : "");
+        if (e == null) return Lang.tr("未设置");
+        return e.summary() + (full ? Lang.tr(" · 一次性") : "");
     }
 
     private boolean chargeRangeValid(int start, int end, ChargeRule exclude) {
@@ -1576,7 +1583,7 @@ public class MainActivity extends Activity {
         ChargeEffect e = captureChargeEffect();
         if (e.mode == 11 && !e.workModeOn) {
             e = chargeRules.isEmpty()
-                    ? officialChargeEffect(3, 0xFF1A66FF, "官方充电")
+                    ? officialChargeEffect(3, 0xFF1A66FF, Lang.tr("官方充电"))
                     : chargeRules.get(0).effect.copy();
         }
         return e;
@@ -1584,7 +1591,7 @@ public class MainActivity extends Activity {
 
     private void addChargeRule() {
         if (chargeRules.size() >= MAX_CHARGE_RULES) {
-            Toast.makeText(this, "最多 " + MAX_CHARGE_RULES + " 个区间", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Lang.tr("最多 ") + MAX_CHARGE_RULES + Lang.tr(" 个区间"), Toast.LENGTH_SHORT).show();
             return;
         }
         int[] gap = findFreeChargeRange();
@@ -1606,29 +1613,29 @@ public class MainActivity extends Activity {
         for (ChargeRule r : chargeRules) {
             if (r.end > r.start) {
                 candidates.add(r);
-                labels.add(r.start + "%–" + r.end + "%  " + r.effect.summary());
+                labels.add(r.start + Lang.tr("%–") + r.end + "%  " + r.effect.summary());
             }
         }
         if (candidates.isEmpty()) {
-            Toast.makeText(this, "每档都只有 1%；先删掉一个再添加", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Lang.tr("每档都只有 1%；先删掉一个再添加"), Toast.LENGTH_SHORT).show();
             return;
         }
         AlertDialog d = showDialog(new AlertDialog.Builder(this)
-                .setTitle("添加档位：选一个来拆分")
+                .setTitle(Lang.tr("添加档位：选一个来拆分"))
                 .setItems(labels.toArray(new String[labels.size()]),
                         new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dia, int which) {
                         startSplitChargeRule(candidates.get(which));
                     }
                 })
-                .setNegativeButton("取消", null));
+                .setNegativeButton(Lang.tr("取消"), null));
         attachDialogButtons(d);
     }
 
     private void startSplitChargeRule(final ChargeRule rule) {
         if (rule == null || rule.end <= rule.start) return;
         if (chargeRules.size() >= MAX_CHARGE_RULES) {
-            Toast.makeText(this, "最多 " + MAX_CHARGE_RULES + " 个区间", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Lang.tr("最多 ") + MAX_CHARGE_RULES + Lang.tr(" 个区间"), Toast.LENGTH_SHORT).show();
             return;
         }
         // 先把普通灯效的待保存改动落盘，避免后面临时缩短区间被顺手写进 prefs。
@@ -1642,7 +1649,7 @@ public class MainActivity extends Activity {
         added.end = oldEnd;
         added.effect = rule.effect.copy();
         rule.end = split - 1;
-        Toast.makeText(this, "已从 " + oldStart + "%–" + oldEnd + "% 拆出一档；保存后生效",
+        Toast.makeText(this, Lang.tr("已从 ") + oldStart + Lang.tr("%–") + oldEnd + Lang.tr("% 拆出一档；保存后生效"),
                 Toast.LENGTH_SHORT).show();
         startNewChargeRuleEdit(added, rule, oldStart, oldEnd);
     }
@@ -1662,7 +1669,7 @@ public class MainActivity extends Activity {
                 splitRule.start = splitOldStart;
                 splitRule.end = splitOldEnd;
             }
-            Toast.makeText(this, "这一档和已有区间重叠了", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Lang.tr("这一档和已有区间重叠了"), Toast.LENGTH_SHORT).show();
             return;
         }
         chargeEditNewRule = rule;
@@ -1682,7 +1689,7 @@ public class MainActivity extends Activity {
         if (full) {
             chargeEditNewRule = null;
             ChargeEffect target = chargeFull != null
-                    ? chargeFull : officialChargeEffect(4, 0xFF1AFF00, "官方充满");
+                    ? chargeFull : officialChargeEffect(4, 0xFF1AFF00, Lang.tr("官方充满"));
             beginChargeEdit(true, -1, target);
             return;
         }
@@ -1730,12 +1737,12 @@ public class MainActivity extends Activity {
         }
         if (saveEffect && !chargeEditFull) {
             if (targetRule == null) {
-                Toast.makeText(this, "充电区间已变化，请退出重试", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, Lang.tr("充电区间已变化，请退出重试"), Toast.LENGTH_SHORT).show();
                 return;
             }
             if (!chargeRangeValid(chargeEditStart, chargeEditEnd, targetRule)) {
                 Toast.makeText(this, chargeEditStart > chargeEditEnd
-                        ? "起始电量不能大于结束电量" : "区间和已有区间重叠了",
+                        ? Lang.tr("起始电量不能大于结束电量") : Lang.tr("区间和已有区间重叠了"),
                         Toast.LENGTH_SHORT).show();
                 return;
             }
@@ -1784,29 +1791,29 @@ public class MainActivity extends Activity {
             save();
             flushSave();
         }
-        Toast.makeText(this, saveEffect ? "已保存充电灯效" : "已取消编辑", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, saveEffect ? Lang.tr("已保存充电灯效") : Lang.tr("已取消编辑"), Toast.LENGTH_SHORT).show();
     }
 
     private String chargeEditTitle() {
-        if (chargeEditFull) return "正在编辑 100% 充满灯效";
-        return chargeEditNewRule != null ? "正在添加充电区间" : "正在编辑充电区间";
+        if (chargeEditFull) return Lang.tr("正在编辑 100% 充满灯效");
+        return chargeEditNewRule != null ? Lang.tr("正在添加充电区间") : Lang.tr("正在编辑充电区间");
     }
 
     private void addChargeEditActions(LinearLayout root, boolean top) {
         LinearLayout card = ui.card();
         if (top) {
-            card.addView(ui.eyebrow("充电灯效"));
+            card.addView(ui.eyebrow(Lang.tr("充电灯效")));
             card.addView(ui.title(chargeEditTitle(), 18f, Ui.TEXT), ui.lp(-1, -2, 6, 0));
             card.addView(ui.sub(chargeEditFull
-                            ? "只改 100% 充满灯效；保存后生效。"
-                            : "改电量范围和灯效；不会动普通灯效，保存后生效。"),
+                            ? Lang.tr("只改 100% 充满灯效；保存后生效。")
+                            : Lang.tr("改电量范围和灯效；不会动普通灯效，保存后生效。")),
                     ui.lp(-1, -2, 4, 0));
         } else {
-            card.addView(ui.sub("编辑完成后记得保存，取消会原样回到刚才的灯效。"));
+            card.addView(ui.sub(Lang.tr("编辑完成后记得保存，取消会原样回到刚才的灯效。")));
         }
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        TextView cancel = ui.chip("取消", false);
+        TextView cancel = ui.chip(Lang.tr("取消"), false);
         cancel.setTextSize(13f);
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -1814,7 +1821,7 @@ public class MainActivity extends Activity {
             }
         });
         attachTap(cancel, Haptics.LIGHT);
-        TextView save = ui.chip("保存灯效", true);
+        TextView save = ui.chip(Lang.tr("保存灯效"), true);
         save.setTextSize(13f);
         save.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -1832,18 +1839,18 @@ public class MainActivity extends Activity {
 
     private View chargeTuningCard() {
         LinearLayout card = ui.card();
-        card.addView(ui.label("细节"));
+        card.addView(ui.label(Lang.tr("细节")));
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(ui.text("u18 叠加", 12.5f, Ui.SUB),
+        head.addView(ui.text(Lang.tr("u18 叠加"), 12.5f, Ui.SUB),
                 new LinearLayout.LayoutParams(0, -2, 1f));
         final TextView val = ui.text(u18ms + " ms", 12.5f, Ui.SUB);
         head.addView(val);
         card.addView(head, ui.lp(-1, -2, 12, 0));
-        card.addView(ui.text("叠加进芯片周期，调大会拖慢一轮。", 11f, Ui.FAINT),
+        card.addView(ui.text(Lang.tr("叠加进芯片周期，调大会拖慢一轮。"), 11f, Ui.FAINT),
                 ui.lp(-1, -2, 4, 0));
-        SeekBar s = ui.slider(3000, Math.max(0, Math.min(3000, u18ms)), "u18 叠加");
+        SeekBar s = ui.slider(3000, Math.max(0, Math.min(3000, u18ms)), Lang.tr("u18 叠加"));
         s.setOnSeekBarChangeListener(new SimpleSeek() {
             @Override public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
                 u18ms = progress;
@@ -1858,29 +1865,29 @@ public class MainActivity extends Activity {
 
     private View chargeRangeCard() {
         LinearLayout card = ui.card();
-        card.addView(ui.label("电量范围"));
-        final TextView startText = ui.text("起始电量  " + chargeEditStart + "%", 13f, Ui.TEXT);
+        card.addView(ui.label(Lang.tr("电量范围")));
+        final TextView startText = ui.text(Lang.tr("起始电量  ") + chargeEditStart + "%", 13f, Ui.TEXT);
         card.addView(startText, ui.lp(-1, -2, 10, 0));
-        SeekBar ss = ui.slider(99, Math.max(0, Math.min(99, chargeEditStart)), "起始电量");
+        SeekBar ss = ui.slider(99, Math.max(0, Math.min(99, chargeEditStart)), Lang.tr("起始电量"));
         ss.setOnSeekBarChangeListener(new SimpleSeek() {
             @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
                 chargeEditStart = progress;
-                startText.setText("起始电量  " + progress + "%");
+                startText.setText(Lang.tr("起始电量  ") + progress + "%");
             }
         });
         card.addView(ss, ui.lp(-1, -2, 0, 0));
 
-        final TextView endText = ui.text("结束电量  " + chargeEditEnd + "%", 13f, Ui.TEXT);
+        final TextView endText = ui.text(Lang.tr("结束电量  ") + chargeEditEnd + "%", 13f, Ui.TEXT);
         card.addView(endText, ui.lp(-1, -2, 10, 0));
-        SeekBar es = ui.slider(99, Math.max(0, Math.min(99, chargeEditEnd)), "结束电量");
+        SeekBar es = ui.slider(99, Math.max(0, Math.min(99, chargeEditEnd)), Lang.tr("结束电量"));
         es.setOnSeekBarChangeListener(new SimpleSeek() {
             @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
                 chargeEditEnd = progress;
-                endText.setText("结束电量  " + progress + "%");
+                endText.setText(Lang.tr("结束电量  ") + progress + "%");
             }
         });
         card.addView(es, ui.lp(-1, -2, 0, 0));
-        card.addView(ui.text("0–99% 区间；100% 用“充满档”处理。区间不能重叠。",
+        card.addView(ui.text(Lang.tr("0–99% 区间；100% 用“充满档”处理。区间不能重叠。"),
                         10.5f, Ui.FAINT),
                 ui.lp(-1, -2, 2, 0));
         return card;
@@ -1934,7 +1941,7 @@ public class MainActivity extends Activity {
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(ui.label("效果"), new LinearLayout.LayoutParams(0, -2, 1f));
+        head.addView(ui.label(Lang.tr("效果")), new LinearLayout.LayoutParams(0, -2, 1f));
         effCurrent = ui.text("", 12.5f, Ui.PINK);
         effCurrent.setTypeface(Ui.MEDIUM);
         head.addView(effCurrent);
@@ -1953,7 +1960,7 @@ public class MainActivity extends Activity {
         TextView plus = ui.text("+", 24f, Ui.SUB);
         plus.setGravity(Gravity.CENTER);
         plus.setTypeface(Ui.MEDIUM);
-        plus.setContentDescription("官方灯效选择");
+        plus.setContentDescription(Lang.tr("官方灯效选择"));
         GradientDrawable plusBg = new GradientDrawable();
         plusBg.setColor(Ui.INSET);
         plusBg.setCornerRadius(ui.dp(14));
@@ -1968,9 +1975,9 @@ public class MainActivity extends Activity {
         attachTap(plus, Haptics.MEDIUM);
         card.addView(plus, ui.lp(-1, ui.dp(46), 8, 0));
 
-        TextView customFxBtn = ui.chip("自定义 Plus", false);
+        TextView customFxBtn = ui.chip(Lang.tr("自定义 Plus"), false);
         customFxBtn.setTextSize(12.5f);
-        customFxBtn.setContentDescription("自定义 Plus，打开自定义灯效编辑器");
+        customFxBtn.setContentDescription(Lang.tr("自定义 Plus，打开自定义灯效编辑器"));
         customFxBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 showCustomFxManager();
@@ -1979,7 +1986,7 @@ public class MainActivity extends Activity {
         attachTap(customFxBtn, Haptics.LIGHT);
         card.addView(customFxBtn, ui.lp(-1, ui.dp(40), 8, 0));
 
-        SpannableString ultraLabel = new SpannableString("自定义 Ultra！\n开发者模式");
+        SpannableString ultraLabel = new SpannableString(Lang.tr("自定义 Ultra！\n开发者模式"));
         int ultraSub = ultraLabel.toString().indexOf('\n') + 1;
         ultraLabel.setSpan(new RelativeSizeSpan(0.72f), ultraSub, ultraLabel.length(),
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -1990,7 +1997,7 @@ public class MainActivity extends Activity {
         customPlusBtn.setTextSize(12.5f);
         customPlusBtn.setGravity(Gravity.CENTER);
         customPlusBtn.setLineSpacing(ui.dp(1), 1f);
-        customPlusBtn.setContentDescription("自定义 Ultra！，开发者模式");
+        customPlusBtn.setContentDescription(Lang.tr("自定义 Ultra！，开发者模式"));
         customPlusBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 showCustomPlusManager();
@@ -1999,7 +2006,7 @@ public class MainActivity extends Activity {
         attachTap(customPlusBtn, Haptics.LIGHT);
         card.addView(customPlusBtn, ui.lp(-1, ui.dp(54), 8, 0));
 
-        TextView moduleHint = ui.text("长按拖动排序 · 长按不动改名 · 拖到底部删除", 10f, Ui.FAINT);
+        TextView moduleHint = ui.text(Lang.tr("长按拖动排序 · 长按不动改名 · 拖到底部删除"), 10f, Ui.FAINT);
         moduleHint.setGravity(Gravity.CENTER);
         card.addView(moduleHint, ui.lp(-1, -2, 6, 0));
         if (chargeEditActive) moduleHint.setVisibility(View.GONE);
@@ -2009,12 +2016,12 @@ public class MainActivity extends Activity {
         LinearLayout sHead = new LinearLayout(this);
         sHead.setOrientation(LinearLayout.HORIZONTAL);
         sHead.setGravity(Gravity.CENTER_VERTICAL);
-        sHead.addView(ui.label("速度"), new LinearLayout.LayoutParams(0, -2, 1f));
+        sHead.addView(ui.label(Lang.tr("速度")), new LinearLayout.LayoutParams(0, -2, 1f));
         speedVal = ui.text("", 12.5f, Ui.SUB);
         sHead.addView(speedVal);
         card.addView(sHead);
 
-        SeekBar speed = ui.slider(9700, Math.max(0, Math.min(9700, periodMs - 300)), "灯效速度");
+        SeekBar speed = ui.slider(9700, Math.max(0, Math.min(9700, periodMs - 300)), Lang.tr("灯效速度"));
         speedSlider = speed;
         speed.setOnSeekBarChangeListener(new SimpleSeek() {
             @Override
@@ -2036,8 +2043,8 @@ public class MainActivity extends Activity {
         LinearLayout cHead = new LinearLayout(this);
         cHead.setOrientation(LinearLayout.HORIZONTAL);
         cHead.setGravity(Gravity.CENTER_VERTICAL);
-        cHead.addView(ui.label("颜色"), new LinearLayout.LayoutParams(0, -2, 1f));
-        cHead.addView(ui.text("四灯独立", 12.5f, Ui.SUB));
+        cHead.addView(ui.label(Lang.tr("颜色")), new LinearLayout.LayoutParams(0, -2, 1f));
+        cHead.addView(ui.text(Lang.tr("四灯独立"), 12.5f, Ui.SUB));
         card.addView(cHead);
 
         lampRow = new LinearLayout(this);
@@ -2045,7 +2052,7 @@ public class MainActivity extends Activity {
         card.addView(lampRow, ui.lp(-1, -2, 14, 0));
         buildLamps();
 
-        TextView same = ui.chip("四灯同色", false);
+        TextView same = ui.chip(Lang.tr("四灯同色"), false);
         same.setTextSize(12.5f);
         same.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -2066,12 +2073,12 @@ public class MainActivity extends Activity {
         LinearLayout bHead = new LinearLayout(this);
         bHead.setOrientation(LinearLayout.HORIZONTAL);
         bHead.setGravity(Gravity.CENTER_VERTICAL);
-        bHead.addView(ui.label("亮度"), new LinearLayout.LayoutParams(0, -2, 1f));
+        bHead.addView(ui.label(Lang.tr("亮度")), new LinearLayout.LayoutParams(0, -2, 1f));
         brightVal = ui.text("", 12.5f, Ui.SUB);
         bHead.addView(brightVal);
         card.addView(bHead);
 
-        SeekBar bs = ui.slider(99, Math.max(0, Math.min(99, brightAll - 1)), "整体亮度");
+        SeekBar bs = ui.slider(99, Math.max(0, Math.min(99, brightAll - 1)), Lang.tr("整体亮度"));
         brightSlider = bs;
         bs.setOnSeekBarChangeListener(new SimpleSeek() {
             @Override
@@ -2099,8 +2106,8 @@ public class MainActivity extends Activity {
 
     private String customShapeSummary(int slot) {
         int[][] sh = customFxShape[slot];
-        return "亮起 " + sh[0][0] + "% · 保持 " + sh[0][1] + "% · 熄灭 " + sh[0][2]
-                + "% · 等待 " + sh[0][3] + "% · 相位 "
+        return Lang.tr("亮起 ") + sh[0][0] + Lang.tr("% · 保持 ") + sh[0][1] + Lang.tr("% · 熄灭 ") + sh[0][2]
+                + Lang.tr("% · 等待 ") + sh[0][3] + Lang.tr("% · 相位 ")
                 + sh[0][4] + "/" + sh[1][4] + "/" + sh[2][4] + "/" + sh[3][4] + "%";
     }
 
@@ -2111,8 +2118,8 @@ public class MainActivity extends Activity {
         box.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(6));
 
         TextView notice = ui.text(
-                "用四段亮度曲线（亮起 / 保持 / 熄灭 / 等待）加四灯相位错开，"
-                        + "做出自己的灯效。颜色跟随主界面的四灯颜色，速度跟随上方速度滑杆。",
+                Lang.tr("用四段亮度曲线（亮起 / 保持 / 熄灭 / 等待）加四灯相位错开，")
+                        + Lang.tr("做出自己的灯效。颜色跟随主界面的四灯颜色，速度跟随上方速度滑杆。"),
                 11.5f, Ui.SUB);
         notice.setLineSpacing(0, 1.1f);
         notice.setBackground(ui.round(Ui.CARD_HI, 14));
@@ -2144,13 +2151,13 @@ public class MainActivity extends Activity {
             box.addView(row, lp);
         }
 
-        TextView add = ui.chip("新建自定义 Plus", true);
+        TextView add = ui.chip(Lang.tr("新建自定义 Plus"), true);
         add.setTextSize(13f);
         add.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 int slot = firstFreeCustomSlot();
                 if (slot < 0) {
-                    Toast.makeText(MainActivity.this, "最多保存 8 个自定义 Plus", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(MainActivity.this, Lang.tr("最多保存 8 个自定义 Plus"), Toast.LENGTH_SHORT).show();
                     return;
                 }
                 if (customMgrDialog != null) {
@@ -2168,9 +2175,9 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
         AlertDialog d = new AlertDialog.Builder(this)
-                .setTitle("自定义 Plus")
+                .setTitle(Lang.tr("自定义 Plus"))
                 .setView(sv)
-                .setNegativeButton("关闭", null)
+                .setNegativeButton(Lang.tr("关闭"), null)
                 .create();
         customMgrDialog = d;
         trackDialog(d);
@@ -2221,7 +2228,7 @@ public class MainActivity extends Activity {
         nameInput.setText(existing ? customFxName(slot) : defaultCustomName(StageCodec.CUSTOM_MODE_START + slot));
         nameInput.setSelectAllOnFocus(true);
         nameInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(20)});
-        nameInput.setHint("光效名字（最多 20 字）");
+        nameInput.setHint(Lang.tr("光效名字（最多 20 字）"));
         nameInput.setHintTextColor(Ui.FAINT);
         nameInput.setTextSize(14f);
         nameInput.setTextColor(Ui.TEXT);
@@ -2229,9 +2236,9 @@ public class MainActivity extends Activity {
         nameInput.setBackground(ui.round(Ui.INSET, 10));
         box.addView(nameInput, ui.lp(-1, -2, 8, 0));
 
-        final TextView envTitle = ui.text("亮度曲线（四颗灯共用，按比例分配周期）", 12f, Ui.SUB);
+        final TextView envTitle = ui.text(Lang.tr("亮度曲线（四颗灯共用，按比例分配周期）"), 12f, Ui.SUB);
         box.addView(envTitle, ui.lp(-1, -2, 4, 6));
-        final String[] envNames = {"亮起", "保持", "熄灭", "等待"};
+        final String[] envNames = {Lang.tr("亮起"), Lang.tr("保持"), Lang.tr("熄灭"), Lang.tr("等待")};
         final SeekBar[] envBars = new SeekBar[4];
         final TextView[] envVals = new TextView[4];
         final SeekBar[] phaseBars = new SeekBar[4];
@@ -2263,7 +2270,7 @@ public class MainActivity extends Activity {
 
         LinearLayout tplRow = new LinearLayout(this);
         tplRow.setOrientation(LinearLayout.HORIZONTAL);
-        String[] tplNames = {"呼吸", "彗星", "方波", "涟漪"};
+        String[] tplNames = {Lang.tr("呼吸"), Lang.tr("彗星"), Lang.tr("方波"), Lang.tr("涟漪")};
         final int[][] tplEnv = {
                 {32, 15, 32, 21}, {4, 6, 32, 58}, {20, 50, 20, 50}, {6, 6, 12, 76}
         };
@@ -2299,20 +2306,20 @@ public class MainActivity extends Activity {
         }
         box.addView(tplRow, ui.lp(-1, -2, 6, 2));
 
-        TextView phaseTitle = ui.text("相位（每颗灯错开多少周期）", 12f, Ui.SUB);
+        TextView phaseTitle = ui.text(Lang.tr("相位（每颗灯错开多少周期）"), 12f, Ui.SUB);
         box.addView(phaseTitle, ui.lp(-1, -2, 4, 4));
         for (int i = 0; i < 4; i++) {
             final int lamp = i;
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            TextView lab = ui.text(LAMP_POSITION_NAME[LAMP_DISPLAY_ORDER[i]], 12f, Ui.TEXT);
+            TextView lab = ui.text(Lang.tr(LAMP_POSITION_NAME[LAMP_DISPLAY_ORDER[i]]), 12f, Ui.TEXT);
             row.addView(lab, new LinearLayout.LayoutParams(ui.dp(44), -2));
             final TextView val = ui.text(shape[LAMP_DISPLAY_ORDER[i]][4] + "%", 12f, Ui.SUB);
             row.addView(val, new LinearLayout.LayoutParams(ui.dp(44), -2));
             final int dataIdx = LAMP_DISPLAY_ORDER[i];
             final SeekBar bar = ui.slider(100,
-                    Math.max(0, Math.min(100, shape[dataIdx][4])), LAMP_POSITION_NAME[i] + "相位");
+                    Math.max(0, Math.min(100, shape[dataIdx][4])), Lang.tr(LAMP_POSITION_NAME[i]) + " " + Lang.tr("相位"));
             bar.setOnSeekBarChangeListener(new SimpleSeek() {
                 @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
                     if (!fromUser) return;
@@ -2330,7 +2337,7 @@ public class MainActivity extends Activity {
 
         LinearLayout phaseQuick = new LinearLayout(this);
         phaseQuick.setOrientation(LinearLayout.HORIZONTAL);
-        String[] qNames = {"同相", "依次", "交替", "反向"};
+        String[] qNames = {Lang.tr("同相"), Lang.tr("依次"), Lang.tr("交替"), Lang.tr("反向")};
         final int[][] qOff = {
                 {0, 0, 0, 0}, {0, 25, 50, 75}, {0, 50, 0, 50}, {0, 75, 50, 25}
         };
@@ -2356,17 +2363,17 @@ public class MainActivity extends Activity {
         }
         box.addView(phaseQuick, ui.lp(-1, -2, 6, 2));
 
-        TextView tip = ui.text("保存后会出现在效果网格里。长按可改名/拖动排序，拖到底部删除。", 10f, Ui.FAINT);
+        TextView tip = ui.text(Lang.tr("保存后会出现在效果网格里。长按可改名/拖动排序，拖到底部删除。"), 10f, Ui.FAINT);
         tip.setLineSpacing(0, 1.1f);
         box.addView(tip, ui.lp(-1, -2, 4, 2));
 
         ScrollView sv = new ScrollView(this);
         sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
         final AlertDialog d = new AlertDialog.Builder(this)
-                .setTitle(existing ? "编辑自定义 Plus" : "新建自定义 Plus")
+                .setTitle(existing ? Lang.tr("编辑自定义 Plus") : Lang.tr("新建自定义 Plus"))
                 .setView(sv)
-                .setPositiveButton("保存", null)
-                .setNegativeButton("取消", null)
+                .setPositiveButton(Lang.tr("保存"), null)
+                .setNegativeButton(Lang.tr("取消"), null)
                 .create();
         trackDialog(d);
         d.show();
@@ -2376,7 +2383,7 @@ public class MainActivity extends Activity {
                     @Override public void onClick(View v) {
                         String n = nameInput.getText().toString().trim();
                         if (n.length() > 20) {
-                            Toast.makeText(MainActivity.this, "名字最多 20 个字",
+                            Toast.makeText(MainActivity.this, Lang.tr("名字最多 20 个字"),
                                     Toast.LENGTH_SHORT).show();
                             return;
                         }
@@ -2384,7 +2391,7 @@ public class MainActivity extends Activity {
                         for (int i = 0; i < 4; i++) {
                             for (int j = 0; j < 4; j++) total += shape[i][j];
                             if (shape[i][0] + shape[i][1] + shape[i][2] + shape[i][3] <= 0) {
-                                Toast.makeText(MainActivity.this, "亮起+保持+熄灭+等待不能全为 0",
+                                Toast.makeText(MainActivity.this, Lang.tr("亮起+保持+熄灭+等待不能全为 0"),
                                         Toast.LENGTH_SHORT).show();
                                 return;
                             }
@@ -2411,7 +2418,7 @@ public class MainActivity extends Activity {
                         buildEffects();
                         refreshState();
                         Toast.makeText(MainActivity.this,
-                                "已保存自定义 Plus：" + customFxName(slot), Toast.LENGTH_SHORT).show();
+                                Lang.tr("已保存自定义 Plus：") + customFxName(slot), Toast.LENGTH_SHORT).show();
                         d.dismiss();
                     }
                 });
@@ -2457,7 +2464,7 @@ public class MainActivity extends Activity {
         ttInput.setEnabled(use);
         ttInput.setAlpha(use ? 1f : 0.4f);
         ttLabel.setAlpha(use ? 1f : 0.4f);
-        hint.setText("类型：" + StageCodec.workTypeEffectName(type) + "\n"
+        hint.setText(Lang.tr("类型：") + StageCodec.workTypeEffectName(type) + "\n"
                 + StageCodec.workTypeDurationHint(type));
     }
 
@@ -2466,10 +2473,10 @@ public class MainActivity extends Activity {
         if (fx == null) return "";
         return StageCodec.workTypeEffectName(fx.type)
                 + (StageCodec.workTypeUsesDuration(fx.type)
-                        ? " · 控制值 " + fx.tt + (fx.tt == 0 ? "（持续）" : "") : "")
-                + " · 灯1 " + fx.tl[0][0] + "/" + fx.tl[0][1] + "/" + fx.tl[0][2]
-                + "/" + fx.tl[0][3] + " 偏移 " + fx.ul[0] + "ms"
-                + " · 亮度 " + fx.bright[0] + "/" + fx.bright[1] + "/"
+                        ? Lang.tr(" · 控制值 ") + fx.tt + (fx.tt == 0 ? Lang.tr("（持续）") : "") : "")
+                + Lang.tr(" · 灯1 ") + fx.tl[0][0] + "/" + fx.tl[0][1] + "/" + fx.tl[0][2]
+                + "/" + fx.tl[0][3] + Lang.tr(" 偏移 ") + fx.ul[0] + "ms"
+                + Lang.tr(" · 亮度 ") + fx.bright[0] + "/" + fx.bright[1] + "/"
                 + fx.bright[2] + "/" + fx.bright[3];
     }
 
@@ -2508,13 +2515,13 @@ public class MainActivity extends Activity {
             box.addView(row, lp);
         }
 
-        TextView add = ui.chip("新建自定义 Ultra！", true);
+        TextView add = ui.chip(Lang.tr("新建自定义 Ultra！"), true);
         add.setTextSize(13f);
         add.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 int slot = firstFreePlusSlot();
                 if (slot < 0) {
-                    Toast.makeText(MainActivity.this, "最多保存 8 个自定义 Ultra！",
+                    Toast.makeText(MainActivity.this, Lang.tr("最多保存 8 个自定义 Ultra！"),
                             Toast.LENGTH_SHORT).show();
                     return;
                 }
@@ -2533,9 +2540,9 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
         AlertDialog d = new AlertDialog.Builder(this)
-                .setTitle("自定义 Ultra！")
+                .setTitle(Lang.tr("自定义 Ultra！"))
                 .setView(sv)
-                .setNegativeButton("关闭", null)
+                .setNegativeButton(Lang.tr("关闭"), null)
                 .create();
         plusMgrDialog = d;
         trackDialog(d);
@@ -2590,7 +2597,7 @@ public class MainActivity extends Activity {
                 StageCodec.CUSTOM_PLUS_START + slot));
         nameInput.setSelectAllOnFocus(true);
         nameInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(20)});
-        nameInput.setHint("名字");
+        nameInput.setHint(Lang.tr("名字"));
         nameInput.setHintTextColor(Ui.FAINT);
         nameInput.setTextSize(14f);
         nameInput.setTextColor(Ui.TEXT);
@@ -2604,16 +2611,16 @@ public class MainActivity extends Activity {
         typeHint.setLineSpacing(0, 1.15f);
         typeHint.setBackground(ui.round(Ui.CARD_HI, 12));
         typeHint.setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8));
-        final TextView ttLab = ui.text("控制值", 11f, Ui.SUB);
+        final TextView ttLab = ui.text(Lang.tr("控制值"), 11f, Ui.SUB);
         ttLab.setGravity(Gravity.CENTER_VERTICAL);
-        final EditText ttInput = plusNumberInput("0=持续", fx.tt, 3);
+        final EditText ttInput = plusNumberInput(Lang.tr("0=持续"), fx.tt, 3);
         bindIntEdit(ttInput, 0, StageCodec.WORK_CONTROL_MAX, new IntSetter() {
             @Override public void set(int v) { fx.tt = v; }
         }, new Runnable() { @Override public void run() { refreshPlusPreview(pv, slot, fx); } });
 
         LinearLayout typeLabelRow = new LinearLayout(this);
         typeLabelRow.setOrientation(LinearLayout.HORIZONTAL);
-        typeLabelRow.addView(ui.label("底层类型"),
+        typeLabelRow.addView(ui.label(Lang.tr("底层类型")),
                 new LinearLayout.LayoutParams(0, -2, 1f));
         box.addView(typeLabelRow, ui.lp(-1, -2, 4, 4));
         LinearLayout typeRow = new LinearLayout(this);
@@ -2650,7 +2657,7 @@ public class MainActivity extends Activity {
         globalRow.addView(ttLab, new LinearLayout.LayoutParams(ui.dp(72), ui.dp(38)));
         globalRow.addView(ttInput, new LinearLayout.LayoutParams(0, ui.dp(38), 1f));
         box.addView(globalRow, ui.lp(-1, -2, 4, 4));
-        TextView globalTip = ui.text("控制值只收 0–255：0 = 持续循环，1–255 = 有限。",
+        TextView globalTip = ui.text(Lang.tr("控制值只收 0–255：0 = 持续循环，1–255 = 有限。"),
                 9.5f, Ui.FAINT);
         box.addView(globalTip, ui.lp(-1, -2, 4, 2));
         refreshUltraTypeUi(fx.type, typeHint, ttInput, ttLab);
@@ -2664,14 +2671,14 @@ public class MainActivity extends Activity {
 
         for (int lamp = 0; lamp < 4; lamp++) {
             final int li = lamp;
-            TextView head = ui.text("灯 " + (lamp + 1), 12f, Ui.TEXT);
+            TextView head = ui.text(Lang.tr("灯 ") + (lamp + 1), 12f, Ui.TEXT);
             head.setTypeface(Ui.MEDIUM);
             box.addView(head, ui.lp(-1, -2, 4, 8));
 
             LinearLayout row1 = new LinearLayout(this);
             row1.setOrientation(LinearLayout.HORIZONTAL);
             row1.setGravity(Gravity.CENTER_VERTICAL);
-            final TextView swatch = ui.text("颜色", 10f, 0xFFFFFFFF);
+            final TextView swatch = ui.text(Lang.tr("颜色"), 10f, 0xFFFFFFFF);
             swatch.setGravity(Gravity.CENTER);
             swatch.setBackground(ui.round(fx.colors[lamp], 10));
             swatch.setOnClickListener(new View.OnClickListener() {
@@ -2689,7 +2696,7 @@ public class MainActivity extends Activity {
             row1.addView(swatch, new LinearLayout.LayoutParams(ui.dp(44), ui.dp(32)));
             colorSwatches[lamp] = swatch;
 
-            TextView bLab = ui.text("亮度", 10.5f, Ui.SUB);
+            TextView bLab = ui.text(Lang.tr("亮度"), 10.5f, Ui.SUB);
             LinearLayout.LayoutParams bLabLp = new LinearLayout.LayoutParams(ui.dp(34), -2);
             bLabLp.leftMargin = ui.dp(4);
             row1.addView(bLab, bLabLp);
@@ -2697,7 +2704,7 @@ public class MainActivity extends Activity {
             row1.addView(bVal, new LinearLayout.LayoutParams(ui.dp(36), -2));
             brightVals[lamp] = bVal;
             final SeekBar bar = ui.slider(100, Math.max(0, Math.min(100, fx.bright[lamp])),
-                    "灯" + (lamp + 1) + "亮度");
+                    Lang.tr("灯") + (lamp + 1) + " " + Lang.tr("亮度"));
             bar.setOnSeekBarChangeListener(new SimpleSeek() {
                 @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
                     if (!fromUser) return;
@@ -2709,16 +2716,16 @@ public class MainActivity extends Activity {
             row1.addView(bar, new LinearLayout.LayoutParams(0, -2, 1f));
             brightBars[lamp] = bar;
 
-            final TextView offChip = ui.chip("亮", false);
+            final TextView offChip = ui.chip(Lang.tr("亮"), false);
             offChip.setTextSize(10.5f);
             final boolean off = (fx.offMask & (1 << lamp)) != 0;
-            offChip.setText(off ? "灭" : "亮");
+            offChip.setText(off ? Lang.tr("灭") : Lang.tr("亮"));
             styleChip(offChip, !off);
             offChip.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     fx.offMask ^= (1 << li);
                     boolean isOff = (fx.offMask & (1 << li)) != 0;
-                    offChip.setText(isOff ? "灭" : "亮");
+                    offChip.setText(isOff ? Lang.tr("灭") : Lang.tr("亮"));
                     styleChip(offChip, !isOff);
                     refreshPlusPreview(pv, slot, fx);
                 }
@@ -2731,7 +2738,7 @@ public class MainActivity extends Activity {
 
             LinearLayout timeHead = new LinearLayout(this);
             timeHead.setOrientation(LinearLayout.HORIZONTAL);
-            String[] hh = {"t1亮起", "t2保持", "t3熄灭", "t4等待", "偏移ms"};
+            String[] hh = {Lang.tr("t1亮起"), Lang.tr("t2保持"), Lang.tr("t3熄灭"), Lang.tr("t4等待"), Lang.tr("偏移ms")};
             for (int j = 0; j < 5; j++) {
                 TextView hl = ui.text(hh[j], 9f, Ui.FAINT);
                 hl.setGravity(Gravity.CENTER);
@@ -2743,7 +2750,7 @@ public class MainActivity extends Activity {
 
             LinearLayout row2 = new LinearLayout(this);
             row2.setOrientation(LinearLayout.HORIZONTAL);
-            String[] hs = {"t1", "t2", "t3", "t4", "偏移"};
+            String[] hs = {"t1", "t2", "t3", "t4", Lang.tr("偏移")};
             for (int j = 0; j < 4; j++) {
                 final int jj = j;
                 EditText et = plusNumberInput(hs[j], fx.tl[lamp][j], 5);
@@ -2755,7 +2762,7 @@ public class MainActivity extends Activity {
                 row2.addView(et, lp);
                 tlInputs[lamp][j] = et;
             }
-            EditText ul = plusNumberInput("偏移", fx.ul[lamp], 5);
+            EditText ul = plusNumberInput(Lang.tr("偏移"), fx.ul[lamp], 5);
             bindIntEdit(ul, 0, 60000, new IntSetter() {
                 @Override public void set(int v) { fx.ul[li] = v; }
             }, new Runnable() { @Override public void run() { refreshPlusPreview(pv, slot, fx); } });
@@ -2768,7 +2775,7 @@ public class MainActivity extends Activity {
 
         LinearLayout quickRow = new LinearLayout(this);
         quickRow.setOrientation(LinearLayout.HORIZONTAL);
-        String[] quickNames = {"固定常亮", "全灭", "偏移清零"};
+        String[] quickNames = {Lang.tr("固定常亮"), Lang.tr("全灭"), Lang.tr("偏移清零")};
         for (int q = 0; q < quickNames.length; q++) {
             final int qi = q;
             TextView chip = ui.chip(quickNames[q], false);
@@ -2792,7 +2799,7 @@ public class MainActivity extends Activity {
                         for (int i = 0; i < 4; i++) {
                             brightBars[i].setProgress(fx.bright[i]);
                             brightVals[i].setText(fx.bright[i] + "%");
-                            offChips[i].setText("亮");
+                            offChips[i].setText(Lang.tr("亮"));
                             styleChip(offChips[i], true);
                             for (int j = 0; j < 4; j++) {
                                 tlInputs[i][j].setText(String.valueOf(fx.tl[i][j]));
@@ -2802,7 +2809,7 @@ public class MainActivity extends Activity {
                     } else if (qi == 1) {
                         fx.offMask = 15;
                         for (int i = 0; i < 4; i++) {
-                            offChips[i].setText("灭");
+                            offChips[i].setText(Lang.tr("灭"));
                             styleChip(offChips[i], false);
                         }
                     } else {
@@ -2820,19 +2827,19 @@ public class MainActivity extends Activity {
         }
         box.addView(quickRow, ui.lp(-1, -2, 4, 4));
 
-        TextView tip = ui.text("执行器原样下发 312/304：类型、每灯颜色/亮度/开关、四段毫秒时序、偏移、控制值。\n"
-                + "控制值 0 = 持续循环，1–255 = 有限；312 的 fallback 字段固定 -1。\n"
-                + "超范围参数会被拒绝；执行器端也会二次钳制，不会因离谱数字崩溃。", 9.5f, Ui.FAINT);
+        TextView tip = ui.text(Lang.tr("执行器原样下发 312/304：类型、每灯颜色/亮度/开关、四段毫秒时序、偏移、控制值。\n")
+                + Lang.tr("控制值 0 = 持续循环，1–255 = 有限；312 的 fallback 字段固定 -1。\n")
+                + Lang.tr("超范围参数会被拒绝；执行器端也会二次钳制，不会因离谱数字崩溃。"), 9.5f, Ui.FAINT);
         tip.setLineSpacing(0, 1.1f);
         box.addView(tip, ui.lp(-1, -2, 4, 2));
 
         ScrollView sv = new ScrollView(this);
         sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
         final AlertDialog d = new AlertDialog.Builder(this)
-                .setTitle(existing ? "编辑自定义 Ultra！" : "新建自定义 Ultra！")
+                .setTitle(existing ? Lang.tr("编辑自定义 Ultra！") : Lang.tr("新建自定义 Ultra！"))
                 .setView(sv)
-                .setPositiveButton("保存", null)
-                .setNegativeButton("取消", null)
+                .setPositiveButton(Lang.tr("保存"), null)
+                .setNegativeButton(Lang.tr("取消"), null)
                 .create();
         trackDialog(d);
         d.show();
@@ -2842,14 +2849,14 @@ public class MainActivity extends Activity {
                     @Override public void onClick(View v) {
                         String n = nameInput.getText().toString().trim();
                         if (n.length() > 20) {
-                            Toast.makeText(MainActivity.this, "名字最多 20 个字", Toast.LENGTH_SHORT).show();
+                            Toast.makeText(MainActivity.this, Lang.tr("名字最多 20 个字"), Toast.LENGTH_SHORT).show();
                             return;
                         }
                         Integer ntt = parsePlusNumber(ttInput.getText().toString(),
                                 0, StageCodec.WORK_CONTROL_MAX);
                         if (ntt == null) {
                             Toast.makeText(MainActivity.this,
-                                    "控制值要在 0–255", Toast.LENGTH_SHORT).show();
+                                    Lang.tr("控制值要在 0–255"), Toast.LENGTH_SHORT).show();
                             return;
                         }
                         fx.tt = StageCodec.workTypeUsesDuration(fx.type) ? ntt : 0;
@@ -2857,7 +2864,7 @@ public class MainActivity extends Activity {
                             for (int j = 0; j < 4; j++) {
                                 Integer tv = parsePlusNumber(tlInputs[i][j].getText().toString(), 0, 60000);
                                 if (tv == null) {
-                                    Toast.makeText(MainActivity.this, "毫秒时序要在 0–60000",
+                                    Toast.makeText(MainActivity.this, Lang.tr("毫秒时序要在 0–60000"),
                                             Toast.LENGTH_SHORT).show();
                                     return;
                                 }
@@ -2865,7 +2872,7 @@ public class MainActivity extends Activity {
                             }
                             Integer ov = parsePlusNumber(ulInputs[i].getText().toString(), 0, 60000);
                             if (ov == null) {
-                                Toast.makeText(MainActivity.this, "偏移要在 0–60000",
+                                Toast.makeText(MainActivity.this, Lang.tr("偏移要在 0–60000"),
                                         Toast.LENGTH_SHORT).show();
                                 return;
                             }
@@ -2890,7 +2897,7 @@ public class MainActivity extends Activity {
                         buildEffects();
                         refreshState();
                         Toast.makeText(MainActivity.this,
-                                "已保存自定义 Ultra！ " + customPlusName(slot), Toast.LENGTH_SHORT).show();
+                                Lang.tr("已保存自定义 Ultra！ ") + customPlusName(slot), Toast.LENGTH_SHORT).show();
                         d.dismiss();
                     }
                 });
@@ -2913,10 +2920,10 @@ public class MainActivity extends Activity {
         box.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(6));
 
         TextView notice = ui.text(
-                "底层实际只有 4 套引擎：T0 常亮；T1/T2 单色呼吸（同一引擎，只用第 1 颗灯）；"
-                        + "T3/T4 跑马（同一引擎，四色呼吸/多色自定义也用它）；T5/T6 流光（同一引擎）。\n"
-                        + "T4/T6 的控制值 >0 时才生效；T7/T8 驱动不产生效果，7–10 都置灰不可选。\n"
-                        + "点一个可用类型，设置名字和每颗灯的快慢，最后点保存生成模块。",
+                Lang.tr("底层实际只有 4 套引擎：T0 常亮；T1/T2 单色呼吸（同一引擎，只用第 1 颗灯）；")
+                        + Lang.tr("T3/T4 跑马（同一引擎，四色呼吸/多色自定义也用它）；T5/T6 流光（同一引擎）。\n")
+                        + Lang.tr("T4/T6 的控制值 >0 时才生效；T7/T8 驱动不产生效果，7–10 都置灰不可选。\n")
+                        + Lang.tr("点一个可用类型，设置名字和每颗灯的快慢，最后点保存生成模块。"),
                 11.5f, Ui.SUB);
         notice.setLineSpacing(0, 1.1f);
         notice.setBackground(ui.round(Ui.CARD_HI, 14));
@@ -2943,7 +2950,7 @@ public class MainActivity extends Activity {
             row.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
 
             TextView action = ui.text(
-                    !usable ? "不可用" : (workTimingOn[type] ? "编辑" : "设置"),
+                    !usable ? Lang.tr("不可用") : (workTimingOn[type] ? Lang.tr("编辑") : Lang.tr("设置")),
                     11.5f, usable ? Ui.SUB : Ui.FAINT);
             action.setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(7));
             row.addView(action);
@@ -2966,10 +2973,10 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
         final AlertDialog dev = new AlertDialog.Builder(this)
-                .setTitle("官方灯效")
+                .setTitle(Lang.tr("官方灯效"))
                 .setView(sv)
-                .setNegativeButton("关闭", null)
-                .setNeutralButton("恢复默认模块", null)
+                .setNegativeButton(Lang.tr("关闭"), null)
+                .setNeutralButton(Lang.tr("恢复默认模块"), null)
                 .create();
         typeDevDialog = dev;
         trackDialog(dev);
@@ -2993,7 +3000,7 @@ public class MainActivity extends Activity {
     /** 选中一个当前控制方式能用的灯效，交给执行器原样下发。 */
     private void applyWorkMode(int type) {
         if (!isWorkModeUsable(type)) {
-            Toast.makeText(this, "Type " + type + " 目前调不了", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Type " + type + Lang.tr(" 目前调不了"), Toast.LENGTH_SHORT).show();
             return;
         }
         stopTour();
@@ -3026,7 +3033,7 @@ public class MainActivity extends Activity {
     private String workModeDisplayName(int type) {
         String n = workModeName(type);
         String e = workModeEffectName(type);
-        return n.equals(e) ? n : n + " · " + e;
+        return n.equals(e) ? n : n + Lang.tr(" · ") + e;
     }
 
     /** 0=快慢不生效，1=只用第一颗灯，4=四颗灯各自生效。 */
@@ -3038,8 +3045,8 @@ public class MainActivity extends Activity {
         String d = "Type " + workMode;
         String n = workModeName(workMode);
         String e = workModeEffectName(workMode);
-        if (n.equals(d)) return d + " · " + e;
-        return d + " · " + n + "（" + e + "）";
+        if (n.equals(d)) return d + Lang.tr(" · ") + e;
+        return d + Lang.tr(" · ") + n + Lang.tr("（") + e + Lang.tr("）");
     }
 
     private int stageTimingSupport(int kind, int value) {
@@ -3062,7 +3069,7 @@ public class MainActivity extends Activity {
 
     /** 每个官方 type 一份四灯时序；保存后刷新效果区，同 type 只保留一个模块。 */
     private String timingSeconds(int ms) {
-        return String.format("%.2f 秒", ms / 1000f);
+        return String.format(Lang.tr("%.2f 秒"), ms / 1000f);
     }
 
     private Stage newPresetStage(int mode, int ms) {
@@ -3071,32 +3078,32 @@ public class MainActivity extends Activity {
 
     private String stageEffectTitle(int kind, int value) {
         if (kind == STAGE_OFFICIAL) {
-            return "官方灯效 · " + workModeEffectName(value);
+            return Lang.tr("官方灯效 · ") + workModeEffectName(value);
         }
-        return "预设灯效 · " + presetName(value);
+        return Lang.tr("预设灯效 · ") + presetName(value);
     }
 
     private String stageSubtitle(Stage s) {
         String timing;
         int support = stageTimingSupport(s.kind, s.value);
         if (s.kind == STAGE_PRESET && s.value == 11) {
-            timing = "关闭状态";
+            timing = Lang.tr("关闭状态");
         } else if (support == 0) {
-            timing = "快慢不生效";
+            timing = Lang.tr("快慢不生效");
         } else if (support == 1) {
-            timing = "只用第一颗灯的参数";
+            timing = Lang.tr("只用第一颗灯的参数");
         } else if (s.kind == STAGE_OFFICIAL || s.timingOn) {
-            timing = "四颗灯的快慢可分别调";
+            timing = Lang.tr("四颗灯的快慢可分别调");
         } else {
-            timing = "快慢跟随灯效";
+            timing = Lang.tr("快慢跟随灯效");
         }
-        return String.format("亮 %.1f 秒", s.ms / 1000f) + " · " + timing;
+        return String.format(Lang.tr("亮 %.1f 秒"), s.ms / 1000f) + Lang.tr(" · ") + timing;
     }
 
     /** 统一的模块编辑：名称、四灯滑块都可以不改，最后点一次保存才生成/更新模块。 */
     private void editWorkModule(final int type) {
         if (!isWorkModeUsable(type)) {
-            Toast.makeText(this, "Type " + type + " 目前调不了", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Type " + type + Lang.tr(" 目前调不了"), Toast.LENGTH_SHORT).show();
             return;
         }
         final AlertDialog dev = typeDevDialog;
@@ -3109,24 +3116,24 @@ public class MainActivity extends Activity {
         int timingSupport = workModeTimingSupport(type);
         String timingHelp;
         if (timingSupport == 0) {
-            timingHelp = "这个灯效不看快慢，下面的速度滑块不会影响效果。";
+            timingHelp = Lang.tr("这个灯效不看快慢，下面的速度滑块不会影响效果。");
         } else if (timingSupport == 1) {
-            timingHelp = "这个类型只读第 1 颗灯的颜色和快慢，灯 2–4 的颜色/滑块不会生效。";
+            timingHelp = Lang.tr("这个类型只读第 1 颗灯的颜色和快慢，灯 2–4 的颜色/滑块不会生效。");
         } else {
-            timingHelp = "四颗灯设成不一样，看起来会前后错开，像流动或拖尾；设成一样就一起变。";
+            timingHelp = Lang.tr("四颗灯设成不一样，看起来会前后错开，像流动或拖尾；设成一样就一起变。");
         }
         TextView help = ui.text(
-                "实际效果：" + workModeEffectName(type) + "。\n"
-                        + "这里调的是每颗灯亮暗变化的快慢：往右调大，变化更慢；往左调小，变化更快。\n"
+                Lang.tr("实际效果：") + workModeEffectName(type) + Lang.tr("。\n")
+                        + Lang.tr("这里调的是每颗灯亮暗变化的快慢：往右调大，变化更慢；往左调小，变化更快。\n")
                         + timingHelp + "\n"
-                        + "名字留空就保留默认名字。",
+                        + Lang.tr("名字留空就保留默认名字。"),
                 11.5f, Ui.SUB);
         help.setLineSpacing(0, 1.1f);
         help.setBackground(ui.round(Ui.CARD_HI, 14));
         help.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
         box.addView(help);
 
-        box.addView(ui.text("模块名称", 11.5f, Ui.SUB), ui.lp(-1, -2, 12, 0));
+        box.addView(ui.text(Lang.tr("模块名称"), 11.5f, Ui.SUB), ui.lp(-1, -2, 12, 0));
         final EditText nameInput = new EditText(this);
         nameInput.setSingleLine(true);
         nameInput.setText(workModeName(type));
@@ -3140,7 +3147,7 @@ public class MainActivity extends Activity {
         nameInput.setBackground(ui.round(Ui.INSET, 10));
         box.addView(nameInput, ui.lp(-1, -2, 4, 0));
 
-        box.addView(ui.text("每颗灯的快慢", 11.5f, Ui.SUB), ui.lp(-1, -2, 12, 0));
+        box.addView(ui.text(Lang.tr("每颗灯的快慢"), 11.5f, Ui.SUB), ui.lp(-1, -2, 12, 0));
         final int[] values = new int[4];
         for (int lamp = 0; lamp < 4; lamp++) {
             final int li = lamp;
@@ -3152,7 +3159,7 @@ public class MainActivity extends Activity {
             titleRow.setOrientation(LinearLayout.HORIZONTAL);
             titleRow.setGravity(Gravity.CENTER_VERTICAL);
             titleRow.setAlpha(usable ? 1f : 0.4f);
-            TextView label = ui.text("灯 " + (lamp + 1), 13f, Ui.TEXT);
+            TextView label = ui.text(Lang.tr("灯 ") + (lamp + 1), 13f, Ui.TEXT);
             label.setTypeface(Ui.MEDIUM);
             titleRow.addView(label, new LinearLayout.LayoutParams(0, -2, 1f));
             final TextView value = ui.text(timingSeconds(initial), 12.5f, Ui.PINK);
@@ -3160,7 +3167,7 @@ public class MainActivity extends Activity {
             box.addView(titleRow, ui.lp(-1, -2, 8, 0));
 
             SeekBar slider = ui.slider(199, StageCodec.timingMsToProgress(initial),
-                    "灯 " + (lamp + 1) + " 时长");
+                    Lang.tr("灯 ") + (lamp + 1) + Lang.tr(" 时长"));
             slider.setEnabled(usable);
             slider.setAlpha(usable ? 1f : 0.4f);
             slider.setOnSeekBarChangeListener(new SimpleSeek() {
@@ -3179,11 +3186,11 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
         AlertDialog.Builder b = new AlertDialog.Builder(this)
-                .setTitle("Type " + type + " 模块")
+                .setTitle("Type " + type + Lang.tr(" 模块"))
                 .setView(sv)
-                .setPositiveButton("保存", null)
-                .setNegativeButton("取消", null);
-        if (hadModule) b.setNeutralButton("移除模块", null);
+                .setPositiveButton(Lang.tr("保存"), null)
+                .setNegativeButton(Lang.tr("取消"), null);
+        if (hadModule) b.setNeutralButton(Lang.tr("移除模块"), null);
         final AlertDialog d = b.create();
         // 先设置软键盘隐藏，再 show，避免部分 ROM 在 show 后设置不生效。
         d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
@@ -3197,7 +3204,7 @@ public class MainActivity extends Activity {
                         @Override
                         public void onClick(View v) {
                             deleteModuleToken("w" + type);
-                            Toast.makeText(MainActivity.this, "已移除模块", Toast.LENGTH_SHORT).show();
+                            Toast.makeText(MainActivity.this, Lang.tr("已移除模块"), Toast.LENGTH_SHORT).show();
                             d.dismiss();
                             closeTypeDev(dev);
                         }
@@ -3210,7 +3217,7 @@ public class MainActivity extends Activity {
                         String n = nameInput.getText().toString().trim();
                         if (n.length() == 0) n = "Type " + type;
                         if (n.length() > 20) {
-                            Toast.makeText(MainActivity.this, "名称最多 20 个字",
+                            Toast.makeText(MainActivity.this, Lang.tr("名称最多 20 个字"),
                                     Toast.LENGTH_SHORT).show();
                             return;
                         }
@@ -3228,7 +3235,7 @@ public class MainActivity extends Activity {
                         buildEffects();
                         applyWorkMode(type);
                         Toast.makeText(MainActivity.this,
-                                (hadModule ? "已更新并应用模块：" : "已添加并应用模块：") + n,
+                                (hadModule ? Lang.tr("已更新并应用模块：") : Lang.tr("已添加并应用模块：")) + n,
                                 Toast.LENGTH_SHORT).show();
                         d.dismiss();
                         closeTypeDev(dev);
@@ -3248,9 +3255,9 @@ public class MainActivity extends Activity {
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(ui.label("多段编排"), new LinearLayout.LayoutParams(0, -2, 1f));
+        head.addView(ui.label(Lang.tr("多段编排")), new LinearLayout.LayoutParams(0, -2, 1f));
 
-        stageOnChip = ui.text(stagesOn ? "多段 · 开" : "多段 · 关", 12f, Ui.SUB);
+        stageOnChip = ui.text(stagesOn ? Lang.tr("多段 · 开") : Lang.tr("多段 · 关"), 12f, Ui.SUB);
         stageOnChip.setBackground(ui.round(Ui.CARD_HI, 14));
         stageOnChip.setPadding(ui.dp(10), ui.dp(4), ui.dp(10), ui.dp(4));
         stageOnChip.setOnClickListener(new View.OnClickListener() {
@@ -3259,7 +3266,7 @@ public class MainActivity extends Activity {
                 boolean turningOn = !stagesOn;
                 if (turningOn && workModeOn) {
                     workModeOn = false;
-                    Toast.makeText(MainActivity.this, "已退出官方类型覆盖", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(MainActivity.this, Lang.tr("已退出官方类型覆盖"), Toast.LENGTH_SHORT).show();
                 }
                 stagesOn = turningOn;
                 if (stagesOn) stopTour();
@@ -3276,14 +3283,14 @@ public class MainActivity extends Activity {
         stageOnLp.leftMargin = ui.dp(6);
         head.addView(stageOnChip, stageOnLp);
 
-        final TextView loop = ui.text(stageLoop ? "循环 · 开" : "循环 · 关", 12f, Ui.SUB);
+        final TextView loop = ui.text(stageLoop ? Lang.tr("循环 · 开") : Lang.tr("循环 · 关"), 12f, Ui.SUB);
         loop.setBackground(ui.round(Ui.CARD_HI, 14));
         loop.setPadding(ui.dp(10), ui.dp(4), ui.dp(10), ui.dp(4));
         loop.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 stageLoop = !stageLoop;
-                loop.setText(stageLoop ? "循环 · 开" : "循环 · 关");
+                loop.setText(stageLoop ? Lang.tr("循环 · 开") : Lang.tr("循环 · 关"));
                 save();
             }
         });
@@ -3303,7 +3310,7 @@ public class MainActivity extends Activity {
         stageRow.setOrientation(LinearLayout.VERTICAL);
         card.addView(stageRow, ui.lp(-1, -2, 8, 0));
 
-        TextView add = ui.chip("+ 添加一段", false);
+        TextView add = ui.chip(Lang.tr("+ 添加一段"), false);
         add.setTextSize(12.5f);
         add.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -3312,7 +3319,7 @@ public class MainActivity extends Activity {
                 if (now - lastStageAddAt < 300L) return;
                 lastStageAddAt = now;
                 if (stages.size() >= 8) {
-                    Toast.makeText(MainActivity.this, "最多 8 段", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(MainActivity.this, Lang.tr("最多 8 段"), Toast.LENGTH_SHORT).show();
                     return;
                 }
                 stopTour();
@@ -3339,19 +3346,19 @@ public class MainActivity extends Activity {
         advancedBuilt = true;
         advPanel.removeAllViews();
         LinearLayout card = ui.card();
-        card.addView(ui.eyebrow("硬件参数"));
+        card.addView(ui.eyebrow(Lang.tr("硬件参数")));
         advPanel.addView(card);
 
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(ui.label("周期微调"), new LinearLayout.LayoutParams(0, -2, 1f));
+        head.addView(ui.label(Lang.tr("周期微调")), new LinearLayout.LayoutParams(0, -2, 1f));
         final TextView pv = ui.text(periodMs + " ms", 12.5f, Ui.SUB);
         advancedPeriodValue = pv;
         head.addView(pv);
         card.addView(head, ui.lp(-1, -2, 12, 0));
 
-        SeekBar s = ui.slider(9700, Math.max(0, Math.min(9700, periodMs - 300)), "周期微调");
+        SeekBar s = ui.slider(9700, Math.max(0, Math.min(9700, periodMs - 300)), Lang.tr("周期微调"));
         advancedSpeedSlider = s;
         s.setOnSeekBarChangeListener(new SimpleSeek() {
             @Override
@@ -3371,15 +3378,15 @@ public class MainActivity extends Activity {
         LinearLayout h2 = new LinearLayout(this);
         h2.setOrientation(LinearLayout.HORIZONTAL);
         h2.setGravity(Gravity.CENTER_VERTICAL);
-        h2.addView(ui.label("u18 叠加"), new LinearLayout.LayoutParams(0, -2, 1f));
+        h2.addView(ui.label(Lang.tr("u18 叠加")), new LinearLayout.LayoutParams(0, -2, 1f));
         final TextView uv = ui.text(u18ms + " ms", 12.5f, Ui.SUB);
         h2.addView(uv);
         card.addView(h2, ui.lp(-1, -2, 16, 0));
 
-        TextView note = ui.text("叠加进芯片周期，调大会拖慢一轮。", 11f, Ui.FAINT);
+        TextView note = ui.text(Lang.tr("叠加进芯片周期，调大会拖慢一轮。"), 11f, Ui.FAINT);
         card.addView(note, ui.lp(-1, -2, 4, 0));
 
-        SeekBar s2 = ui.slider(3000, Math.max(0, Math.min(3000, u18ms)), "u18 叠加");
+        SeekBar s2 = ui.slider(3000, Math.max(0, Math.min(3000, u18ms)), Lang.tr("u18 叠加"));
         s2.setOnSeekBarChangeListener(new SimpleSeek() {
             @Override
             public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
@@ -3391,28 +3398,28 @@ public class MainActivity extends Activity {
         });
         card.addView(s2, ui.lp(-1, -2, 8, 0));
 
-        stopBtn = ui.chip("停止执行器（归还系统控制）", false);
+        stopBtn = ui.chip(Lang.tr("停止执行器（归还系统控制）"), false);
         stopBtn.setTextSize(12.5f);
         stopBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 showDialog(new AlertDialog.Builder(MainActivity.this)
-                        .setTitle("停止执行器")
-                        .setMessage("停止后系统灯光服务接管；本版会先释放自己点亮的灯效。\n再次使用请点「一键启动」。\n继续？")
-                        .setPositiveButton("停止", new DialogInterface.OnClickListener() {
+                        .setTitle(Lang.tr("停止执行器"))
+                        .setMessage(Lang.tr("停止后系统灯光服务接管；本版会先释放自己点亮的灯效。\n再次使用请点「一键启动」。\n继续？"))
+                        .setPositiveButton(Lang.tr("停止"), new DialogInterface.OnClickListener() {
                             @Override
                             public void onClick(DialogInterface d, int w) {
                                 stopHook();
                             }
                         })
-                        .setNegativeButton("取消", null));
+                        .setNegativeButton(Lang.tr("取消"), null));
             }
         });
         attachTap(stopBtn, Haptics.MEDIUM);
         advPanel.addView(stopBtn, ui.lp(-1, ui.dp(42), 0, 0));
 
         // 本地体检包入口：只在高级参数里，生成、复制、保存、分享都由用户手动触发。
-        packBtn = ui.chip("生成本地体检包", false);
+        packBtn = ui.chip(Lang.tr("生成本地体检包"), false);
         packBtn.setTextSize(12.5f);
         packBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -3424,8 +3431,8 @@ public class MainActivity extends Activity {
         advPanel.addView(packBtn, ui.lp(-1, ui.dp(42), 12, 0));
 
         TextView packHint = ui.text(
-                "仅本机生成，不上传；含设备/系统、状态 JSON、filter 与日志尾部。\n"
-                        + "root 项会只读读取，取不到会注明。",
+                Lang.tr("仅本机生成，不上传；含设备/系统、状态 JSON、filter 与日志尾部。\n")
+                        + Lang.tr("root 项会只读读取，取不到会注明。"),
                 10f, Ui.FAINT);
         packHint.setLineSpacing(0, 1.12f);
         advPanel.addView(packHint, ui.lp(-1, -2, 4, 0));
@@ -3445,12 +3452,12 @@ public class MainActivity extends Activity {
     /** 后台采集（root 只读读取可能等待授权），完成后弹预览；不自动上传、不自动分享。 */
     private void generateHealthPack() {
         if (healthReportGenerating) {
-            Toast.makeText(this, "正在生成，请稍候", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Lang.tr("正在生成，请稍候"), Toast.LENGTH_SHORT).show();
             return;
         }
         healthReportGenerating = true;
         syncHealthPackUi();
-        Toast.makeText(this, "正在生成本地体检包…", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, Lang.tr("正在生成本地体检包…"), Toast.LENGTH_SHORT).show();
         final Context app = getApplicationContext();
         new Thread(new Runnable() {
             @Override
@@ -3466,7 +3473,7 @@ public class MainActivity extends Activity {
                     public void run() {
                         healthReportGenerating = false;
                         if (result[0] == null) {
-                            pendingHealthError = result[1] == null ? "未知错误" : result[1];
+                            pendingHealthError = result[1] == null ? Lang.tr("未知错误") : result[1];
                         } else {
                             pendingHealthReport = result[0];
                         }
@@ -3489,7 +3496,7 @@ public class MainActivity extends Activity {
         box.setPadding(ui.dp(18), ui.dp(4), ui.dp(18), ui.dp(2));
 
         TextView tip = ui.text(
-                "仅本机生成，不上传。分享前请自行检查；保存到「下载/MonsterHalo」。",
+                Lang.tr("仅本机生成，不上传。分享前请自行检查；保存到「下载/MonsterHalo」。"),
                 11f, Ui.SUB);
         tip.setLineSpacing(0, 1.12f);
         box.addView(tip, ui.lp(-1, -2, 0, 8));
@@ -3507,9 +3514,9 @@ public class MainActivity extends Activity {
 
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        final TextView copy = ui.chip("复制", false);
-        final TextView save = ui.chip("保存", false);
-        final TextView share = ui.chip("分享", false);
+        final TextView copy = ui.chip(Lang.tr("复制"), false);
+        final TextView save = ui.chip(Lang.tr("保存"), false);
+        final TextView share = ui.chip(Lang.tr("分享"), false);
         copy.setTextSize(12.5f);
         save.setTextSize(12.5f);
         share.setTextSize(12.5f);
@@ -3547,19 +3554,19 @@ public class MainActivity extends Activity {
         box.addView(actions);
 
         showDialog(new AlertDialog.Builder(this)
-                .setTitle("本地体检包")
+                .setTitle(Lang.tr("本地体检包"))
                 .setView(box)
-                .setNegativeButton("关闭", null));
+                .setNegativeButton(Lang.tr("关闭"), null));
     }
 
     private void copyHealthPack(String report) {
         try {
             ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm == null) {
-                Toast.makeText(this, "剪贴板不可用", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, Lang.tr("剪贴板不可用"), Toast.LENGTH_SHORT).show();
                 return;
             }
-            ClipData clip = ClipData.newPlainText("Monster Halo 本地体检包", report);
+            ClipData clip = ClipData.newPlainText(Lang.tr("Monster Halo 本地体检包"), report);
             if (Build.VERSION.SDK_INT >= 33) {
                 PersistableBundle extras = new PersistableBundle();
                 extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
@@ -3567,15 +3574,15 @@ public class MainActivity extends Activity {
             }
             cm.setPrimaryClip(clip);
             healthClipboardReport = report;
-            Toast.makeText(this, "已复制体检包文本", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Lang.tr("已复制体检包文本"), Toast.LENGTH_SHORT).show();
         } catch (Throwable t) {
-            Toast.makeText(this, "复制失败：" + t.getClass().getSimpleName(), Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Lang.tr("复制失败：") + t.getClass().getSimpleName(), Toast.LENGTH_SHORT).show();
         }
     }
 
     private void saveHealthPack(String report) {
         if (healthSaving) {
-            Toast.makeText(this, "正在保存，请稍候", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Lang.tr("正在保存，请稍候"), Toast.LENGTH_SHORT).show();
             return;
         }
         healthSaving = true;
@@ -3596,9 +3603,9 @@ public class MainActivity extends Activity {
                     @Override public void run() {
                         healthSaving = false;
                         if (savedWhere != null) {
-                            Toast.makeText(app, "已保存：" + savedWhere, Toast.LENGTH_LONG).show();
+                            Toast.makeText(app, Lang.tr("已保存：") + savedWhere, Toast.LENGTH_LONG).show();
                         } else {
-                            Toast.makeText(app, "保存失败：" + savedError, Toast.LENGTH_SHORT).show();
+                            Toast.makeText(app, Lang.tr("保存失败：") + savedError, Toast.LENGTH_SHORT).show();
                         }
                     }
                 });
@@ -3610,11 +3617,11 @@ public class MainActivity extends Activity {
         try {
             Intent send = new Intent(Intent.ACTION_SEND);
             send.setType("text/plain");
-            send.putExtra(Intent.EXTRA_SUBJECT, "Monster Halo 本地体检包");
+            send.putExtra(Intent.EXTRA_SUBJECT, Lang.tr("Monster Halo 本地体检包"));
             send.putExtra(Intent.EXTRA_TEXT, report);
-            startActivity(Intent.createChooser(send, "分享本地体检包"));
+            startActivity(Intent.createChooser(send, Lang.tr("分享本地体检包")));
         } catch (Throwable t) {
-            Toast.makeText(this, "无法打开分享面板：" + t.getClass().getSimpleName(),
+            Toast.makeText(this, Lang.tr("无法打开分享面板：") + t.getClass().getSimpleName(),
                     Toast.LENGTH_SHORT).show();
         }
     }
@@ -3635,11 +3642,11 @@ public class MainActivity extends Activity {
             String n = customPlusNames[slot];
             if (n != null && n.length() > 0) return n;
         }
-        return "Ultra！" + (slot + 1);
+        return Lang.tr("Ultra！") + (slot + 1);
     }
 
     private String defaultCustomPlusName(int mode) {
-        return "Ultra！" + (mode - StageCodec.CUSTOM_PLUS_START + 1);
+        return Lang.tr("Ultra！") + (mode - StageCodec.CUSTOM_PLUS_START + 1);
     }
 
     private String defaultCustomName(int mode) {
@@ -3727,7 +3734,7 @@ public class MainActivity extends Activity {
             String n = presetNames[m];
             if (n != null && n.length() > 0) return n;
         }
-        return EFF_NAME[idxOf(m)];
+        return Lang.tr(EFF_NAME[idxOf(m)]);
     }
 
     private String moduleName(String token) {
@@ -3874,20 +3881,20 @@ public class MainActivity extends Activity {
 
     private void confirmRestoreModules() {
         showDialog(new AlertDialog.Builder(this)
-                .setTitle("恢复默认模块")
-                .setMessage("恢复 " + EFF_MODE.length + " 个预设模块并重置模块顺序？自定义模块会保留。")
-                .setPositiveButton("恢复", new DialogInterface.OnClickListener() {
+                .setTitle(Lang.tr("恢复默认模块"))
+                .setMessage(Lang.tr("恢复 ") + EFF_MODE.length + Lang.tr(" 个预设模块并重置模块顺序？自定义模块会保留。"))
+                .setPositiveButton(Lang.tr("恢复"), new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int w) {
                         restoreDefaultModules();
-                        Toast.makeText(MainActivity.this, "已恢复默认模块", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(MainActivity.this, Lang.tr("已恢复默认模块"), Toast.LENGTH_SHORT).show();
                         if (typeDevDialog != null) {
                             typeDevDialog.dismiss();
                             typeDevDialog = null;
                         }
                     }
                 })
-                .setNegativeButton("取消", null));
+                .setNegativeButton(Lang.tr("取消"), null));
     }
 
     private boolean isPresetModeValue(int m) {
@@ -4007,16 +4014,16 @@ public class MainActivity extends Activity {
 
     private void confirmDeleteModule(final String token, final String name) {
         showDialog(new AlertDialog.Builder(this)
-                .setTitle("删除模块")
-                .setMessage("确定删除「" + name + "」？")
-                .setPositiveButton("删除", new DialogInterface.OnClickListener() {
+                .setTitle(Lang.tr("删除模块"))
+                .setMessage(Lang.tr("确定删除「") + name + Lang.tr("」？"))
+                .setPositiveButton(Lang.tr("删除"), new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int w) {
                         deleteModuleToken(token);
-                        Toast.makeText(MainActivity.this, "已删除模块", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(MainActivity.this, Lang.tr("已删除模块"), Toast.LENGTH_SHORT).show();
                     }
                 })
-                .setNegativeButton("取消", null));
+                .setNegativeButton(Lang.tr("取消"), null));
     }
 
     // ---------------- 效果网格 ----------------
@@ -4064,9 +4071,9 @@ public class MainActivity extends Activity {
                 int customType = custom ? customTypeOf(cellToken) : -1;
                 final int cellMode = custom ? 100 + customType : presetMode;
                 String cellName = custom ? workModeName(customType) : presetName(presetMode);
-                String cellDesc = custom ? "自定义"
+                String cellDesc = custom ? Lang.tr("自定义")
                         : (StageCodec.isCustomMode(presetMode) ? "Plus"
-                        : (StageCodec.isCustomPlusMode(presetMode) ? "Ultra！" : EFF_DESC[idxOf(presetMode)]));
+                        : (StageCodec.isCustomPlusMode(presetMode) ? Lang.tr("Ultra！") : Lang.tr(EFF_DESC[idxOf(presetMode)])));
 
                 final ModuleCell cell = new ModuleCell(cellToken);
                 cell.setOrientation(LinearLayout.VERTICAL);
@@ -4249,7 +4256,7 @@ public class MainActivity extends Activity {
                 : (StageCodec.isCustomMode(presetMode)
                         ? defaultCustomName(presetMode)
                         : (StageCodec.isCustomPlusMode(presetMode)
-                        ? defaultCustomPlusName(presetMode) : EFF_NAME[idxOf(presetMode)]));
+                        ? defaultCustomPlusName(presetMode) : Lang.tr(EFF_NAME[idxOf(presetMode)])));
         final String currentName = moduleName(token);
 
         LinearLayout box = new LinearLayout(this);
@@ -4269,15 +4276,15 @@ public class MainActivity extends Activity {
         input.setBackground(ui.round(Ui.INSET, 10));
         box.addView(input, ui.lp(-1, -2, 8, 0));
 
-        TextView help = ui.text("留空恢复默认名字（" + defaultName + "）", 11f, Ui.SUB);
+        TextView help = ui.text(Lang.tr("留空恢复默认名字（") + defaultName + Lang.tr("）"), 11f, Ui.SUB);
         help.setLineSpacing(ui.dp(1), 1f);
         box.addView(help, ui.lp(-1, -2, 8, 0));
 
         final AlertDialog d = new AlertDialog.Builder(this)
-                .setTitle("重命名模块")
+                .setTitle(Lang.tr("重命名模块"))
                 .setView(box)
-                .setPositiveButton("保存", null)
-                .setNegativeButton("取消", null)
+                .setPositiveButton(Lang.tr("保存"), null)
+                .setNegativeButton(Lang.tr("取消"), null)
                 .create();
         d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
         trackDialog(d);
@@ -4290,7 +4297,7 @@ public class MainActivity extends Activity {
                     @Override public void onClick(View v) {
                         String n = input.getText().toString().trim();
                         if (n.length() > 20) {
-                            Toast.makeText(MainActivity.this, "名称最多 20 个字",
+                            Toast.makeText(MainActivity.this, Lang.tr("名称最多 20 个字"),
                                     Toast.LENGTH_SHORT).show();
                             return;
                         }
@@ -4313,7 +4320,7 @@ public class MainActivity extends Activity {
                         if (stageRow != null) buildStages();
                         refreshState();
                         Toast.makeText(MainActivity.this,
-                                "已重命名为：" + moduleName(token), Toast.LENGTH_SHORT).show();
+                                Lang.tr("已重命名为：") + moduleName(token), Toast.LENGTH_SHORT).show();
                         d.dismiss();
                     }
                 });
@@ -4568,7 +4575,7 @@ public class MainActivity extends Activity {
                 }
                 if (cell.isSelected() != on) cell.setSelected(on);
                 if (Build.VERSION.SDK_INT >= 30) {
-                    CharSequence state = on ? "当前选中" : "";
+                    CharSequence state = on ? Lang.tr("当前选中") : "";
                     if (!TextUtils.equals(cell.getStateDescription(), state)) {
                         cell.setStateDescription(state);
                     }
@@ -4604,7 +4611,7 @@ public class MainActivity extends Activity {
         if (effCurrent != null) {
             String text;
             if (mode == 11) {
-                text = "已关闭";
+                text = Lang.tr("已关闭");
             } else if (workModeOn) {
                 text = workModeLabel();
             } else {
@@ -4633,7 +4640,7 @@ public class MainActivity extends Activity {
             });
             attachSmallTap(dot, Haptics.LIGHT);
             wrap.addView(dot, new LinearLayout.LayoutParams(ui.dp(46), ui.dp(46)));
-            TextView label = ui.text(LAMP_POSITION_NAME[pos], 10f, Ui.FAINT);
+            TextView label = ui.text(Lang.tr(LAMP_POSITION_NAME[pos]), 10f, Ui.FAINT);
             label.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -4696,7 +4703,7 @@ public class MainActivity extends Activity {
 
         if (stages.isEmpty()) {
             stageBar.setVisibility(View.GONE);
-            stageSummary.setText("还没有多段。加几段，到点自动切，循环播放。");
+            stageSummary.setText(Lang.tr("还没有多段。加几段，到点自动切，循环播放。"));
         } else {
             stageBar.setVisibility(View.VISIBLE);
             int total = 0;
@@ -4714,8 +4721,8 @@ public class MainActivity extends Activity {
                 lp.setMargins(m, 0, m, 0);
                 stageBar.addView(v, lp);
             }
-            stageSummary.setText(stages.size() + " 段 · 一轮 "
-                    + String.format("%.1f", total / 1000f) + " 秒");
+            stageSummary.setText(stages.size() + Lang.tr(" 段 · 一轮 ")
+                    + String.format("%.1f", total / 1000f) + Lang.tr(" 秒"));
         }
 
         for (int i = 0; i < stages.size(); i++) {
@@ -4748,7 +4755,7 @@ public class MainActivity extends Activity {
             row.addView(txt, tlp);
 
             TextView del = ui.text("✕", 15f, Ui.FAINT);
-            del.setContentDescription("删除第 " + (idx + 1) + " 段");
+            del.setContentDescription(Lang.tr("删除第 ") + (idx + 1) + Lang.tr(" 段"));
             del.setPadding(ui.dp(12), ui.dp(4), ui.dp(10), ui.dp(4));
             attachSmallTap(del, Haptics.HEAVY);
             del.setOnClickListener(new View.OnClickListener() {
@@ -4804,7 +4811,7 @@ public class MainActivity extends Activity {
                 }
             });
             wrap.addView(dot, new LinearLayout.LayoutParams(ui.dp(38), ui.dp(38)));
-            wrap.addView(ui.text("灯 " + (pos + 1), 10f, Ui.FAINT));
+            wrap.addView(ui.text(Lang.tr("灯 ") + (pos + 1), 10f, Ui.FAINT));
             row.addView(wrap, new LinearLayout.LayoutParams(0, ui.dp(58), 1f));
         }
     }
@@ -4829,12 +4836,12 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(ui.dp(18), ui.dp(12), ui.dp(18), ui.dp(4));
 
-        box.addView(ui.title("第 " + (index + 1) + " 段", 17f, Ui.TEXT));
+        box.addView(ui.title(Lang.tr("第 ") + (index + 1) + Lang.tr(" 段"), 17f, Ui.TEXT));
 
         LinearLayout kindRow = new LinearLayout(this);
         kindRow.setOrientation(LinearLayout.HORIZONTAL);
-        final TextView presetChip = ui.chip("预设灯效", false);
-        final TextView officialChip = ui.chip("官方灯效", false);
+        final TextView presetChip = ui.chip(Lang.tr("预设灯效"), false);
+        final TextView officialChip = ui.chip(Lang.tr("官方灯效"), false);
         presetChip.setTextSize(12.5f);
         officialChip.setTextSize(12.5f);
         LinearLayout.LayoutParams kp1 = new LinearLayout.LayoutParams(0, ui.dp(38), 1f);
@@ -4847,11 +4854,11 @@ public class MainActivity extends Activity {
 
         final TextView modeLab = ui.text("", 13f, Ui.SUB);
         box.addView(modeLab, ui.lp(-1, -2, 10, 0));
-        final SeekBar effectBar = ui.slider(0, 0, "阶段效果");
+        final SeekBar effectBar = ui.slider(0, 0, Lang.tr("阶段效果"));
         box.addView(effectBar, ui.lp(-1, -2, 2, 0));
 
-        box.addView(ui.text("四颗灯的颜色", 12f, Ui.SUB), ui.lp(-1, -2, 14, 0));
-        final TextView colorHelp = ui.text("每颗灯都可以单独改颜色，点一下对应的圆点。",
+        box.addView(ui.text(Lang.tr("四颗灯的颜色"), 12f, Ui.SUB), ui.lp(-1, -2, 14, 0));
+        final TextView colorHelp = ui.text(Lang.tr("每颗灯都可以单独改颜色，点一下对应的圆点。"),
                 10.5f, Ui.FAINT);
         box.addView(colorHelp, ui.lp(-1, -2, 3, 0));
         LinearLayout colorRow = new LinearLayout(this);
@@ -4859,13 +4866,13 @@ public class MainActivity extends Activity {
         fillStageColorRow(colorRow, pickedColors);
         box.addView(colorRow, ui.lp(-1, -2, 4, 0));
 
-        box.addView(ui.text("每颗灯的快慢", 12f, Ui.SUB), ui.lp(-1, -2, 14, 0));
-        final TextView timingToggle = ui.chip("每颗灯的快慢：自动", false);
+        box.addView(ui.text(Lang.tr("每颗灯的快慢"), 12f, Ui.SUB), ui.lp(-1, -2, 14, 0));
+        final TextView timingToggle = ui.chip(Lang.tr("每颗灯的快慢：自动"), false);
         timingToggle.setTextSize(12f);
         box.addView(timingToggle, ui.lp(-1, ui.dp(36), 2, 0));
         final TextView timingHelp = ui.text(
-                "往右调大：变化更慢；往左调小：变化更快。"
-                        + "四颗灯设成不一样，看起来会前后错开，像流动或拖尾。",
+                Lang.tr("往右调大：变化更慢；往左调小：变化更快。")
+                        + Lang.tr("四颗灯设成不一样，看起来会前后错开，像流动或拖尾。"),
                 10.5f, Ui.FAINT);
         timingHelp.setLineSpacing(0, 1.1f);
         box.addView(timingHelp, ui.lp(-1, -2, 2, 0));
@@ -4877,7 +4884,7 @@ public class MainActivity extends Activity {
             LinearLayout titleRow = new LinearLayout(this);
             titleRow.setOrientation(LinearLayout.HORIZONTAL);
             titleRow.setGravity(Gravity.CENTER_VERTICAL);
-            TextView label = ui.text("灯 " + (lamp + 1), 12.5f, Ui.TEXT);
+            TextView label = ui.text(Lang.tr("灯 ") + (lamp + 1), 12.5f, Ui.TEXT);
             label.setTypeface(Ui.MEDIUM);
             titleRow.addView(label, new LinearLayout.LayoutParams(0, -2, 1f));
             final TextView value = ui.text(timingSeconds(lampMs[lamp]), 12f, Ui.PINK);
@@ -4885,7 +4892,7 @@ public class MainActivity extends Activity {
             box.addView(titleRow, ui.lp(-1, -2, 6, 0));
 
             SeekBar bar = ui.slider(199, StageCodec.timingMsToProgress(lampMs[lamp]),
-                    "灯 " + (lamp + 1) + " 快慢");
+                    Lang.tr("灯 ") + (lamp + 1) + Lang.tr(" 快慢"));
             bar.setOnSeekBarChangeListener(new SimpleSeek() {
                 @Override
                 public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
@@ -4903,18 +4910,18 @@ public class MainActivity extends Activity {
         }
 
         final TextView durLab = ui.text(
-                "这一段亮多久：" + String.format("%.1f 秒", duration[0] / 1000f),
+                Lang.tr("这一段亮多久：") + String.format(Lang.tr("%.1f 秒"), duration[0] / 1000f),
                 12f, Ui.SUB);
         box.addView(durLab, ui.lp(-1, -2, 14, 0));
-        box.addView(ui.text("往右调大：这一段亮得更久；往左调小：更快切到下一段。",
+        box.addView(ui.text(Lang.tr("往右调大：这一段亮得更久；往左调小：更快切到下一段。"),
                 10.5f, Ui.FAINT), ui.lp(-1, -2, 3, 0));
-        SeekBar ds = ui.slider(29500, duration[0] - 500, "阶段时长");
+        SeekBar ds = ui.slider(29500, duration[0] - 500, Lang.tr("阶段时长"));
         ds.setOnSeekBarChangeListener(new SimpleSeek() {
             @Override
             public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
                 duration[0] = progress + 500;
-                durLab.setText("这一段亮多久：" + String.format("%.1f 秒", duration[0] / 1000f));
-                setSliderState(s, String.format("%.1f 秒", duration[0] / 1000f));
+                durLab.setText(Lang.tr("这一段亮多久：") + String.format(Lang.tr("%.1f 秒"), duration[0] / 1000f));
+                setSliderState(s, String.format(Lang.tr("%.1f 秒"), duration[0] / 1000f));
                 if (fromUser) tick();
             }
         });
@@ -4924,8 +4931,8 @@ public class MainActivity extends Activity {
         sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
         AlertDialog.Builder b = new AlertDialog.Builder(this)
                 .setView(sv)
-                .setPositiveButton("保存", null)
-                .setNegativeButton("取消", null);
+                .setPositiveButton(Lang.tr("保存"), null)
+                .setNegativeButton(Lang.tr("取消"), null);
         final AlertDialog d = b.create();
         trackDialog(d);
         d.show();
@@ -4935,24 +4942,24 @@ public class MainActivity extends Activity {
             @Override
             public void run() {
                 int v = kind[0] == STAGE_PRESET ? EFF_MODE[presetPick[0]] : officialPick[0];
-                modeLab.setText("当前：" + stageEffectTitle(kind[0], v));
-                String colorText = "每颗灯都可以单独改颜色，点一下对应的圆点。";
-                String timeText = "往右调大：变化更慢；往左调小：变化更快。"
-                        + "四颗灯设成不一样，看起来会前后错开，像流动或拖尾。";
+                modeLab.setText(Lang.tr("当前：") + stageEffectTitle(kind[0], v));
+                String colorText = Lang.tr("每颗灯都可以单独改颜色，点一下对应的圆点。");
+                String timeText = Lang.tr("往右调大：变化更慢；往左调小：变化更快。")
+                        + Lang.tr("四颗灯设成不一样，看起来会前后错开，像流动或拖尾。");
                 if (kind[0] == STAGE_OFFICIAL) {
                     int support = workModeTimingSupport(v);
                     if (support == 0) {
-                        timeText = "这个灯效不看快慢，下面的滑块不会生效。";
+                        timeText = Lang.tr("这个灯效不看快慢，下面的滑块不会生效。");
                     } else if (support == 1) {
-                        colorText = "这个灯效只用第一颗灯的颜色，后面三颗的颜色不生效。";
-                        timeText = "往右调大：变化更慢；往左调小：变化更快。"
-                                + "这个灯效只用第一颗灯的快慢，后面的滑块不会生效。";
+                        colorText = Lang.tr("这个灯效只用第一颗灯的颜色，后面三颗的颜色不生效。");
+                        timeText = Lang.tr("往右调大：变化更慢；往左调小：变化更快。")
+                                + Lang.tr("这个灯效只用第一颗灯的快慢，后面的滑块不会生效。");
                     }
                 } else if (v == 0) {
-                    timeText = "常亮不看快慢，下面的滑块不会生效。";
+                    timeText = Lang.tr("常亮不看快慢，下面的滑块不会生效。");
                 } else if (v == 11) {
-                    colorText = "关闭状态不显示颜色。";
-                    timeText = "关闭状态不看快慢。";
+                    colorText = Lang.tr("关闭状态不显示颜色。");
+                    timeText = Lang.tr("关闭状态不看快慢。");
                 }
                 colorHelp.setText(colorText);
                 timingHelp.setText(timeText);
@@ -4966,11 +4973,11 @@ public class MainActivity extends Activity {
                 int support = stageTimingSupport(kind[0], v);
                 boolean manual = timingOn[0];
                 if (support == 0) {
-                    timingToggle.setText("每颗灯的快慢：不用调");
+                    timingToggle.setText(Lang.tr("每颗灯的快慢：不用调"));
                 } else if (kind[0] == STAGE_OFFICIAL && support == 1) {
-                    timingToggle.setText("每颗灯的快慢：只用第一颗灯");
+                    timingToggle.setText(Lang.tr("每颗灯的快慢：只用第一颗灯"));
                 } else {
-                    timingToggle.setText(manual ? "每颗灯的快慢：手动" : "每颗灯的快慢：自动");
+                    timingToggle.setText(manual ? Lang.tr("每颗灯的快慢：手动") : Lang.tr("每颗灯的快慢：自动"));
                 }
                 boolean toggleEnabled = kind[0] == STAGE_PRESET && support > 0;
                 timingToggle.setEnabled(toggleEnabled);
@@ -5086,14 +5093,14 @@ public class MainActivity extends Activity {
             return;
         }
         if (availablePresetModes().isEmpty()) {
-            Toast.makeText(this, "当前没有可试听的预设模块", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Lang.tr("当前没有可试听的预设模块"), Toast.LENGTH_SHORT).show();
             return;
         }
         tourRunning = true;
         pauseStagesForManual();
         workModeOn = false;
         save();
-        tourBtn.setText("停止试听");
+        tourBtn.setText(Lang.tr("停止试听"));
         styleChip(tourBtn, true);
         tourStep(0);
     }
@@ -5106,7 +5113,7 @@ public class MainActivity extends Activity {
         if (!tourRunning) return;
         tourRunning = false;
         if (tourBtn != null) {
-            tourBtn.setText("试听全部效果");
+            tourBtn.setText(Lang.tr("试听全部效果"));
             styleChip(tourBtn, false);
         }
     }
@@ -5125,12 +5132,12 @@ public class MainActivity extends Activity {
         if (!stages.isEmpty() && stagesOn) {
             stagesOn = false;
             updateStageOnChip();
-            Toast.makeText(this, "多段已暂停，点「多段 · 开」恢复", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Lang.tr("多段已暂停，点「多段 · 开」恢复"), Toast.LENGTH_SHORT).show();
         }
     }
 
     private void updateStageOnChip() {
-        if (stageOnChip != null) stageOnChip.setText(stagesOn ? "多段 · 开" : "多段 · 关");
+        if (stageOnChip != null) stageOnChip.setText(stagesOn ? Lang.tr("多段 · 开") : Lang.tr("多段 · 关"));
     }
 
     private void styleChip(TextView t, boolean primary) {
@@ -5155,7 +5162,7 @@ public class MainActivity extends Activity {
         List<Integer> modes = availablePresetModes();
         if (modes.isEmpty()) {
             stopTour();
-            Toast.makeText(this, "当前没有可试听的预设模块", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Lang.tr("当前没有可试听的预设模块"), Toast.LENGTH_SHORT).show();
             return;
         }
         mode = modes.get(n % modes.size());
@@ -5869,7 +5876,7 @@ public class MainActivity extends Activity {
     /** 启动前保存失败时，用户点重试条：重新落盘并继续启动，而不是只保存。 */
     private void retrySaveNow() {
         if (RootOps.isBusy()) {
-            Toast.makeText(this, "正在处理，请稍候", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Lang.tr("正在处理，请稍候"), Toast.LENGTH_SHORT).show();
             return;
         }
         boolean resumeStart = retryStartAfterSave;
@@ -5978,7 +5985,7 @@ public class MainActivity extends Activity {
                 if (!isDestroyed()) updateSaveWarning();
                 if (!ok) {
                     Toast.makeText(app,
-                            "保存失败，灯光可能仍用旧设置；请检查存储空间后重新操作", Toast.LENGTH_LONG).show();
+                            Lang.tr("保存失败，灯光可能仍用旧设置；请检查存储空间后重新操作"), Toast.LENGTH_LONG).show();
                 }
                 if (startPendingAfterSave) {
                     startPendingAfterSave = false;
@@ -6006,17 +6013,17 @@ public class MainActivity extends Activity {
         boolean busy = RootOps.isBusy();
         boolean stopping = RootOps.isStopping();
         if (connectBtn != null) {
-            setTextIfChanged(connectBtn, busy ? (stopping ? "停止中…" : "启动中…") : "一键启动");
+            setTextIfChanged(connectBtn, busy ? (stopping ? Lang.tr("停止中…") : Lang.tr("启动中…")) : Lang.tr("一键启动"));
             setEnabledAlpha(connectBtn, !busy);
         }
         if (redeployBtn != null) {
             setTextIfChanged(redeployBtn, busy
-                    ? (stopping ? "停止中…" : "启动中…") : "重装 / 重启执行器");
+                    ? (stopping ? Lang.tr("停止中…") : Lang.tr("启动中…")) : Lang.tr("重装 / 重启执行器"));
             setEnabledAlpha(redeployBtn, !busy);
         }
         if (stopBtn != null) {
             setTextIfChanged(stopBtn, busy
-                    ? (stopping ? "停止中…" : "处理中…") : "停止执行器（归还系统控制）");
+                    ? (stopping ? Lang.tr("停止中…") : Lang.tr("处理中…")) : Lang.tr("停止执行器（归还系统控制）"));
             setEnabledAlpha(stopBtn, !busy);
         }
     }
@@ -6033,7 +6040,7 @@ public class MainActivity extends Activity {
         if (packBtn == null) return;
         packBtn.setEnabled(!healthReportGenerating);
         packBtn.setAlpha(healthReportGenerating ? 0.55f : 1f);
-        packBtn.setText(healthReportGenerating ? "正在生成…" : "生成本地体检包");
+        packBtn.setText(healthReportGenerating ? Lang.tr("正在生成…") : Lang.tr("生成本地体检包"));
     }
 
     private void syncPeriodControls() {
@@ -6115,52 +6122,52 @@ public class MainActivity extends Activity {
     }
 
     private String capText() {
-        if (mode == 11) return "已关闭 · 光环熄灭";
+        if (mode == 11) return Lang.tr("已关闭 · 光环熄灭");
         if (workModeOn) {
-            if (!isWorkModeUsable(workMode)) return "这个灯效当前调不了";
+            if (!isWorkModeUsable(workMode)) return Lang.tr("这个灯效当前调不了");
             int support = workModeTimingSupport(workMode);
-            if (support == 0) return "官方 " + workModeLabel() + " · 不看快慢（预览沿用原模式）";
-            if (support == 1) return "官方 " + workModeLabel() + " · 只用第一颗灯（预览沿用原模式）";
+            if (support == 0) return Lang.tr("官方 ") + workModeLabel() + Lang.tr(" · 不看快慢（预览沿用原模式）");
+            if (support == 1) return Lang.tr("官方 ") + workModeLabel() + Lang.tr(" · 只用第一颗灯（预览沿用原模式）");
             if (workTimingOn[workMode]) {
-                return workModeLabel() + " · 已手动调四颗灯的快慢（预览沿用原模式）";
+                return workModeLabel() + Lang.tr(" · 已手动调四颗灯的快慢（预览沿用原模式）");
             }
-            return "官方 " + workModeLabel() + " · 预览沿用原模式";
+            return Lang.tr("官方 ") + workModeLabel() + Lang.tr(" · 预览沿用原模式");
         }
-        return presetName(mode) + " · " + speedText();
+        return presetName(mode) + Lang.tr(" · ") + speedText();
     }
 
     private String speedText() {
-        if (mode == 11) return "已关闭";
+        if (mode == 11) return Lang.tr("已关闭");
         if (workModeOn) {
             int support = workModeTimingSupport(workMode);
-            if (support == 0) return "不看快慢";
-            if (support == 1) return "只用第一颗灯";
-            if (workTimingOn[workMode]) return "已手动调四颗灯的快慢";
+            if (support == 0) return Lang.tr("不看快慢");
+            if (support == 1) return Lang.tr("只用第一颗灯");
+            if (workTimingOn[workMode]) return Lang.tr("已手动调四颗灯的快慢");
         }
-        if (mode == 3) return "脉冲 0.9 秒";
-        if (mode == 4) return "闪烁 0.5 秒";
-        if (mode == 0) return "恒亮";
-        if (mode == 5 || mode == 6) return "一圈 " + fmtSec(periodMs);
-        return "一轮 " + fmtSec(periodMs);
+        if (mode == 3) return Lang.tr("脉冲 0.9 秒");
+        if (mode == 4) return Lang.tr("闪烁 0.5 秒");
+        if (mode == 0) return Lang.tr("恒亮");
+        if (mode == 5 || mode == 6) return Lang.tr("一圈 ") + fmtSec(periodMs);
+        return Lang.tr("一轮 ") + fmtSec(periodMs);
     }
 
     private String fmtSec(int ms) {
-        return String.format("%.1f 秒", ms / 1000f);
+        return String.format(Lang.tr("%.1f 秒"), ms / 1000f);
     }
 
     private String speedLabel() {
-        if (mode == 11) return "已关闭";
+        if (mode == 11) return Lang.tr("已关闭");
         if (workModeOn) {
             int support = workModeTimingSupport(workMode);
-            if (support == 0) return "不看快慢";
-            if (support == 1) return "只用第一颗灯";
-            if (workTimingOn[workMode]) return "已手动调四颗灯的快慢";
+            if (support == 0) return Lang.tr("不看快慢");
+            if (support == 1) return Lang.tr("只用第一颗灯");
+            if (workTimingOn[workMode]) return Lang.tr("已手动调四颗灯的快慢");
         }
-        if (mode == 3) return "0.9 秒（定速）";
-        if (mode == 4) return "0.5 秒（定速）";
-        if (mode == 0) return "恒亮";
-        if (mode == 5 || mode == 6) return "一圈 " + fmtSec(periodMs);
-        return "一轮 " + fmtSec(periodMs);
+        if (mode == 3) return Lang.tr("0.9 秒（定速）");
+        if (mode == 4) return Lang.tr("0.5 秒（定速）");
+        if (mode == 0) return Lang.tr("恒亮");
+        if (mode == 5 || mode == 6) return Lang.tr("一圈 ") + fmtSec(periodMs);
+        return Lang.tr("一轮 ") + fmtSec(periodMs);
     }
 
     private int idxOf(int m) {

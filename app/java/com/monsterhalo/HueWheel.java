@@ -52,7 +52,7 @@ public class HueWheel extends View {
         dot.setStrokeCap(Paint.Cap.ROUND);
         setClickable(true);
         setFocusable(true);
-        setContentDescription("色相与浓淡选择");
+        setContentDescription(Lang.tr("色相与浓淡选择"));
     }
 
     public void setOnHue(OnHue l) { cb = l; }
@@ -120,12 +120,12 @@ public class HueWheel extends View {
     public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
         super.onInitializeAccessibilityNodeInfo(info);
         if (Build.VERSION.SDK_INT >= 30) {
-            info.setStateDescription("色相 " + Math.round(curHue) + " 度");
+            info.setStateDescription(Lang.tr("色相 ") + Math.round(curHue) + Lang.tr(" 度"));
         }
         info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
-                AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, "色相增加 10 度"));
+                AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, Lang.tr("色相增加 10 度")));
         info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
-                AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD, "色相减少 10 度"));
+                AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD, Lang.tr("色相减少 10 度")));
     }
 
     public void setColor(int c) {

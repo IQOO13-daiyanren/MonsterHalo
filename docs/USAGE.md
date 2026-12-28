@@ -1,8 +1,10 @@
 # 使用说明
 
-当前版本 **V26.1**（versionCode 287），内置执行器 **26.0**（执行器未变）。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，常见问题见 [FAQ.md](FAQ.md)。
+当前版本 **V26.2**（versionCode 288），内置执行器 **26.0**（执行器未变）。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，常见问题见 [FAQ.md](FAQ.md)。
 
 V26.1 命名修正：底层 Type 1/2 单色呼吸引擎在 Ultra/官方 Type 列表里改叫「单色呼吸」；主界面「呼吸」预设、自定义 Plus 四色呼吸和 Binder 的「呼吸」仍是 marquee 四色实现。
+
+V26.2：设置里可一键切换中文/English（默认跟随系统）；设置 → 关于的「检查更新」用浏览器打开 GitHub 最新 Release，不申请 `INTERNET` 权限；设置底部有抖音 `69499082970` 与 Telegram `@fadelQ13` 联系方式。
 
 V26.0 起有两条路线：**Root 完整模式**和**免 root（Binder）模式**。首次启动询问一次“是否使用 Root？”，之后可在「设置 → 控制方式」切换。Root 不再是使用全部功能的硬门槛，但底层 Type、逐灯时序、多段、充电灯效、模式选择、逐灯关闭和自定义 Ultra 仍需要 Root。
 
@@ -48,7 +50,7 @@ Android App（普通 UID）
 
 ## 2. 安装
 
-- 仓库根目录提供 `HaloControlPub.apk`（V26.1，versionCode 287）与 `SHA256SUMS`。
+- 仓库根目录提供 `HaloControlPub.apk`（V26.2，versionCode 288）与 `SHA256SUMS`。
 - 先把 APK 放到 `/data/local/tmp` 再安装；直接从 `/sdcard` 安装可能因 system_server 对 FUSE 权限不足而失败：
 
   ```bash
@@ -75,6 +77,12 @@ Root 启动检查：
 - App 读取 `Build.MODEL`；Root 路线只对已放行的机型启动，其它机型/系统不在公开验证范围。公开验证以 iQOO 13（V2408A）为主；iQOO 15（V2505A）只有海外 OOS6 全量包静态反推，**理论可行、未经真机、不构成保证**，每次启动 Root 执行器前都会弹出确认，取消则不启动。
 - 执行器读取 `ro.product.model` 选择协议。Android 15/16/17 有相应协议分支；其它 Android 版本显示「未验证」提示，确认后可继续。
 - App 启动时不扫描固件版本，也不弹固件提示；系统版本按 [COMPATIBILITY.md](COMPATIBILITY.md) 核对。
+
+### 语言、检查更新与联系
+
+- **语言**：设置 → 「语言 / Language」可在「简体中文 / English」间切换；默认跟随系统语言，选择后立即生效并记住。MainActivity、BinderActivity、SettingsActivity 会刷新，Binder 前台通知和通知渠道文案同步更新。
+- **检查更新**：设置 → 关于 → 「检查更新 / Check for updates」会用浏览器打开 GitHub `releases/latest`。App 仍然**不申请 `INTERNET` 权限**，不后台联网；由浏览器负责访问页面，用户自己对照最新版本。
+- **联系作者**：设置底部显示抖音 `69499082970`、Telegram `@fadelQ13`（`t.me/fadelQ13`），并注明“有问题或改进建议都可以联系我，想骂也随便骂”。Telegram 链接可点击，由系统浏览器/Telegram 打开。
 
 ## 4. 灯效、颜色与模块
 

@@ -1,5 +1,16 @@
 # 版本记录
 
+### v26.2（versionCode 288）- 2026-12-28
+
+**App 26.2 / 内置执行器 26.0（执行器未变）。全英文界面、零网络权限的“检查更新”、联系作者信息上线。**
+
+- **中英文运行时切换**：设置里新增「语言 / Language」，选择「简体中文 / English」后立即记住并生效；默认跟随系统语言。MainActivity、BinderActivity、SettingsActivity 在语言变化后重建，BinderService 的前台通知、通知渠道文案和错误广播同步刷新。
+- **全英文覆盖**：新增 `Lang` 文案字典（627 条词条，含中文标点）与 `LangPrefs`；所有界面、对话框、Toast、状态文案、体检包、执行器错误提示、通知和 Binder 自制模板文案均走双语显示。英文模式下静态效果名/类型名也在显示时动态翻译，避免切换后冻结。
+- **检查更新**：设置 → 关于新增「检查更新 / Check for updates」，用 `Intent.ACTION_VIEW` 打开 `https://github.com/IQOO13-daiyanren/MonsterHalo/releases/latest`。它不申请 `INTERNET`、不在后台联网，由浏览器负责访问；点击后可直接看到最新 Release。
+- **联系作者**：设置底部新增抖音 `69499082970`、Telegram `@fadelQ13`（`t.me/fadelQ13`），以及“有问题或改进建议都可以联系我，想骂也随便骂”的说明；Telegram 链接可点击。
+- **版本**：App 26.2 / versionCode 288，执行器仍为 26.0；权限保持 5 项，没有新增 `INTERNET`。
+- **测试**：`prefs + interface tests: OK`、`runtime: off / retry / recovery OK`、`halo logic tests: OK (688 checks)`、`binder logic tests: OK (165 checks)`；新增英文辞典样例测试。
+
 ### v26.1（versionCode 287）- 2026-12-28
 
 **App 26.1 / 内置执行器 26.0（执行器未变）。命名修正：底层 Type 1/2 改叫「单色呼吸」，四色呼吸明确归到 marquee（跑马）引擎。**

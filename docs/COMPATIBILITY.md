@@ -1,6 +1,6 @@
 # 兼容性
 
-当前版本 **V26.1**（versionCode 287），内置执行器 **26.0**。V26.0 起提供 **Root 完整模式**与**免 root（Binder）模式**两条路线；Root 完整模式公开验证以 iQOO 13（V2408A）为主，Binder 路线依赖设备提供的 `vivo_light_service`。V26.1 仅改 App 文案/命名与文档，执行器仍为 26.0。
+当前版本 **V26.2**（versionCode 288），内置执行器 **26.0**。V26.0 起提供 **Root 完整模式**与**免 root（Binder）模式**两条路线；Root 完整模式公开验证以 iQOO 13（V2408A）为主，Binder 路线依赖设备提供的 `vivo_light_service`。V26.1 改命名，V26.2 新增英文界面、浏览器检查更新与联系信息；执行器仍为 26.0。
 
 ## 支持矩阵
 

@@ -43,6 +43,7 @@ public final class HaloLogicTest {
         testChargeEffectSnapshots();
         testUltraCodec();
         testWorkTypeSemantics();
+        testLanguageDictionary();
         System.out.println("halo logic tests: OK (" + checks + " checks)");
     }
 
@@ -870,5 +871,17 @@ public final class HaloLogicTest {
         contains(StageCodec.workTypeDurationHint(1), "单色呼吸", "T1 提示单色呼吸");
         contains(StageCodec.workTypeDurationHint(1), "第一颗灯", "T1 提示只用第一颗灯");
         contains(StageCodec.workTypeDurationHint(4), "四色呼吸", "T4 提示四色呼吸走跑马引擎");
+    }
+
+    private static void testLanguageDictionary() {
+        Lang.setCurrent(Lang.EN);
+        eq(Lang.tr("常亮"), "Steady", "英文：常亮");
+        eq(Lang.tr("单色呼吸"), "Single-color breathing", "英文：单色呼吸");
+        eq(Lang.tr("（"), " (", "英文：全角左括号");
+        eq(Lang.tr("」？"), "\"?", "英文：右引号问号");
+        eq(Lang.tr("不存在的文案"), "不存在的文案", "英文：未收录回退");
+        eq(Lang.t("中文", "English"), "English", "英文：Lang.t");
+        Lang.setCurrent(Lang.ZH);
+        eq(Lang.tr("常亮"), "常亮", "中文：常亮");
     }
 }

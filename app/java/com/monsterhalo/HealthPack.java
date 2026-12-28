@@ -41,6 +41,12 @@ public final class HealthPack {
     private static volatile String cachedAppVersion;
     private static volatile boolean appVersionLoaded;
 
+    /** 语言切换后清掉带括号格式的版本标签缓存。 */
+    static void clearVersionCache() {
+        cachedAppVersion = null;
+        appVersionLoaded = false;
+    }
+
     private HealthPack() {
     }
 
@@ -86,10 +92,10 @@ public final class HealthPack {
             long code = -1;
             if (Build.VERSION.SDK_INT >= 28) code = pi.getLongVersionCode();
             if (name == null || name.trim().length() == 0) {
-                return code >= 0 ? "未知（" + code + "）" : null;
+                return code >= 0 ? Lang.tr("未知（") + code + Lang.tr("）") : null;
             }
             String v = name.trim();
-            String label = code >= 0 ? v + "（" + code + "）" : v;
+            String label = code >= 0 ? v + Lang.tr("（") + code + Lang.tr("）") : v;
             cachedAppVersion = label;
             appVersionLoaded = true;
             return label;
@@ -130,28 +136,28 @@ public final class HealthPack {
         File sf = statusFile(c);
         in.statusPath = sf == null ? null : sf.getAbsolutePath();
         if (sf == null) {
-            in.statusNote = "无法确定状态文件路径（外部存储不可用）";
+            in.statusNote = Lang.tr("无法确定状态文件路径（外部存储不可用）");
         } else if (!sf.exists() || !sf.isFile()) {
-            in.statusNote = "未找到状态文件（执行器可能未运行）";
+            in.statusNote = Lang.tr("未找到状态文件（执行器可能未运行）");
         } else {
             long age = System.currentTimeMillis() - sf.lastModified();
             rawStatus = readText(sf, STATUS_READ_LIMIT);
             if (rawStatus == null) {
-                in.statusNote = "状态文件存在但读取失败";
+                in.statusNote = Lang.tr("状态文件存在但读取失败");
                 statusFresh = false;
             } else if (rawStatus.trim().length() == 0) {
-                in.statusNote = "状态文件存在但为空";
+                in.statusNote = Lang.tr("状态文件存在但为空");
                 statusFresh = false;
             } else if (age < 0) {
-                in.statusNote = "状态文件时间戳异常（未来时间）";
+                in.statusNote = Lang.tr("状态文件时间戳异常（未来时间）");
                 statusFresh = false;
             } else if (!HaloStatus.looksLikeStatus(rawStatus)) {
-                in.statusNote = "状态文件存在但内容无法识别";
+                in.statusNote = Lang.tr("状态文件存在但内容无法识别");
                 statusFresh = false;
             } else {
                 statusFresh = age < FRESH_MS;
-                in.statusNote = "已读取（最近更新 " + (age / 1000) + " 秒前，"
-                        + (statusFresh ? "状态新鲜" : "超过 8 秒未更新") + "）";
+                in.statusNote = Lang.tr("已读取（最近更新 ") + (age / 1000) + Lang.tr(" 秒前，")
+                        + (statusFresh ? Lang.tr("状态新鲜") : Lang.tr("超过 8 秒未更新")) + Lang.tr("）");
             }
         }
         in.rawStatus = rawStatus;
@@ -170,15 +176,15 @@ public final class HealthPack {
             rd = null;
         }
         if (rd == null) {
-            in.rootSummary = "未获取（读取失败）";
+            in.rootSummary = Lang.tr("未获取（读取失败）");
             in.filterText = null;
-            in.filterNote = "读取失败";
+            in.filterNote = Lang.tr("读取失败");
             in.logText = null;
-            in.logNote = "读取失败";
+            in.logNote = Lang.tr("读取失败");
         } else {
             in.rootSummary = rd.rootRead
-                    ? "已获取（只读）"
-                    : "未获取：" + (rd.error == null ? "原因未知" : rd.error);
+                    ? Lang.tr("已获取（只读）")
+                    : Lang.tr("未获取：") + (rd.error == null ? Lang.tr("原因未知") : rd.error);
             in.filterText = rd.filter;
             in.filterNote = rd.filterNote;
             in.logText = rd.logTail;
@@ -194,7 +200,7 @@ public final class HealthPack {
      * 失败或更老系统写到 App 外部私有目录。不申请任何存储权限。
      */
     public static String saveReport(Context c, String text) throws Exception {
-        if (c == null) throw new IllegalArgumentException("缺少 Context");
+        if (c == null) throw new IllegalArgumentException(Lang.tr("缺少 Context"));
         String name = "halo_report_"
                 + new SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.ROOT).format(new Date())
                 + ".txt";
@@ -217,16 +223,16 @@ public final class HealthPack {
         values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/MonsterHalo");
         values.put(MediaStore.MediaColumns.IS_PENDING, 1);
         Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-        if (uri == null) throw new java.io.IOException("媒体库未返回保存位置");
+        if (uri == null) throw new java.io.IOException(Lang.tr("媒体库未返回保存位置"));
         try {
             try (OutputStream out = resolver.openOutputStream(uri)) {
-                if (out == null) throw new java.io.IOException("无法写入下载目录");
+                if (out == null) throw new java.io.IOException(Lang.tr("无法写入下载目录"));
                 out.write(data);
             }
             ContentValues done = new ContentValues();
             done.put(MediaStore.MediaColumns.IS_PENDING, 0);
             if (resolver.update(uri, done, null, null) != 1)
-                throw new java.io.IOException("报告未能发布到下载目录");
+                throw new java.io.IOException(Lang.tr("报告未能发布到下载目录"));
         } catch (Exception e) {
             try {
                 resolver.delete(uri, null, null);
@@ -240,8 +246,8 @@ public final class HealthPack {
     private static String saveToAppDir(Context c, String name, byte[] data) throws Exception {
         File dir = c.getExternalFilesDir(null);
         if (dir == null) dir = c.getFilesDir();
-        if (dir == null) throw new java.io.IOException("无法确定保存目录");
-        if (!dir.exists() && !dir.mkdirs()) throw new java.io.IOException("无法创建保存目录");
+        if (dir == null) throw new java.io.IOException(Lang.tr("无法确定保存目录"));
+        if (!dir.exists() && !dir.mkdirs()) throw new java.io.IOException(Lang.tr("无法创建保存目录"));
         File f = new File(dir, name);
         File tmp = new File(dir, name + ".tmp");
         try (FileOutputStream out = new FileOutputStream(tmp)) {
@@ -255,7 +261,7 @@ public final class HealthPack {
         if (!tmp.renameTo(f)) {
             //noinspection ResultOfMethodCallIgnored
             tmp.delete();
-            throw new java.io.IOException("无法写入体检包");
+            throw new java.io.IOException(Lang.tr("无法写入体检包"));
         }
         return f.getAbsolutePath();
     }

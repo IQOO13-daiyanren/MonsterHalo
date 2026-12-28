@@ -95,7 +95,7 @@ public class ToggleView extends View {
         info.setCheckable(true);
         info.setChecked(on);
         info.setClassName("android.widget.Switch");
-        if (getContentDescription() == null) info.setContentDescription("光环开关");
+        if (getContentDescription() == null) info.setContentDescription(Lang.tr("光环开关"));
     }
 
     @Override

@@ -25,23 +25,23 @@ final class ModeChooser {
 
     static AlertDialog show(final Activity activity, boolean allowCancel, final OnMode cb) {
         AlertDialog.Builder b = new AlertDialog.Builder(activity)
-                .setTitle("是否使用 Root？")
-                .setMessage("是：Root 完整模式\n"
-                        + "用 root 执行器直驱后盖灯光，支持 Type 0–6、逐灯时序、多段和充电灯效。\n\n"
-                        + "否：免 root（Binder）\n"
-                        + "不申请 root，直接调用系统后置光效服务。支持 17 个内置光效（含 10 个固定配色）、四灯颜色、亮度、速度、循环/持续循环和 1–8 段自制光效模板。\n\n"
-                        + "选择会记住，之后可在「设置」里随时更改。切换路线时会先关闭另一条路线的灯光。")
-                .setPositiveButton("是，Root", new DialogInterface.OnClickListener() {
+                .setTitle(Lang.tr("是否使用 Root？"))
+                .setMessage(Lang.tr("是：Root 完整模式\n")
+                        + Lang.tr("用 root 执行器直驱后盖灯光，支持 Type 0–6、逐灯时序、多段和充电灯效。\n\n")
+                        + Lang.tr("否：免 root（Binder）\n")
+                        + Lang.tr("不申请 root，直接调用系统后置光效服务。支持 17 个内置光效（含 10 个固定配色）、四灯颜色、亮度、速度、循环/持续循环和 1–8 段自制光效模板。\n\n")
+                        + Lang.tr("选择会记住，之后可在「设置」里随时更改。切换路线时会先关闭另一条路线的灯光。"))
+                .setPositiveButton(Lang.tr("是，Root"), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int which) {
                         if (cb != null) cb.onMode(ModeStore.ROOT);
                     }
                 })
-                .setNegativeButton("否，免 root", new DialogInterface.OnClickListener() {
+                .setNegativeButton(Lang.tr("否，免 root"), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int which) {
                         if (cb != null) cb.onMode(ModeStore.BINDER);
                     }
                 });
-        if (allowCancel) b.setNeutralButton("取消", null);
+        if (allowCancel) b.setNeutralButton(Lang.tr("取消"), null);
         final AlertDialog dialog = b.create();
         dialog.setCancelable(allowCancel);
         dialog.setCanceledOnTouchOutside(allowCancel);

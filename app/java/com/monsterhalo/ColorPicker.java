@@ -32,7 +32,7 @@ public class ColorPicker extends Dialog {
                 ? android.R.style.Theme_Material_NoActionBar
                 : android.R.style.Theme_Material_Light_NoActionBar);
         curColor = initial;
-        setTitle("调色盘");
+        setTitle(Lang.tr("调色盘"));
 
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -40,7 +40,7 @@ public class ColorPicker extends Dialog {
         root.setBackgroundColor(Ui.DIALOG_BG);
 
         TextView title = new TextView(ctx);
-        title.setText("调色盘");
+        title.setText(Lang.tr("调色盘"));
         title.setTextColor(Ui.TEXT);
         title.setTextSize(20);
         title.setTypeface(null, 1);
@@ -73,25 +73,25 @@ public class ColorPicker extends Dialog {
         });
 
         TextView valLabel = new TextView(ctx);
-        valLabel.setText("明度 " + currentVal[0] + "%");
+        valLabel.setText(Lang.tr("明度 ") + currentVal[0] + "%");
         valLabel.setTextColor(Ui.SUB);
         valLabel.setTextSize(12);
         valLabel.setPadding(0, dp(12), 0, 0);
         root.addView(valLabel);
 
         SeekBar valBar = new SeekBar(ctx);
-        valBar.setContentDescription("明度");
+        valBar.setContentDescription(Lang.tr("明度"));
         valBar.setMax(95);
         valBar.setProgress(currentVal[0] - 5);
         if (Build.VERSION.SDK_INT >= 30) {
-            valBar.setStateDescription("明度 " + currentVal[0] + "%");
+            valBar.setStateDescription(Lang.tr("明度 ") + currentVal[0] + "%");
         }
         valBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
                 int v = p + 5;
                 currentVal[0] = v;
-                valLabel.setText("明度 " + v + "%");
-                if (Build.VERSION.SDK_INT >= 30) s.setStateDescription("明度 " + v + "%");
+                valLabel.setText(Lang.tr("明度 ") + v + "%");
+                if (Build.VERSION.SDK_INT >= 30) s.setStateDescription(Lang.tr("明度 ") + v + "%");
                 Color.colorToHSV(curColor, hsvScratch);
                 hsvScratch[2] = v / 100f;
                 curColor = Color.HSVToColor(hsvScratch);
@@ -113,7 +113,7 @@ public class ColorPicker extends Dialog {
         // 没有回调时直接不展示这个按钮，避免出现按了没反应的假功能。
         if (offCb != null) {
             TextView offBtn = new TextView(ctx);
-            offBtn.setText(lampOff ? "打开此灯" : "关闭此灯");
+            offBtn.setText(lampOff ? Lang.tr("打开此灯") : Lang.tr("关闭此灯"));
             offBtn.setTextColor(lampOff ? Ui.PINK : Ui.TEXT);
             offBtn.setTextSize(15);
             offBtn.setGravity(Gravity.CENTER);
@@ -141,7 +141,7 @@ public class ColorPicker extends Dialog {
         root.addView(btnRow, blp);
 
         TextView cancel = new TextView(ctx);
-        cancel.setText("取消");
+        cancel.setText(Lang.tr("取消"));
         cancel.setTextColor(Ui.SUB);
         cancel.setTextSize(15);
         cancel.setGravity(Gravity.CENTER);
@@ -152,7 +152,7 @@ public class ColorPicker extends Dialog {
         Fx.pressable(cancel, Haptics.LIGHT);
 
         TextView ok = new TextView(ctx);
-        ok.setText("确定");
+        ok.setText(Lang.tr("确定"));
         ok.setTextColor(Color.WHITE);
         ok.setTextSize(15);
         ok.setTypeface(null, 1);

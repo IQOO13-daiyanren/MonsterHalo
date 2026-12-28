@@ -1,17 +1,17 @@
 # 文档索引
 
-当前版本 **V26.1**（versionCode 287），内置执行器 `halo_hook_pub` **26.0**（本次未变）。V26.0 起提供 Root 完整模式与免 root（Binder）模式两条路线；V26.1 修正「单色呼吸」命名与说明。
+当前版本 **V26.2**（versionCode 288），内置执行器 `halo_hook_pub` **26.0**（本次未变）。V26.0 起提供 Root 完整模式与免 root（Binder）模式两条路线；V26.1 修正「单色呼吸」命名，V26.2 新增英文界面、浏览器检查更新与联系信息。
 
 ## 使用文档
 
 | 文档 | 内容 |
 |---|---|
-| [README](../README.md) | 项目简介、V26.1 更新、V26.0 更新、支持情况、安装、权限、限制、致谢 |
+| [README](../README.md) | 项目简介、V26.2 / V26.1 / V26.0 更新、支持情况、安装、权限、限制、联系、致谢 |
 | [USAGE.md](USAGE.md) | 双路线、安装、首次启动、Root 预设/Type/自定义 Plus/自定义 Ultra！、Binder 路线、关闭此灯、模式选择、充电灯效、多段、预览、状态、高级参数、停止与卸载、访问范围 |
 | [FAQ.md](FAQ.md) | 是否还需要 root、安装位置、升级与执行器重装、系统控制、灯效与预览、逐灯关闭与硬件混色、体检包、权限、机型检查 |
-| [KNOWN-ISSUES.md](KNOWN-ISSUES.md) | V26.1 验证范围、平台支持、Type 语义、Binder 限制、预览与硬件漏光说明 |
+| [KNOWN-ISSUES.md](KNOWN-ISSUES.md) | V26.2 验证范围、平台支持、Type 语义、Binder 限制、预览与硬件漏光说明 |
 | [COMPATIBILITY.md](COMPATIBILITY.md) | 支持矩阵、验证环境、312/304 协议、服务线程要求、WorkMode 与 Type、适用范围 |
-| [CHANGELOG.md](../CHANGELOG.md) | 版本记录，v26.1 至 v21.2 |
+| [CHANGELOG.md](../CHANGELOG.md) | 版本记录，v26.2 至 v21.2 |
 
 ## 开发与工程
 

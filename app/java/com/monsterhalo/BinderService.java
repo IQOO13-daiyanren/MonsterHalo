@@ -43,6 +43,7 @@ public class BinderService extends Service {
 
     static final String ACTION_APPLY = "com.monsterhalo.action.BINDER_APPLY";
     static final String ACTION_STOP = "com.monsterhalo.action.BINDER_STOP";
+    static final String ACTION_REFRESH_LANG = "com.monsterhalo.action.BINDER_REFRESH_LANG";
     static final String ACTION_STATE = "com.monsterhalo.action.BINDER_STATE";
     static final String EXTRA_ACTIVE = "active";
     static final String EXTRA_ERROR = "error";
@@ -73,6 +74,15 @@ public class BinderService extends Service {
 
     static boolean isRunning() {
         return running;
+    }
+
+    /** 语言切换后刷新正在运行的前台通知；没有运行时不拉起服务。 */
+    static void refreshLanguage(Context c) {
+        if (c == null || !running) return;
+        try {
+            c.startService(new Intent(c, BinderService.class).setAction(ACTION_REFRESH_LANG));
+        } catch (Throwable ignored) {
+        }
     }
 
     static String lastError() {
@@ -152,17 +162,18 @@ public class BinderService extends Service {
 
     static String styleName(SharedPreferences sp, int style) {
         if (style >= 0 && style < BinderPresets.NAMES.length) {
-            return BinderPresets.NAMES[style];
+            return Lang.tr(BinderPresets.NAMES[style]);
         }
         int slot = style - BinderPresets.NAMES.length;
         String n = sp.getString("custom_style_" + slot + "_name", "");
-        if (n == null || n.length() == 0) n = "自制 " + (slot + 1);
+        if (n == null || n.length() == 0) n = Lang.tr("自制 ") + (slot + 1);
         return n;
     }
 
     @Override
     public void onCreate() {
         super.onCreate();
+        LangPrefs.init(this);
         createChannel();
     }
 
@@ -174,7 +185,7 @@ public class BinderService extends Service {
             // 被系统以 START_STICKY 重启时，服务上一世是前台服务，重启后要先立刻
             // 重新 startForeground，不能先读 prefs 再决定，否则会撞 FGS 超时。
             if (!ensureForeground()) {
-                fail("无法恢复前台服务：" + lastError());
+                fail(Lang.tr("无法恢复前台服务：") + lastError());
                 return START_NOT_STICKY;
             }
             if (sp.getBoolean(K_ACTIVE, false)) {
@@ -189,7 +200,7 @@ public class BinderService extends Service {
         if (fgStartPending) {
             fgStartPending = false;
             if (!ensureForeground()) {
-                fail("无法启动前台服务：" + lastError());
+                fail(Lang.tr("无法启动前台服务：") + lastError());
                 return START_NOT_STICKY;
             }
         }
@@ -197,12 +208,21 @@ public class BinderService extends Service {
             shutdown(true);
             return START_NOT_STICKY;
         }
+        if (ACTION_REFRESH_LANG.equals(action)) {
+            if (!running) {
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+            createChannel();
+            updateNotification();
+            return START_STICKY;
+        }
         if (!ACTION_APPLY.equals(action)) {
             stopSelf();
             return START_NOT_STICKY;
         }
         if (!foregrounded && !ensureForeground()) {
-            fail("无法启动前台服务：" + lastError());
+            fail(Lang.tr("无法启动前台服务：") + lastError());
             return START_NOT_STICKY;
         }
         if (!sp.getBoolean(K_ACTIVE, false)) {
@@ -243,7 +263,7 @@ public class BinderService extends Service {
         int[] colors = loadColors(sp);
 
         if (!bridge.connect()) {
-            fail("找不到系统灯光服务 vivo_light_service（这台设备可能不支持）");
+            fail(Lang.tr("找不到系统灯光服务 vivo_light_service（这台设备可能不支持）"));
             return;
         }
         BinderEffect e;
@@ -252,7 +272,7 @@ public class BinderService extends Service {
             String spec = sp.getString("custom_style_" + slot + "_spec", "");
             List<BinderCustom.Segment> segs = BinderCustom.parseSpec(spec);
             if (segs.isEmpty()) {
-                fail("自制光效模板为空或已损坏");
+                fail(Lang.tr("自制光效模板为空或已损坏"));
                 return;
             }
             e = BinderCustom.build(styleName(sp, style), segs);
@@ -260,7 +280,7 @@ public class BinderService extends Service {
             e = BinderPresets.create(style, colors, bright, speed, count);
         }
         if (e.segs.isEmpty()) {
-            fail("没有可播放的灯效");
+            fail(Lang.tr("没有可播放的灯效"));
             return;
         }
 
@@ -285,8 +305,8 @@ public class BinderService extends Service {
                 BinderEffect.jsonFor(seg, effect.name));
         if (newId <= 0) {
             String detail = bridge.lastError();
-            fail("灯效启动失败：系统返回 " + newId
-                    + (detail.length() == 0 ? "（JSON 或系统版本不兼容）" : "（" + detail + "）"));
+            fail(Lang.tr("灯效启动失败：系统返回 ") + newId
+                    + (detail.length() == 0 ? Lang.tr("（JSON 或系统版本不兼容）") : Lang.tr("（") + detail + Lang.tr("）")));
             return;
         }
         currentId = newId;
@@ -346,7 +366,7 @@ public class BinderService extends Service {
     }
 
     private void fail(String message) {
-        lastError = message == null ? "未知错误" : message;
+        lastError = message == null ? Lang.tr("未知错误") : message;
         running = false;
         stopShowInternal(false);
         getSharedPreferences(PREFS, MODE_PRIVATE)
@@ -371,8 +391,8 @@ public class BinderService extends Service {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (nm == null) return;
         NotificationChannel ch = new NotificationChannel(CHANNEL_ID,
-                "免 root 光环", NotificationManager.IMPORTANCE_LOW);
-        ch.setDescription("免 root Binder 模式的后台灯效状态与熄灭按钮");
+                Lang.tr("免 root 光环"), NotificationManager.IMPORTANCE_LOW);
+        ch.setDescription(Lang.tr("免 root Binder 模式的后台灯效状态与熄灭按钮"));
         ch.setShowBadge(false);
         nm.createNotificationChannel(ch);
     }
@@ -389,7 +409,7 @@ public class BinderService extends Service {
 
         Notification.Builder b = new Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_halo)
-                .setContentTitle("Monster Halo · 免 root")
+                .setContentTitle(Lang.tr("Monster Halo · 免 root"))
                 .setContentText(text)
                 .setColor(0xFFFF3D8B)
                 .setContentIntent(openPi)
@@ -397,14 +417,14 @@ public class BinderService extends Service {
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
                 .setCategory(Notification.CATEGORY_SERVICE)
-                .addAction(R.drawable.ic_stat_halo, "熄灭", stopPi);
+                .addAction(R.drawable.ic_stat_halo, Lang.tr("熄灭"), stopPi);
         return b.build();
     }
 
     private boolean ensureForeground() {
         if (foregrounded) return true;
         try {
-            String text = "正在连接系统灯光服务…";
+            String text = Lang.tr("正在连接系统灯光服务…");
             Notification n = buildNotification(text);
             if (Build.VERSION.SDK_INT >= 34) {
                 startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
@@ -452,7 +472,7 @@ public class BinderService extends Service {
         if (nm == null) return;
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         int style = loadStyle(sp);
-        String text = styleName(sp, style) + " · 后台控制中";
+        String text = styleName(sp, style) + Lang.tr(" · 后台控制中");
         try {
             nm.notify(NOTIF_ID, buildNotification(text));
         } catch (Throwable ignored) {

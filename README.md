@@ -7,7 +7,15 @@ iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。**V26.0 起有两条
 
 首次启动选择一次，之后可在「设置」里切换；切换路线时会先关闭另一条路线的灯光。**Root 不再是使用全部功能的硬门槛**，但如果要底层 Type、逐灯时序、充电灯效和「自定义 Ultra！」等 Root 能力，仍需要 root。
 
-当前版本：**V26.1**（versionName `26.1`，versionCode **287**），内置执行器 **26.0**（本次只改 App 文案与文档，执行器逻辑未变）。包名 `com.monsterhalo.pub`；v21.17 起更换包名和签名，旧包名版本不能覆盖安装，旧配置也不会迁移。源码、测试和构建脚本全部开源（MIT）。
+当前版本：**V26.2**（versionName `26.2`，versionCode **288**），内置执行器 **26.0**（本次未改执行器）。包名 `com.monsterhalo.pub`；v21.17 起更换包名和签名，旧包名版本不能覆盖安装，旧配置也不会迁移。源码、测试和构建脚本全部开源（MIT）。
+
+## V26.2 更新
+
+- **全英文界面**：设置里新增「语言 / Language」，可一键切换「简体中文 / English」；默认跟随系统语言，切换后立即生效并记住。MainActivity、BinderActivity、SettingsActivity 会刷新，Binder 前台通知和服务文案同步更新。
+- **检查更新（零网络权限）**：设置 → 关于新增「检查更新 / Check for updates」，用浏览器打开 GitHub `releases/latest`。App 仍然**不申请 `INTERNET` 权限**、不后台联网、不自动上传任何东西；点击后由浏览器负责联网。
+- **联系作者**：设置底部新增抖音 `69499082970`、Telegram `@fadelQ13`（`t.me/fadelQ13`）；有问题、改进建议，甚至想骂都可以联系我。Telegram 链接可直接点击，由系统浏览器/Telegram 打开。
+- **版本**：App 26.2 / versionCode 288；内置执行器仍为 26.0（本次未改执行器）。权限仍为 `VIBRATE`、`WAKE_LOCK`、`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`，没有 `INTERNET`。
+- 本地回归：`halo logic tests: OK (688 checks)`、`binder logic tests: OK (165 checks)`；C prefs/runtime 均通过。
 
 ## V26.1 更新
 
@@ -105,6 +113,16 @@ Root 执行器读取 SharedPreferences、`/dev/vlight`、`/sys/class/leds/aw22xx
 ## 协议参考与致谢
 
 - [monster_halo](https://pub.dev/packages/monster_halo) 0.1.0（MIT，作者 amarnathcjd，源码：[github.com/amarnathcjd/monster_halo](https://github.com/amarnathcjd/monster_halo)）：本项目 Binder 路线的 `vivo_light_service` 调用协议与已用 marquee 子类型取值参考了该项目。该 Flutter/Kotlin 包不随 APK 分发，不是本 App 的运行时依赖；本项目的 Binder 实现为独立原生 Java 代码。
+
+## 联系
+
+- 抖音：`69499082970`
+- Telegram：`@fadelQ13`（[t.me/fadelQ13](https://t.me/fadelQ13)）
+- 有问题、改进建议都可以联系我；想骂也随便骂。
+
+## English
+
+The app UI can be switched to full English: **Settings → Language → English** (it follows the system language by default). “Check for updates” opens GitHub Releases in your browser; the app itself has **no `INTERNET` permission**. Contact: Douyin `69499082970`, Telegram `@fadelQ13` ([t.me/fadelQ13](https://t.me/fadelQ13)). Source, tests and build scripts remain MIT-licensed.
 
 ## 许可证
 

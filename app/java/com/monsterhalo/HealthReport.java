@@ -71,87 +71,87 @@ public final class HealthReport {
     public static String render(Input in) {
         if (in == null) in = new Input();
         StringBuilder sb = new StringBuilder(4096);
-        sb.append(TITLE).append('\n');
-        sb.append(DISCLAIMER).append('\n');
-        sb.append(PRIVACY_NOTE).append('\n');
-        sb.append("生成时间：").append(orUnknown(in.generatedAt)).append('\n');
+        sb.append(Lang.tr(TITLE)).append('\n');
+        sb.append(Lang.tr(DISCLAIMER)).append('\n');
+        sb.append(Lang.tr(PRIVACY_NOTE)).append('\n');
+        sb.append(Lang.tr("生成时间：")).append(orUnknown(in.generatedAt)).append('\n');
         sb.append('\n');
 
-        sb.append("[设备与系统]\n");
-        line(sb, "厂商", in.manufacturer);
-        line(sb, "型号", in.model);
-        line(sb, "设备代号", in.device);
-        line(sb, "主板", in.board);
-        line(sb, "硬件", in.hardware);
-        line(sb, "产品", in.product);
-        line(sb, "Android 版本", in.androidRelease);
+        sb.append(Lang.tr("[设备与系统]\n"));
+        line(sb, Lang.tr("厂商"), in.manufacturer);
+        line(sb, Lang.tr("型号"), in.model);
+        line(sb, Lang.tr("设备代号"), in.device);
+        line(sb, Lang.tr("主板"), in.board);
+        line(sb, Lang.tr("硬件"), in.hardware);
+        line(sb, Lang.tr("产品"), in.product);
+        line(sb, Lang.tr("Android 版本"), in.androidRelease);
         line(sb, "SDK", in.sdkInt);
-        line(sb, "安全补丁", in.securityPatch);
-        line(sb, "系统构建号", in.buildId);
-        line(sb, "显示构建", in.buildDisplay);
-        line(sb, "增量版本", in.buildIncremental);
-        line(sb, "构建标签", in.buildTags);
-        line(sb, "构建类型", in.buildType);
-        line(sb, "构建指纹", in.fingerprint);
-        line(sb, "内核", in.kernelVersion);
-        sb.append("说明：").append(DEVICE_NOTE).append('\n');
+        line(sb, Lang.tr("安全补丁"), in.securityPatch);
+        line(sb, Lang.tr("系统构建号"), in.buildId);
+        line(sb, Lang.tr("显示构建"), in.buildDisplay);
+        line(sb, Lang.tr("增量版本"), in.buildIncremental);
+        line(sb, Lang.tr("构建标签"), in.buildTags);
+        line(sb, Lang.tr("构建类型"), in.buildType);
+        line(sb, Lang.tr("构建指纹"), in.fingerprint);
+        line(sb, Lang.tr("内核"), in.kernelVersion);
+        sb.append(Lang.tr("说明：")).append(Lang.tr(DEVICE_NOTE)).append('\n');
         sb.append('\n');
 
-        sb.append("[App 与执行器]\n");
-        line(sb, "包名", in.packageName);
-        line(sb, "App 版本", in.appVersion);
-        line(sb, "内置执行器版本", in.builtinHookVersion);
-        line(sb, "运行中执行器版本", in.runningHookVersion);
-        line(sb, "协议", HaloStatus.displayProto(in.proto));
-        line(sb, "版本检查", in.statusFresh
+        sb.append(Lang.tr("[App 与执行器]\n"));
+        line(sb, Lang.tr("包名"), in.packageName);
+        line(sb, Lang.tr("App 版本"), in.appVersion);
+        line(sb, Lang.tr("内置执行器版本"), in.builtinHookVersion);
+        line(sb, Lang.tr("运行中执行器版本"), in.runningHookVersion);
+        line(sb, Lang.tr("协议"), HaloStatus.displayProto(in.proto));
+        line(sb, Lang.tr("版本检查"), in.statusFresh
                 ? HaloStatus.versionCheckText(in.runningHookVersion, in.builtinHookVersion)
-                : "无法判断（状态文件不新鲜或缺失）");
+                : Lang.tr("无法判断（状态文件不新鲜或缺失）"));
         sb.append('\n');
 
-        sb.append("[状态文件]\n");
-        line(sb, "路径", in.statusPath);
-        line(sb, "读取情况", in.statusNote);
-        sb.append("原始状态 JSON：\n");
+        sb.append(Lang.tr("[状态文件]\n"));
+        line(sb, Lang.tr("路径"), in.statusPath);
+        line(sb, Lang.tr("读取情况"), in.statusNote);
+        sb.append(Lang.tr("原始状态 JSON：\n"));
         if (in.rawStatus != null && in.rawStatus.length() > 0) {
             appendLimited(sb, in.rawStatus, RAW_STATUS_LIMIT, false);
         } else {
-            sb.append("（无原始状态：").append(orUnknown(in.statusNote)).append("）\n");
+            sb.append(Lang.tr("（无原始状态：")).append(orUnknown(in.statusNote)).append(Lang.tr("）\n"));
         }
         sb.append('\n');
 
-        sb.append("[root 只读内容]\n");
-        line(sb, "状态", in.rootSummary);
-        sb.append("filter（").append(ROOT_FILTER_PATH).append("）：\n");
+        sb.append(Lang.tr("[root 只读内容]\n"));
+        line(sb, Lang.tr("状态"), in.rootSummary);
+        sb.append(Lang.tr("filter（")).append(ROOT_FILTER_PATH).append(Lang.tr("）：\n"));
         appendSection(sb, in.filterText, in.filterNote, FILTER_LIMIT, false);
         String lines = in.logLines == null || in.logLines.trim().length() == 0 ? "80" : in.logLines.trim();
-        sb.append("日志尾部（").append(ROOT_LOG_PATH).append("，最多 ").append(lines).append(" 行）：\n");
+        sb.append(Lang.tr("日志尾部（")).append(ROOT_LOG_PATH).append(Lang.tr("，最多 ")).append(lines).append(Lang.tr(" 行）：\n"));
         appendSection(sb, in.logText, in.logNote, LOG_LIMIT, true);
         return sb.toString();
     }
 
     private static void line(StringBuilder sb, String label, String value) {
-        sb.append(label).append("：").append(orUnknown(value)).append('\n');
+        sb.append(label).append(Lang.tr("：")).append(orUnknown(value)).append('\n');
     }
 
     private static String orUnknown(String s) {
-        if (s == null) return UNKNOWN;
+        if (s == null) return Lang.tr(UNKNOWN);
         String t = s.trim();
-        return t.length() == 0 ? UNKNOWN : t;
+        return t.length() == 0 ? Lang.tr(UNKNOWN) : t;
     }
 
     /** 内容为 null 表示取不到，写明原因；空串表示取到但为空。 */
     private static void appendSection(StringBuilder sb, String text, String note, int limit,
                                       boolean keepEnd) {
         if (text == null) {
-            sb.append("取不到");
+            sb.append(Lang.tr("取不到"));
             if (note != null && note.trim().length() > 0) {
-                sb.append("（").append(note.trim()).append("）");
+                sb.append(Lang.tr("（")).append(note.trim()).append(Lang.tr("）"));
             }
             sb.append('\n');
             return;
         }
         if (text.length() == 0) {
-            sb.append("（空）\n");
+            sb.append(Lang.tr("（空）\n"));
             return;
         }
         appendLimited(sb, text, limit, keepEnd);
@@ -179,7 +179,7 @@ public final class HealthReport {
         }
         sb.append(t, start, end).append('\n');
         if (truncated) {
-            sb.append("（内容过长，已截断；原长 ").append(t.length()).append(" 字符）\n");
+            sb.append(Lang.tr("（内容过长，已截断；原长 ")).append(t.length()).append(Lang.tr(" 字符）\n"));
         }
     }
 }

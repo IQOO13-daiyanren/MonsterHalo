@@ -45,7 +45,7 @@ final class BinderBridge {
             Class<?> sm = Class.forName("android.os.ServiceManager");
             Method get = sm.getMethod("getService", String.class);
             binder = (IBinder) get.invoke(null, SERVICE_NAME);
-            if (binder == null) lastError = "ServiceManager 返回 null（服务未注册）";
+            if (binder == null) lastError = Lang.tr("ServiceManager 返回 null（服务未注册）");
         } catch (Throwable t) {
             binder = null;
             lastError = t.getClass().getSimpleName() + ": " + t.getMessage();
@@ -74,7 +74,7 @@ final class BinderBridge {
             data.writeInterfaceToken(DESCRIPTOR);
             if (w != null) w.write(data);
             if (!binder.transact(code, data, reply, 0)) {
-                lastError = "transact(" + code + ") 返回 false";
+                lastError = "transact(" + code + Lang.tr(") 返回 false");
                 return Integer.MIN_VALUE;
             }
             reply.readException();
@@ -97,7 +97,7 @@ final class BinderBridge {
             data.writeInterfaceToken(DESCRIPTOR);
             if (w != null) w.write(data);
             if (!binder.transact(code, data, reply, 0)) {
-                lastError = "transact(" + code + ") 返回 false";
+                lastError = "transact(" + code + Lang.tr(") 返回 false");
                 return false;
             }
             reply.readException();

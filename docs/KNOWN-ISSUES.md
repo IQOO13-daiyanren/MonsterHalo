@@ -1,11 +1,11 @@
 # 已知问题与限制
 
-当前版本 **V26.1**（versionCode 287），内置执行器 **26.0**。V26.0 起有 Root 完整模式与免 root（Binder）模式两条路线；V26.1 只改 App 文案/命名与文档，执行器逻辑未变。
+当前版本 **V26.2**（versionCode 288），内置执行器 **26.0**。V26.0 起有 Root 完整模式与免 root（Binder）模式两条路线；V26.1 改命名，V26.2 新增英文界面、浏览器检查更新与联系信息，执行器逻辑未变。
 
-## 1. V26.1 的验证范围
+## 1. V26.2 的验证范围
 
-- 已通过的本地验证：`prefs + interface tests: OK`、`runtime: off / retry / recovery OK`、`halo logic tests: OK (681 checks)`、`binder logic tests: OK (165 checks)`、Android 源码全量编译、签名 APK 与资产/证书校验。
-- V26.1 仅把单色呼吸引擎选项改名为「单色呼吸」并同步说明，不改变执行器、灯光时序或颜色；执行器仍为 26.0。
+- 已通过的本地验证：`prefs + interface tests: OK`、`runtime: off / retry / recovery OK`、`halo logic tests: OK (688 checks)`、`binder logic tests: OK (165 checks)`、Android 源码全量编译、签名 APK 与资产/证书校验。
+- V26.1 仅把单色呼吸引擎选项改名为「单色呼吸」并同步说明；V26.2 新增英文切换、检查更新按钮和联系信息；执行器仍为 26.0。
 - v25.1 及以前的 Root 能力（312/304 协议、充电灯效、逐灯关闭、模式选择、浅色/预览等）已有 iQOO 13 真机使用/验证记录。
 - V26.0 新增的双路线、Binder 路线、自制光效模板、Ultra 类型/控制值调整和按钮裁切修复尚未由用户在 V26.0 正式版上完成全量真机验收；最终以实际机型使用反馈为准。
 - 双路线切换、Binder 自定义模板和持续循环的真实后台表现，建议按 [FAQ.md](FAQ.md) 与 [USAGE.md](USAGE.md) 验证后反馈。
@@ -63,3 +63,9 @@ Root 执行器是 `/data/adb/monster_halo_pub` 下的独立 root 进程；升级
 - App 启动固件矩阵不做：启动时不扫描、不提示固件版本；系统构建号按 [COMPATIBILITY.md](COMPATIBILITY.md) 核对。
 - 仓库不包含签名密钥；密钥、签名与用户日志不入库。
 - 反馈请附：App 版本、执行器版本、路线（Root / Binder）、机型、系统构建号、复现步骤、期望与实际结果；体检包分享前删除隐私内容；不要贴账号、序列号、IMEI 或密钥。
+
+## 10. 语言与检查更新
+
+- 语言默认跟随系统，可在设置里选择中文/英文；切换后 Activity 会重建，Binder 正在运行时会刷新前台通知和通知渠道文案，但不会重启灯效。
+- 「检查更新」不是应用内自动检测：App 没有 `INTERNET` 权限，也不会在后台请求网络。点击按钮只会用浏览器打开 GitHub 最新 Release 页面，由用户自己查看最新版本。
+- 联系作者：抖音 `69499082970`、Telegram `@fadelQ13`（`t.me/fadelQ13`）；有问题、改进建议，想骂也可以联系。

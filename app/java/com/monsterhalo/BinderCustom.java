@@ -72,7 +72,7 @@ final class BinderCustom {
 
     static String kindName(int kind) {
         if (kind < 0 || kind >= KIND_NAMES.length) return "?";
-        return KIND_NAMES[kind];
+        return Lang.tr(KIND_NAMES[kind]);
     }
 
     static int previewModeForKind(int kind) {
@@ -155,9 +155,9 @@ final class BinderCustom {
     }
 
     static String summary(List<Segment> segs) {
-        if (segs == null || segs.isEmpty()) return "空模板";
+        if (segs == null || segs.isEmpty()) return Lang.tr("空模板");
         Segment first = segs.get(0);
-        return segs.size() + " 段 · 首段 " + kindName(first.kind) + " "
+        return segs.size() + Lang.tr(" 段 · 首段 ") + kindName(first.kind) + " "
                 + first.periodMs + "ms×" + first.count;
     }
 

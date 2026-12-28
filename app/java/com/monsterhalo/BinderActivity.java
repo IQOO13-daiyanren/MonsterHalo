@@ -87,6 +87,7 @@ public class BinderActivity extends Activity {
     private long lastTickAt;
     private boolean entranceRunning;
     private ViewTreeObserver.OnPreDrawListener entrancePreDraw;
+    private String languageAtCreate;
 
     private View contentRoot;
     private View entranceHeader;
@@ -123,7 +124,7 @@ public class BinderActivity extends Activity {
                 active = false;
                 saveState();
                 refreshAll();
-                Toast.makeText(BinderActivity.this, "无法启动免 root 服务", Toast.LENGTH_SHORT).show();
+                Toast.makeText(BinderActivity.this, Lang.tr("无法启动免 root 服务"), Toast.LENGTH_SHORT).show();
             } else {
                 refreshStatus();
             }
@@ -157,6 +158,8 @@ public class BinderActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        LangPrefs.init(this);
+        languageAtCreate = Lang.tag();
         if (!ModeStore.BINDER.equals(ModeStore.getMode(this))) {
             ModeStore.open(this, ModeStore.getMode(this));
             return;
@@ -183,6 +186,10 @@ public class BinderActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (languageAtCreate != null && !languageAtCreate.equals(Lang.tag())) {
+            recreate();
+            return;
+        }
         activityResumed = true;
         loadState();
         refreshAll();
@@ -223,7 +230,7 @@ public class BinderActivity extends Activity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_NOTIF && !hasNotificationPermission()) {
-            Toast.makeText(this, "通知权限未授予：灯效仍可使用，但常驻通知可能不显示；可在设置里开启",
+            Toast.makeText(this, Lang.tr("通知权限未授予：灯效仍可使用，但常驻通知可能不显示；可在设置里开启"),
                     Toast.LENGTH_LONG).show();
         }
     }
@@ -261,7 +268,7 @@ public class BinderActivity extends Activity {
             BinderCustom.Template t = new BinderCustom.Template();
             t.segs = segs;
             String n = sp.getString("custom_style_" + slot + "_name", "");
-            t.name = (n == null || n.length() == 0) ? "自制 " + (slot + 1) : n;
+            t.name = (n == null || n.length() == 0) ? Lang.tr("自制 ") + (slot + 1) : n;
             customTpl[slot] = t;
         }
     }
@@ -279,9 +286,9 @@ public class BinderActivity extends Activity {
     }
 
     private String styleName(int idx) {
-        if (idx >= 0 && idx < BinderPresets.NAMES.length) return BinderPresets.NAMES[idx];
+        if (idx >= 0 && idx < BinderPresets.NAMES.length) return Lang.tr(BinderPresets.NAMES[idx]);
         if (isCustomStyle(idx)) return customTpl[idx - BinderPresets.NAMES.length].name;
-        return BinderPresets.NAMES[0];
+        return Lang.tr(BinderPresets.NAMES[0]);
     }
 
     private int styleSlot(int idx) {
@@ -324,7 +331,7 @@ public class BinderActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(6));
-        TextView notice = ui.text("自制光效 = 多段官方光效组合；每段可选动作、四色、周期、次数、亮度。",
+        TextView notice = ui.text(Lang.tr("自制光效 = 多段官方光效组合；每段可选动作、四色、周期、次数、亮度。"),
                 11f, Ui.SUB);
         notice.setLineSpacing(0, 1.1f);
         box.addView(notice, ui.lp(-1, -2, 2, 6));
@@ -342,7 +349,7 @@ public class BinderActivity extends Activity {
             TextView name = ui.text(customTpl[slot].name, 13f, Ui.TEXT);
             name.setTypeface(Ui.MEDIUM);
             head.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
-            TextView del = ui.text("删除", 11.5f, Ui.SUB);
+            TextView del = ui.text(Lang.tr("删除"), 11.5f, Ui.SUB);
             del.setPadding(ui.dp(8), ui.dp(5), ui.dp(4), ui.dp(5));
             del.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -377,7 +384,7 @@ public class BinderActivity extends Activity {
             lp.topMargin = ui.dp(8);
             box.addView(row, lp);
         }
-        TextView add = ui.chip("新建自制光效", true);
+        TextView add = ui.chip(Lang.tr("新建自制光效"), true);
         add.setTextSize(12.5f);
         add.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -386,7 +393,7 @@ public class BinderActivity extends Activity {
                     if (customTpl[i] == null) { free = i; break; }
                 }
                 if (free < 0) {
-                    Toast.makeText(BinderActivity.this, "最多保存 8 个自制光效",
+                    Toast.makeText(BinderActivity.this, Lang.tr("最多保存 8 个自制光效"),
                             Toast.LENGTH_SHORT).show();
                     return;
                 }
@@ -401,9 +408,9 @@ public class BinderActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
         AlertDialog d = new AlertDialog.Builder(this)
-                .setTitle("自制光效")
+                .setTitle(Lang.tr("自制光效"))
                 .setView(sv)
-                .setNegativeButton("关闭", null)
+                .setNegativeButton(Lang.tr("关闭"), null)
                 .create();
         holder[0] = d;
         d.show();
@@ -466,10 +473,10 @@ public class BinderActivity extends Activity {
         final EditText nameInput = new EditText(this);
         nameInput.setSingleLine(true);
         nameInput.setText(working.name == null || working.name.length() == 0
-                ? "自制 " + (slot + 1) : working.name);
+                ? Lang.tr("自制 ") + (slot + 1) : working.name);
         nameInput.setSelectAllOnFocus(true);
         nameInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(20)});
-        nameInput.setHint("光效名字");
+        nameInput.setHint(Lang.tr("光效名字"));
         nameInput.setHintTextColor(Ui.FAINT);
         nameInput.setTextSize(14f);
         nameInput.setTextColor(Ui.TEXT);
@@ -484,7 +491,7 @@ public class BinderActivity extends Activity {
         });
         box.addView(nameInput, ui.lp(-1, -2, 6, 4));
 
-        TextView previewHint = ui.text("预览显示第一段", 9.5f, Ui.FAINT);
+        TextView previewHint = ui.text(Lang.tr("预览显示第一段"), 9.5f, Ui.FAINT);
         box.addView(previewHint, ui.lp(-1, -2, 4, 4));
 
         final EditText[] periodInputs = new EditText[working.segs.size()];
@@ -503,14 +510,14 @@ public class BinderActivity extends Activity {
             LinearLayout head = new LinearLayout(this);
             head.setOrientation(LinearLayout.HORIZONTAL);
             head.setGravity(Gravity.CENTER_VERTICAL);
-            TextView title = ui.text("段 " + (si + 1), 12.5f, Ui.TEXT);
+            TextView title = ui.text(Lang.tr("段 ") + (si + 1), 12.5f, Ui.TEXT);
             title.setTypeface(Ui.MEDIUM);
             head.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
             final TextView dur = ui.text("", 10f, Ui.SUB);
             durationLabels[si] = dur;
             head.addView(dur);
             if (working.segs.size() > 1) {
-                TextView del = ui.text("删段", 11f, Ui.SUB);
+                TextView del = ui.text(Lang.tr("删段"), 11f, Ui.SUB);
                 del.setPadding(ui.dp(8), ui.dp(4), ui.dp(2), ui.dp(4));
                 del.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
@@ -554,13 +561,13 @@ public class BinderActivity extends Activity {
             LinearLayout colorRow = new LinearLayout(this);
             colorRow.setOrientation(LinearLayout.HORIZONTAL);
             colorRow.setGravity(Gravity.CENTER_VERTICAL);
-            TextView cLab = ui.text("四色", 10.5f, Ui.SUB);
+            TextView cLab = ui.text(Lang.tr("四色"), 10.5f, Ui.SUB);
             colorRow.addView(cLab, new LinearLayout.LayoutParams(ui.dp(34), -2));
             for (int j = 0; j < 4; j++) {
                 final int ci = j;
                 final TextView sw = new TextView(this);
                 sw.setBackground(ui.round(seg.colors[j], 8));
-                sw.setContentDescription("第" + (j + 1) + "灯颜色");
+                sw.setContentDescription(Lang.tr("第") + (j + 1) + Lang.tr("灯颜色"));
                 sw.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         ColorPicker picker = new ColorPicker(BinderActivity.this,
@@ -583,7 +590,7 @@ public class BinderActivity extends Activity {
 
             LinearLayout numHead = new LinearLayout(this);
             numHead.setOrientation(LinearLayout.HORIZONTAL);
-            String[] nl = {"周期ms", "次数", "亮度"};
+            String[] nl = {Lang.tr("周期ms"), Lang.tr("次数"), Lang.tr("亮度")};
             for (int j = 0; j < 3; j++) {
                 TextView l = ui.text(nl[j], 9f, Ui.FAINT);
                 l.setGravity(Gravity.CENTER);
@@ -603,7 +610,7 @@ public class BinderActivity extends Activity {
             brightInputs[si] = bInput;
             Runnable refreshDur = new Runnable() {
                 @Override public void run() {
-                    dur.setText(String.format(java.util.Locale.CHINA, "%.1f 秒",
+                    dur.setText(String.format(java.util.Locale.CHINA, Lang.tr("%.1f 秒"),
                             seg.periodMs * seg.count / 1000f));
                     refreshCustomPreview(pv, working);
                 }
@@ -626,7 +633,7 @@ public class BinderActivity extends Activity {
             numRow.addView(nInput, nlp);
             numRow.addView(bInput, blp);
             card.addView(numRow, ui.lp(-1, -2, 4, 4));
-            dur.setText(String.format(java.util.Locale.CHINA, "%.1f 秒",
+            dur.setText(String.format(java.util.Locale.CHINA, Lang.tr("%.1f 秒"),
                     seg.periodMs * seg.count / 1000f));
 
             LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(-1, -2);
@@ -635,7 +642,7 @@ public class BinderActivity extends Activity {
         }
 
         if (working.segs.size() < BinderCustom.MAX_SEGMENTS) {
-            TextView addSeg = ui.chip("＋添加一段", false);
+            TextView addSeg = ui.chip(Lang.tr("＋添加一段"), false);
             addSeg.setTextSize(11.5f);
             addSeg.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -652,7 +659,7 @@ public class BinderActivity extends Activity {
             box.addView(addSeg, alp);
         }
 
-        TextView tip = ui.text("执行器按段循环播放：每段用官方 startLightJson，段间约 80ms；支持 1–8 段。",
+        TextView tip = ui.text(Lang.tr("执行器按段循环播放：每段用官方 startLightJson，段间约 80ms；支持 1–8 段。"),
                 10f, Ui.FAINT);
         tip.setLineSpacing(0, 1.1f);
         box.addView(tip, ui.lp(-1, -2, 4, 2));
@@ -660,10 +667,10 @@ public class BinderActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
         final AlertDialog d = new AlertDialog.Builder(this)
-                .setTitle(existing ? "编辑自制光效" : "新建自制光效")
+                .setTitle(existing ? Lang.tr("编辑自制光效") : Lang.tr("新建自制光效"))
                 .setView(sv)
-                .setPositiveButton("保存", null)
-                .setNegativeButton("取消", null)
+                .setPositiveButton(Lang.tr("保存"), null)
+                .setNegativeButton(Lang.tr("取消"), null)
                 .create();
         holderDialog[0] = d;
         d.show();
@@ -672,12 +679,12 @@ public class BinderActivity extends Activity {
                     @Override public void onClick(View v) {
                         String n = nameInput.getText().toString().trim();
                         if (n.length() > 20) {
-                            Toast.makeText(BinderActivity.this, "名字最多 20 个字",
+                            Toast.makeText(BinderActivity.this, Lang.tr("名字最多 20 个字"),
                                     Toast.LENGTH_SHORT).show();
                             return;
                         }
                         if (working.segs.isEmpty()) {
-                            Toast.makeText(BinderActivity.this, "至少保留一段",
+                            Toast.makeText(BinderActivity.this, Lang.tr("至少保留一段"),
                                     Toast.LENGTH_SHORT).show();
                             return;
                         }
@@ -687,7 +694,7 @@ public class BinderActivity extends Activity {
                             Integer b = parseSmallInt(brightInputs[i].getText().toString(), 1, 100);
                             if (p == null || c == null || b == null) {
                                 Toast.makeText(BinderActivity.this,
-                                        "周期 100–3000ms；次数 1–50；亮度 1–100",
+                                        Lang.tr("周期 100–3000ms；次数 1–50；亮度 1–100"),
                                         Toast.LENGTH_SHORT).show();
                                 return;
                             }
@@ -697,11 +704,11 @@ public class BinderActivity extends Activity {
                         }
                         String spec = BinderCustom.formatSpec(working.segs);
                         if (BinderCustom.parseSpec(spec).isEmpty()) {
-                            Toast.makeText(BinderActivity.this, "模板数据不合法",
+                            Toast.makeText(BinderActivity.this, Lang.tr("模板数据不合法"),
                                     Toast.LENGTH_SHORT).show();
                             return;
                         }
-                        working.name = n.length() == 0 ? "自制 " + (slot + 1) : n;
+                        working.name = n.length() == 0 ? Lang.tr("自制 ") + (slot + 1) : n;
                         sp.edit().putString("custom_style_" + slot + "_spec", spec)
                                 .putString("custom_style_" + slot + "_name", working.name).apply();
                         customTpl[slot] = working.copy();
@@ -711,7 +718,7 @@ public class BinderActivity extends Activity {
                         refreshAll();
                         if (active) scheduleApply();
                         Toast.makeText(BinderActivity.this,
-                                "已保存自制光效：" + working.name, Toast.LENGTH_SHORT).show();
+                                Lang.tr("已保存自制光效：") + working.name, Toast.LENGTH_SHORT).show();
                         d.dismiss();
                     }
                 });
@@ -770,7 +777,7 @@ public class BinderActivity extends Activity {
             active = false;
             saveState();
             refreshAll();
-            Toast.makeText(this, "无法启动免 root 服务：" + BinderService.lastError(),
+            Toast.makeText(this, Lang.tr("无法启动免 root 服务：") + BinderService.lastError(),
                     Toast.LENGTH_LONG).show();
         } else {
             refreshStatus();
@@ -836,7 +843,7 @@ public class BinderActivity extends Activity {
         entranceHeader = header();
         root.addView(entranceHeader, ui.lp(-1, -2, 0, 18));
 
-        settingsBtn = ui.chip("设置", false);
+        settingsBtn = ui.chip(Lang.tr("设置"), false);
         settingsBtn.setTextSize(13f);
         settingsBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -860,16 +867,16 @@ public class BinderActivity extends Activity {
         LinearLayout foot = new LinearLayout(this);
         foot.setOrientation(LinearLayout.VERTICAL);
         foot.setGravity(Gravity.CENTER);
-        TextView f0 = ui.text("免 root · 不申请 Root 权限", 10.5f, Ui.FAINT);
+        TextView f0 = ui.text(Lang.tr("免 root · 不申请 Root 权限"), 10.5f, Ui.FAINT);
         f0.setGravity(Gravity.CENTER);
         foot.addView(f0);
-        TextView f1 = ui.text("只调用系统后置光效服务，不修改官方场景配置", 10f, Ui.FAINT);
+        TextView f1 = ui.text(Lang.tr("只调用系统后置光效服务，不修改官方场景配置"), 10f, Ui.FAINT);
         f1.setGravity(Gravity.CENTER);
         foot.addView(f1, ui.lp(-1, -2, 3, 0));
-        TextView f2 = ui.text("iQOO 13 / Android 17 已验证，其它版本未验证", 10f, Ui.FAINT);
+        TextView f2 = ui.text(Lang.tr("iQOO 13 / Android 17 已验证，其它版本未验证"), 10f, Ui.FAINT);
         f2.setGravity(Gravity.CENTER);
         foot.addView(f2, ui.lp(-1, -2, 3, 0));
-        TextView f3 = ui.text("版本 " + (appVersionLabel == null ? "" : appVersionLabel), 10f, Ui.FAINT);
+        TextView f3 = ui.text(Lang.tr("版本 ") + (appVersionLabel == null ? "" : appVersionLabel), 10f, Ui.FAINT);
         f3.setGravity(Gravity.CENTER);
         foot.addView(f3, ui.lp(-1, -2, 3, 0));
         root.addView(foot, ui.lp(-1, -2, 22, 0));
@@ -893,7 +900,7 @@ public class BinderActivity extends Activity {
         brandTitle = t;
         left.addView(t);
 
-        TextView sub = ui.text("iQOO 13 · 免 root Binder 模式", 11.5f, Ui.SUB);
+        TextView sub = ui.text(Lang.tr("iQOO 13 · 免 root Binder 模式"), 11.5f, Ui.SUB);
         sub.setLetterSpacing(0.04f);
         brandSubtitle = sub;
         left.addView(sub, ui.lp(-2, -2, 3, 0));
@@ -918,7 +925,7 @@ public class BinderActivity extends Activity {
         statusDot.setBackground(statusDotBg);
         chip.addView(statusDot, new LinearLayout.LayoutParams(ui.dp(7), ui.dp(7)));
 
-        statusText = ui.text("未点亮", 11f, Ui.SUB);
+        statusText = ui.text(Lang.tr("未点亮"), 11f, Ui.SUB);
         LinearLayout.LayoutParams stp = new LinearLayout.LayoutParams(-2, -2);
         stp.leftMargin = ui.dp(6);
         chip.addView(statusText, stp);
@@ -952,13 +959,13 @@ public class BinderActivity extends Activity {
 
         LinearLayout left = new LinearLayout(this);
         left.setOrientation(LinearLayout.VERTICAL);
-        left.addView(ui.title("光环", 16.5f, Ui.TEXT));
-        left.addView(ui.sub("点亮后盖 Monster Halo（免 root）"), ui.lp(-2, -2, 3, 0));
+        left.addView(ui.title(Lang.tr("光环"), 16.5f, Ui.TEXT));
+        left.addView(ui.sub(Lang.tr("点亮后盖 Monster Halo（免 root）")), ui.lp(-2, -2, 3, 0));
         row.addView(left, new LinearLayout.LayoutParams(0, -2, 1f));
 
         power = new ToggleView(this);
         power.setChecked(active);
-        power.setContentDescription("光环开关");
+        power.setContentDescription(Lang.tr("光环开关"));
         power.setOnChange(new ToggleView.OnChange() {
             @Override public void on(boolean on) {
                 setPower(on);
@@ -977,7 +984,7 @@ public class BinderActivity extends Activity {
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(ui.label("光效"), new LinearLayout.LayoutParams(0, -2, 1f));
+        head.addView(ui.label(Lang.tr("光效")), new LinearLayout.LayoutParams(0, -2, 1f));
         currentStyle = ui.text("", 12.5f, Ui.PINK);
         currentStyle.setTypeface(Ui.MEDIUM);
         head.addView(currentStyle);
@@ -988,15 +995,15 @@ public class BinderActivity extends Activity {
         card.addView(styleRow, ui.lp(-1, -2, 10, 0));
         buildStyleGrid();
 
-        TextView hint = ui.text(BinderPresets.FIXED_START + " 种基础 + "
+        TextView hint = ui.text(BinderPresets.FIXED_START + Lang.tr(" 种基础 + ")
                 + (BinderPresets.NAMES.length - BinderPresets.FIXED_START)
-                + " 种固定配色 · 官方 JSON 能力范围内", 10f, Ui.FAINT);
+                + Lang.tr(" 种固定配色 · 官方 JSON 能力范围内"), 10f, Ui.FAINT);
         hint.setGravity(Gravity.CENTER);
         card.addView(hint, ui.lp(-1, -2, 6, 0));
 
-        TextView customBtn = ui.chip("自制光效 · 自己组合官方光效", false);
+        TextView customBtn = ui.chip(Lang.tr("自制光效 · 自己组合官方光效"), false);
         customBtn.setTextSize(12.5f);
-        customBtn.setContentDescription("自制光效，打开 Binder 自定义模板");
+        customBtn.setContentDescription(Lang.tr("自制光效，打开 Binder 自定义模板"));
         customBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 showCustomManager();
@@ -1010,13 +1017,13 @@ public class BinderActivity extends Activity {
         LinearLayout sHead = new LinearLayout(this);
         sHead.setOrientation(LinearLayout.HORIZONTAL);
         sHead.setGravity(Gravity.CENTER_VERTICAL);
-        sHead.addView(ui.label("速度"), new LinearLayout.LayoutParams(0, -2, 1f));
+        sHead.addView(ui.label(Lang.tr("速度")), new LinearLayout.LayoutParams(0, -2, 1f));
         speedVal = ui.text("", 12.5f, Ui.SUB);
         sHead.addView(speedVal);
         card.addView(sHead);
 
         SeekBar speed = ui.slider(2900,
-                Math.max(0, Math.min(2900, periodMs - 100)), "灯效周期");
+                Math.max(0, Math.min(2900, periodMs - 100)), Lang.tr("灯效周期"));
         speedSlider = speed;
         speed.setOnSeekBarChangeListener(new SimpleSeek() {
             @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
@@ -1037,12 +1044,12 @@ public class BinderActivity extends Activity {
         LinearLayout nHead = new LinearLayout(this);
         nHead.setOrientation(LinearLayout.HORIZONTAL);
         nHead.setGravity(Gravity.CENTER_VERTICAL);
-        nHead.addView(ui.label("循环次数"), new LinearLayout.LayoutParams(0, -2, 1f));
+        nHead.addView(ui.label(Lang.tr("循环次数")), new LinearLayout.LayoutParams(0, -2, 1f));
         countVal = ui.text("", 12.5f, Ui.SUB);
         nHead.addView(countVal);
         card.addView(nHead);
 
-        SeekBar countBar = ui.slider(49, Math.max(0, Math.min(49, count - 1)), "循环次数");
+        SeekBar countBar = ui.slider(49, Math.max(0, Math.min(49, count - 1)), Lang.tr("循环次数"));
         countSlider = countBar;
         countBar.setOnSeekBarChangeListener(new SimpleSeek() {
             @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
@@ -1050,14 +1057,14 @@ public class BinderActivity extends Activity {
                 count = progress + 1;
                 if (fromUser) tick();
                 updateValueLabels();
-                setSliderState(s, count + " 次");
+                setSliderState(s, count + Lang.tr(" 次"));
                 saveState();
                 scheduleApply();
             }
         });
         card.addView(countBar, ui.lp(-1, -2, 8, 0));
 
-        TextView foreverChip = ui.chip("持续循环", false);
+        TextView foreverChip = ui.chip(Lang.tr("持续循环"), false);
         foreverBtn = foreverChip;
         foreverChip.setTextSize(12.5f);
         foreverChip.setOnClickListener(new View.OnClickListener() {
@@ -1082,8 +1089,8 @@ public class BinderActivity extends Activity {
         LinearLayout cHead = new LinearLayout(this);
         cHead.setOrientation(LinearLayout.HORIZONTAL);
         cHead.setGravity(Gravity.CENTER_VERTICAL);
-        cHead.addView(ui.label("颜色"), new LinearLayout.LayoutParams(0, -2, 1f));
-        cHead.addView(ui.text("四灯独立", 12.5f, Ui.SUB));
+        cHead.addView(ui.label(Lang.tr("颜色")), new LinearLayout.LayoutParams(0, -2, 1f));
+        cHead.addView(ui.text(Lang.tr("四灯独立"), 12.5f, Ui.SUB));
         card.addView(cHead);
 
         lampRow = new LinearLayout(this);
@@ -1091,15 +1098,15 @@ public class BinderActivity extends Activity {
         card.addView(lampRow, ui.lp(-1, -2, 14, 0));
         buildLamps();
 
-        TextView same = ui.chip("四灯同色", false);
+        TextView same = ui.chip(Lang.tr("四灯同色"), false);
         same.setTextSize(12.5f);
         same.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (style >= BinderPresets.FIXED_START) {
                     Toast.makeText(BinderActivity.this,
                             isCustomStyle(style)
-                                    ? "自制光效使用模板内的四色；在自制光效里改色"
-                                    : "这个光效使用固定配色；切回前 7 个基础光效可改四灯颜色",
+                                    ? Lang.tr("自制光效使用模板内的四色；在自制光效里改色")
+                                    : Lang.tr("这个光效使用固定配色；切回前 7 个基础光效可改四灯颜色"),
                             Toast.LENGTH_SHORT).show();
                     return;
                 }
@@ -1121,12 +1128,12 @@ public class BinderActivity extends Activity {
         LinearLayout bHead = new LinearLayout(this);
         bHead.setOrientation(LinearLayout.HORIZONTAL);
         bHead.setGravity(Gravity.CENTER_VERTICAL);
-        bHead.addView(ui.label("亮度"), new LinearLayout.LayoutParams(0, -2, 1f));
+        bHead.addView(ui.label(Lang.tr("亮度")), new LinearLayout.LayoutParams(0, -2, 1f));
         brightVal = ui.text("", 12.5f, Ui.SUB);
         bHead.addView(brightVal);
         card.addView(bHead);
 
-        SeekBar bs = ui.slider(99, Math.max(0, Math.min(99, brightness - 1)), "整体亮度");
+        SeekBar bs = ui.slider(99, Math.max(0, Math.min(99, brightness - 1)), Lang.tr("整体亮度"));
         brightSlider = bs;
         bs.setOnSeekBarChangeListener(new SimpleSeek() {
             @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
@@ -1143,9 +1150,9 @@ public class BinderActivity extends Activity {
         });
         card.addView(bs, ui.lp(-1, -2, 8, 0));
 
-        TextView note = ui.text("免 root 走官方 startLightJson（strobe / marquee）；"
-                + "四色呼吸走 marquee/pulse 参数，不是底层 Type 1 单色呼吸引擎。"
-                + "后 10 个固定配色不跟随四灯；自制光效使用模板内的四色。", 10.5f, Ui.FAINT);
+        TextView note = ui.text(Lang.tr("免 root 走官方 startLightJson（strobe / marquee）；")
+                + " " + Lang.tr("四色呼吸走 marquee/pulse 参数，不是底层 Type 1 单色呼吸引擎。")
+                + " " + Lang.tr("后 10 个固定配色不跟随四灯；自制光效使用模板内的四色。"), 10.5f, Ui.FAINT);
         note.setLineSpacing(ui.dp(1.2f), 1f);
         card.addView(note, ui.lp(-1, -2, 12, 0));
 
@@ -1182,10 +1189,10 @@ public class BinderActivity extends Activity {
                 final int idx = indices.get(pos);
                 boolean customStyle = isCustomStyle(idx);
                 String cellName = customStyle
-                        ? customTpl[styleSlot(idx)].name : BinderPresets.NAMES[idx];
+                        ? customTpl[styleSlot(idx)].name : Lang.tr(BinderPresets.NAMES[idx]);
                 String cellHint = customStyle
                         ? BinderCustom.summary(customTpl[styleSlot(idx)].segs)
-                        : BinderPresets.HINTS[idx];
+                        : Lang.tr(BinderPresets.HINTS[idx]);
                 LinearLayout cell = new LinearLayout(this);
                 cell.setOrientation(LinearLayout.VERTICAL);
                 cell.setGravity(Gravity.CENTER);
@@ -1211,7 +1218,7 @@ public class BinderActivity extends Activity {
                         selectStyle(idx);
                     }
                 });
-                cell.setContentDescription(cellName + "，" + cellHint);
+                cell.setContentDescription(cellName + Lang.tr("，") + cellHint);
 
                 LinearLayout.LayoutParams lp =
                         new LinearLayout.LayoutParams(0, ui.dp(60), 1f);
@@ -1232,7 +1239,7 @@ public class BinderActivity extends Activity {
             wrap.setOrientation(LinearLayout.VERTICAL);
             wrap.setGravity(Gravity.CENTER_HORIZONTAL);
             TextView dot = ui.lampDot(pos, cols[idx], false, false);
-            dot.setContentDescription(LAMP_POSITION_NAME[pos] + "灯颜色");
+            dot.setContentDescription(Lang.tr(LAMP_POSITION_NAME[pos]) + Lang.tr("灯颜色"));
             lampDots[pos] = dot;
             dot.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -1241,7 +1248,7 @@ public class BinderActivity extends Activity {
             });
             attachSmallTap(dot, Haptics.LIGHT);
             wrap.addView(dot, new LinearLayout.LayoutParams(ui.dp(46), ui.dp(46)));
-            TextView label = ui.text(LAMP_POSITION_NAME[pos], 10f, Ui.FAINT);
+            TextView label = ui.text(Lang.tr(LAMP_POSITION_NAME[pos]), 10f, Ui.FAINT);
             label.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     pickColor(idx);
@@ -1256,8 +1263,8 @@ public class BinderActivity extends Activity {
     private void pickColor(final int i) {
         if (style >= BinderPresets.FIXED_START) {
             Toast.makeText(this, isCustomStyle(style)
-                            ? "自制光效使用模板内的四色；在自制光效里改色"
-                            : "这个光效使用固定配色；切回前 7 个基础光效可改四灯颜色",
+                            ? Lang.tr("自制光效使用模板内的四色；在自制光效里改色")
+                            : Lang.tr("这个光效使用固定配色；切回前 7 个基础光效可改四灯颜色"),
                     Toast.LENGTH_SHORT).show();
             return;
         }
@@ -1301,7 +1308,7 @@ public class BinderActivity extends Activity {
             if (countSlider != null) {
                 int p = Math.max(0, Math.min(49, count - 1));
                 if (countSlider.getProgress() != p) countSlider.setProgress(p);
-                setSliderState(countSlider, forever ? "持续循环" : (count + " 次"));
+                setSliderState(countSlider, forever ? Lang.tr("持续循环") : (count + Lang.tr(" 次")));
             }
         } finally {
             syncingSliders = false;
@@ -1316,7 +1323,7 @@ public class BinderActivity extends Activity {
         }
         if (foreverBtn != null) {
             styleChip(foreverBtn, forever);
-            foreverBtn.setContentDescription(forever ? "持续循环，已开启" : "持续循环，已关闭");
+            foreverBtn.setContentDescription(forever ? Lang.tr("持续循环，已开启") : Lang.tr("持续循环，已关闭"));
         }
     }
 
@@ -1344,7 +1351,7 @@ public class BinderActivity extends Activity {
             }
             if (cell.isSelected() != on) cell.setSelected(on);
             if (Build.VERSION.SDK_INT >= 30) {
-                cell.setStateDescription(on ? "当前选中" : "");
+                cell.setStateDescription(on ? Lang.tr("当前选中") : "");
             }
             TextView n = (TextView) cell.getChildAt(0);
             int nameColor = on ? 0xFFFFFFFF : Ui.TEXT;
@@ -1369,9 +1376,9 @@ public class BinderActivity extends Activity {
         for (int pos = 0; pos < 4; pos++) {
             int idx = LAMP_DISPLAY_ORDER[pos];
             ui.applyLampDot(lampDots[pos], pos, shown[idx], false, false);
-            lampDots[pos].setContentDescription(LAMP_POSITION_NAME[pos]
-                    + (isCustomStyle(style) ? "灯模板配色"
-                    : (style >= BinderPresets.FIXED_START ? "灯固定配色" : "灯颜色")));
+            lampDots[pos].setContentDescription(Lang.tr(LAMP_POSITION_NAME[pos])
+                    + (isCustomStyle(style) ? Lang.tr("灯模板配色")
+                    : (style >= BinderPresets.FIXED_START ? Lang.tr("灯固定配色") : Lang.tr("灯颜色"))));
         }
         if (preview != null) preview.setState(shown, styleBrightShown(),
                 previewMode(), stylePreviewPeriod(), 0);
@@ -1414,22 +1421,22 @@ public class BinderActivity extends Activity {
             if (!TextUtils.equals(brightVal.getText(), s)) brightVal.setText(s);
         }
         if (countVal != null) {
-            String s = forever ? "持续循环" : (count + " 次");
+            String s = forever ? Lang.tr("持续循环") : (count + Lang.tr(" 次"));
             if (!TextUtils.equals(countVal.getText(), s)) countVal.setText(s);
         }
     }
 
     private String speedText() {
-        return String.format(java.util.Locale.CHINA, "周期 %.1f 秒", periodMs / 1000f);
+        return String.format(java.util.Locale.CHINA, Lang.tr("周期 %.1f 秒"), periodMs / 1000f);
     }
 
     private String previewCapText() {
-        if (!active) return "已关闭 · 光环熄灭";
+        if (!active) return Lang.tr("已关闭 · 光环熄灭");
         if (isCustomStyle(style)) {
-            return styleName(style) + " · 自制模板" + (forever ? " · 持续循环" : "");
+            return styleName(style) + Lang.tr(" · 自制模板") + (forever ? Lang.tr(" · 持续循环") : "");
         }
-        return styleName(style) + " · " + speedText()
-                + (forever ? " · 持续循环" : " · 循环 " + count + " 次");
+        return styleName(style) + Lang.tr(" · ") + speedText()
+                + (forever ? Lang.tr(" · 持续循环") : Lang.tr(" · 循环 ") + count + Lang.tr(" 次"));
     }
 
     private int previewMode() {
@@ -1453,13 +1460,13 @@ public class BinderActivity extends Activity {
         String label;
         int color;
         if (!active) {
-            label = "未点亮";
+            label = Lang.tr("未点亮");
             color = Ui.FAINT;
         } else if (BinderService.isRunning()) {
-            label = "运行中";
+            label = Lang.tr("运行中");
             color = Ui.GREEN;
         } else {
-            label = "连接中";
+            label = Lang.tr("连接中");
             color = Ui.WARN;
         }
         if (!TextUtils.equals(statusText.getText(), label)) statusText.setText(label);

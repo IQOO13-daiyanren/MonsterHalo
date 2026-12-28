@@ -1,6 +1,12 @@
 # FAQ
 
-当前版本 **V26.1**（versionCode 287），内置执行器 **26.0**。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，操作细节见 [USAGE.md](USAGE.md)。
+当前版本 **V26.2**（versionCode 288），内置执行器 **26.0**。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，操作细节见 [USAGE.md](USAGE.md)。
+
+### V26.2 怎么切英文？检查更新要联网吗？
+
+- 设置 → 「语言 / Language」里点「English」即可，立即生效并记住；默认跟随系统语言。主界面、Binder 界面、设置页和 Binder 通知都会切到英文。
+- 设置 → 关于 → 「检查更新」只是用浏览器打开 GitHub 最新 Release；App 仍然没有 `INTERNET` 权限，不会自动联网、不会后台上传，也不会自动比对版本。点击后由浏览器访问。
+- 联系作者：抖音 `69499082970`，Telegram `@fadelQ13`（`t.me/fadelQ13`）；有问题、建议、想骂都可以联系。
 
 ### V26.1 为什么有「单色呼吸」又有「呼吸」？
 
@@ -34,7 +40,7 @@ pm install -r -t /data/local/tmp/h.apk
 - 同包名（`com.monsterhalo.pub`）的后续版本可直接覆盖安装。模块、多段与设置保存在 SharedPreferences 中，覆盖安装不丢失。
 - v21.17 起包名与签名证书更换。v21.16 及更早版本不能直接覆盖到新包，需安装新包；旧包中的模块与配置不迁移。
 - Root 路线升级前先关闭光环并等灯灭（若开启充电灯效，同时拔掉充电器）；升级 App 后点一次「重装 / 重启执行器」。Binder 路线升级后重新进入 App 即可，不需要 root 执行器。
-- 当前版本 V26.1，versionCode 287，内置执行器 26.0。APK 哈希与仓库根目录 `SHA256SUMS` 对照。
+- 当前版本 V26.2，versionCode 288，内置执行器 26.0。APK 哈希与仓库根目录 `SHA256SUMS` 对照。
 
 ## 执行器与系统控制
 
