@@ -1,17 +1,17 @@
 # 文档索引
 
-当前版本 **V26.2**（versionCode 288），内置执行器 `halo_hook_pub` **26.0**（本次未变）。V26.0 起提供 Root 完整模式与免 root（Binder）模式两条路线；V26.1 修正「单色呼吸」命名，V26.2 新增英文界面、浏览器检查更新与联系信息。
+当前版本 **V27.0**（versionCode 307），内置执行器 `halo_hook_pub` **26.0**（本次未变）。V27.0 全面重做界面/弹窗/动效与操作路径：Root 两页（光环 / 更多）、Binder 单页、四引擎官方灯效、安全面板、全弹窗磨砂模糊；执行器逻辑未变。
 
 ## 使用文档
 
 | 文档 | 内容 |
 |---|---|
-| [README](../README.md) | 项目简介、V26.2 / V26.1 / V26.0 更新、支持情况、安装、权限、限制、联系、致谢 |
-| [USAGE.md](USAGE.md) | 双路线、安装、首次启动、Root 预设/Type/自定义 Plus/自定义 Ultra！、Binder 路线、关闭此灯、模式选择、充电灯效、多段、预览、状态、高级参数、停止与卸载、访问范围 |
+| [README](../README.md) | 项目简介、V27.0 / V26.2 / V26.1 / V26.0 更新、支持情况、安装、权限、限制、联系、致谢 |
+| [USAGE.md](USAGE.md) | 双路线、安装、首次启动、Root 预设/四引擎/自定义 Plus/自定义 Ultra！、Binder 路线、关闭此灯、模式选择、充电灯效、多段、预览、状态、安全面板、停止与卸载、访问范围 |
 | [FAQ.md](FAQ.md) | 是否还需要 root、安装位置、升级与执行器重装、系统控制、灯效与预览、逐灯关闭与硬件混色、体检包、权限、机型检查 |
-| [KNOWN-ISSUES.md](KNOWN-ISSUES.md) | V26.2 验证范围、平台支持、Type 语义、Binder 限制、预览与硬件漏光说明 |
+| [KNOWN-ISSUES.md](KNOWN-ISSUES.md) | V27.0 验证范围、平台支持、四引擎语义、Binder 限制、预览与硬件漏光说明 |
 | [COMPATIBILITY.md](COMPATIBILITY.md) | 支持矩阵、验证环境、312/304 协议、服务线程要求、WorkMode 与 Type、适用范围 |
-| [CHANGELOG.md](../CHANGELOG.md) | 版本记录，v26.2 至 v21.2 |
+| [CHANGELOG.md](../CHANGELOG.md) | 版本记录，v27.0 至 v21.2 |
 
 ## 开发与工程
 
@@ -26,7 +26,7 @@
 
 | 文档 | 内容 |
 |---|---|
-| [MonsterHalo-APK-技术原理解析.md](MonsterHalo-APK-技术原理解析.md) | APK、执行器、312/304 结构、ioctl、ptrace、prefs 与状态回写。主体基于 v22.7 编写，属历史基线文档；V26.0 的双路线、Binder 路线与最新 Type 语义以 [README](../README.md) / [USAGE.md](USAGE.md) / [CHANGELOG.md](../CHANGELOG.md) 为准 |
+| [MonsterHalo-APK-技术原理解析.md](MonsterHalo-APK-技术原理解析.md) | APK、执行器、312/304 结构、ioctl、ptrace、prefs 与状态回写。主体基于 v22.7 编写，属历史基线文档；V27.0 的界面/四引擎/安全面板等最新行为以 [README](../README.md) / [USAGE.md](USAGE.md) / [CHANGELOG.md](../CHANGELOG.md) 为准 |
 | [OriginOS6-OOS7-vlight驱动逆向.md](OriginOS6-OOS7-vlight驱动逆向.md) | OOS6 / OOS7 的 vlight HAL 与 `leds-aw22xxx.ko` 静态逆向记录，含 OOS5 补充；其中 root 执行器描述仅对应 Root 完整模式 |
 | [iQOO15-vlight-全量包取证与接口笔记.md](iQOO15-vlight-全量包取证与接口笔记.md) | iQOO 15（V2505A）海外 OOS6 全量包与国行增量包的静态取证笔记；理论可行、未经真机，无真机保证 |
 
@@ -34,3 +34,14 @@
 
 - 本项目的源码、测试、构建脚本和发布校验和均公开，许可证为 MIT（见 [LICENSE](../LICENSE)）。
 - Binder 路线的 `vivo_light_service` 调用协议和已用 marquee 子类型值参考 [monster_halo](https://pub.dev/packages/monster_halo) 0.1.0（MIT，作者 amarnathcjd，[源码](https://github.com/amarnathcjd/monster_halo)）；该 Flutter/Kotlin 包不随 APK 分发，不是本 App 的运行时依赖。
+
+## UI 组件灵感
+
+界面布局与动效参考了以下公开组件/设计资源；仅作设计灵感，没有复制其源码，也不是本 App 的运行时依赖（各项目许可以其仓库/站点为准）：
+
+- [React Bits](https://reactbits.dev/)：Aurora、Gradient Text、Spotlight 等
+- [Aceternity UI](https://ui.aceternity.com/)：Animated Tabs、Bento Grid、Glow Card 等
+- [Motion Primitives](https://motion-primitives.com/)：微交互与弹簧动效
+- [Cult UI](https://www.cult-ui.com/)：创意交互组件
+- [Animate UI](https://animate-ui.com/)：动画组件与基础控件
+- [Libraries.dev](https://libraries.dev/)：UI 动效与交互库索引

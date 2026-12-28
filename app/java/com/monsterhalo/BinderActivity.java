@@ -27,12 +27,14 @@ import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewParent;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.WindowInsets;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.Interpolator;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -41,6 +43,7 @@ import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.WeakHashMap;
 
 /**
  * 免 root Binder 模式主界面。
@@ -75,8 +78,11 @@ public class BinderActivity extends Activity {
     private final int[] bright = {100, 100, 100, 100};
 
     private final List<LinearLayout> styleCells = new ArrayList<LinearLayout>();
+    private final WeakHashMap<View, Float> styleSelectK = new WeakHashMap<View, Float>();
+    private final WeakHashMap<View, ValueAnimator> styleSelectAnim = new WeakHashMap<View, ValueAnimator>();
     private final List<EntranceChild> effectEntranceChildren =
             new ArrayList<EntranceChild>();
+    private final List<ViewGroup> entranceClipGroups = new ArrayList<ViewGroup>();
     private final Handler uiThread = new Handler(Looper.getMainLooper());
     private final Rect previewRect = new Rect();
 
@@ -87,14 +93,25 @@ public class BinderActivity extends Activity {
     private long lastTickAt;
     private boolean entranceRunning;
     private ViewTreeObserver.OnPreDrawListener entrancePreDraw;
+    private Runnable entranceEnd;
     private String languageAtCreate;
 
     private View contentRoot;
+    private ScrollView mainScroll;
+    private FrameLayout pageHost;
+    private LinearLayout pageControl;
+    private LinearLayout pageTools;
+    private final View[] pageViews = new View[2];
+    private final TextView[] pageTabs = new TextView[2];
+    private FrameLayout pageTabTrack;
+    private View pageTabThumb;
+    private ValueAnimator pageTabAnim;
+    private int currentPage = 0;
     private View entranceHeader;
     private View entrancePreviewCard;
     private View entrancePowerCard;
     private View entranceEffectCard;
-    private TextView brandTitle;
+    private View brandTitle;
     private TextView brandSubtitle;
     private View brandStatusChip;
     private View statusDot;
@@ -219,6 +236,15 @@ public class BinderActivity extends Activity {
     }
 
     @Override
+    public void onBackPressed() {
+        if (currentPage != 0) {
+            selectPage(0, true);
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    @Override
     protected void onDestroy() {
         finishEntranceAnimation();
         unregisterStateReceiver();
@@ -331,10 +357,6 @@ public class BinderActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(6));
-        TextView notice = ui.text(Lang.tr("自制光效 = 多段官方光效组合；每段可选动作、四色、周期、次数、亮度。"),
-                11f, Ui.SUB);
-        notice.setLineSpacing(0, 1.1f);
-        box.addView(notice, ui.lp(-1, -2, 2, 6));
         final AlertDialog[] holder = new AlertDialog[1];
         for (int slot = 0; slot < customTpl.length; slot++) {
             if (customTpl[slot] == null) continue;
@@ -414,24 +436,12 @@ public class BinderActivity extends Activity {
                 .create();
         holder[0] = d;
         d.show();
+        Ui.applyDialogBlur(d);
     }
 
     private void styleChip(TextView t, boolean primary) {
         if (t == null) return;
-        if (primary) {
-            GradientDrawable g = new GradientDrawable(
-                    GradientDrawable.Orientation.LEFT_RIGHT, new int[]{Ui.PINK, Ui.PURPLE});
-            g.setCornerRadius(ui.dp(24));
-            t.setBackground(g);
-            t.setTextColor(0xFFFFFFFF);
-        } else {
-            GradientDrawable g = new GradientDrawable();
-            g.setColor(Ui.CARD_HI);
-            g.setCornerRadius(ui.dp(24));
-            g.setStroke(ui.dp(1), Ui.LINE);
-            t.setBackground(g);
-            t.setTextColor(Ui.TEXT);
-        }
+        ui.styleChip(t, primary);
     }
 
     private EditText customNumberInput(String hint, int value, int maxLen) {
@@ -490,9 +500,6 @@ public class BinderActivity extends Activity {
             }
         });
         box.addView(nameInput, ui.lp(-1, -2, 6, 4));
-
-        TextView previewHint = ui.text(Lang.tr("预览显示第一段"), 9.5f, Ui.FAINT);
-        box.addView(previewHint, ui.lp(-1, -2, 4, 4));
 
         final EditText[] periodInputs = new EditText[working.segs.size()];
         final EditText[] countInputs = new EditText[working.segs.size()];
@@ -659,11 +666,6 @@ public class BinderActivity extends Activity {
             box.addView(addSeg, alp);
         }
 
-        TextView tip = ui.text(Lang.tr("执行器按段循环播放：每段用官方 startLightJson，段间约 80ms；支持 1–8 段。"),
-                10f, Ui.FAINT);
-        tip.setLineSpacing(0, 1.1f);
-        box.addView(tip, ui.lp(-1, -2, 4, 2));
-
         ScrollView sv = new ScrollView(this);
         sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
         final AlertDialog d = new AlertDialog.Builder(this)
@@ -674,6 +676,7 @@ public class BinderActivity extends Activity {
                 .create();
         holderDialog[0] = d;
         d.show();
+        Ui.applyDialogBlur(d);
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
@@ -808,7 +811,7 @@ public class BinderActivity extends Activity {
 
     private void buildUi() {
         ScrollView sv = new ScrollView(this);
-        sv.setBackgroundColor(Ui.BG);
+        mainScroll = sv;
         sv.setVerticalScrollBarEnabled(false);
         sv.setFillViewport(false);
         sv.setOnScrollChangeListener(new View.OnScrollChangeListener() {
@@ -823,25 +826,129 @@ public class BinderActivity extends Activity {
                 updatePreviewAnimation();
             }
         });
+
+        LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setBackground(new AuroraBackground());
+        shell.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
+
         if (Build.VERSION.SDK_INT >= 35) {
-            sv.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            shell.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
                 @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
                     Insets bars = insets.getInsets(
                             WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                    v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                    mainScroll.setPadding(bars.left, bars.top, bars.right, bars.bottom);
                     return insets;
                 }
             });
         }
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(ui.dp(18), ui.dp(30), ui.dp(18), ui.dp(36));
-        sv.addView(root, new ViewGroup.LayoutParams(-1, -2));
-        contentRoot = root;
-
+        // Binder has no More page: everything lives on one short Halo page.
+        LinearLayout page = newPage();
+        contentRoot = page;
         entranceHeader = header();
-        root.addView(entranceHeader, ui.lp(-1, -2, 0, 18));
+        page.addView(entranceHeader, ui.lp(-1, -2, 0, 18));
+
+        LinearLayout utilityRow = new LinearLayout(this);
+        utilityRow.setOrientation(LinearLayout.HORIZONTAL);
+        utilityRow.setGravity(Gravity.END);
+        settingsBtn = ui.chip(Lang.tr("设置"), false);
+        settingsBtn.setTextSize(13f);
+        settingsBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(BinderActivity.this, SettingsActivity.class));
+            }
+        });
+        attachTap(settingsBtn, Haptics.MEDIUM);
+        utilityRow.addView(settingsBtn, new LinearLayout.LayoutParams(-2, ui.dp(40)));
+        page.addView(utilityRow, ui.lp(-1, -2, 0, 8));
+
+        entrancePreviewCard = previewCard();
+        page.addView(entrancePreviewCard, ui.lp(-1, -2, 0, 8));
+        previewCap = ui.text("", 12f, Ui.SUB);
+        previewCap.setGravity(Gravity.CENTER);
+        page.addView(previewCap, ui.lp(-1, -2, 0, 12));
+        entrancePowerCard = powerCard();
+        page.addView(entrancePowerCard, ui.lp(-1, -2, 0, 12));
+        entranceEffectCard = effectCard();
+        page.addView(entranceEffectCard, ui.lp(-1, -2, 0, 0));
+
+        LinearLayout foot = new LinearLayout(this);
+        foot.setOrientation(LinearLayout.VERTICAL);
+        foot.setGravity(Gravity.CENTER);
+        TextView fBrand = ui.text("Monster Halo · Binder", 10.5f, Ui.FAINT);
+        fBrand.setGravity(Gravity.CENTER);
+        foot.addView(fBrand);
+        TextView fVer = ui.text(Lang.tr("版本 ") + (appVersionLabel == null ? "" : appVersionLabel),
+                10f, Ui.FAINT);
+        fVer.setGravity(Gravity.CENTER);
+        foot.addView(fVer, ui.lp(-1, -2, 3, 0));
+        page.addView(foot, ui.lp(-1, -2, 22, 0));
+
+
+        sv.addView(page, new ViewGroup.LayoutParams(-1, -2));
+        setContentView(shell);
+    }
+
+    private void revealPage(final View page) {
+        if (page == null || !ValueAnimator.areAnimatorsEnabled()) return;
+        page.setAlpha(0f);
+        page.setTranslationY(ui.dp(30));
+        page.setScaleX(0.94f);
+        page.setScaleY(0.94f);
+        page.post(new Runnable() {
+            @Override public void run() {
+                page.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+                        .setDuration(400L)
+                        .setInterpolator(new DecelerateInterpolator(1.7f))
+                        .start();
+            }
+        });
+    }
+
+    private LinearLayout newPage() {
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(ui.dp(18), ui.dp(22), ui.dp(18), ui.dp(36));
+        return page;
+    }
+
+    private void buildPageTabs(LinearLayout topBar) {
+        pageTabTrack = new FrameLayout(this);
+        pageTabTrack.setPadding(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3));
+        GradientDrawable trackBg = new GradientDrawable();
+        trackBg.setColor(Ui.INSET);
+        trackBg.setCornerRadius(ui.dp(20));
+        pageTabTrack.setBackground(trackBg);
+
+        pageTabThumb = new View(this);
+        pageTabThumb.setBackground(ui.glassPillBg());
+        pageTabTrack.addView(pageTabThumb, new FrameLayout.LayoutParams(0, ui.dp(44)));
+
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        final String[] labels = {Lang.tr("光环"), Lang.tr("更多")};
+        for (int i = 0; i < 2; i++) {
+            final int index = i;
+            TextView tab = pageTabLabel(labels[i]);
+            tab.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    selectPage(index, true);
+                }
+            });
+            tab.setContentDescription(labels[i]);
+            pageTabs[i] = tab;
+            tabs.addView(tab, new LinearLayout.LayoutParams(0, ui.dp(44), 1f));
+        }
+        pageTabTrack.addView(tabs, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, ui.dp(44)));
+        pageTabTrack.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                                                 int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                positionPageThumb(false);
+            }
+        });
+        topBar.addView(pageTabTrack, new LinearLayout.LayoutParams(0, ui.dp(50), 1f));
 
         settingsBtn = ui.chip(Lang.tr("设置"), false);
         settingsBtn.setTextSize(13f);
@@ -851,70 +958,136 @@ public class BinderActivity extends Activity {
             }
         });
         attachTap(settingsBtn, Haptics.MEDIUM);
-        root.addView(settingsBtn, ui.lp(-1, ui.dp(46), 0, 10));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-2, ui.dp(40));
+        slp.leftMargin = ui.dp(8);
+        topBar.addView(settingsBtn, slp);
+    }
 
-        entrancePreviewCard = previewCard();
-        root.addView(entrancePreviewCard, ui.lp(-1, -2, 0, 8));
-        previewCap = ui.text("", 12f, Ui.SUB);
-        previewCap.setGravity(Gravity.CENTER);
-        root.addView(previewCap, ui.lp(-1, -2, 0, 12));
+    private TextView pageTabLabel(String label) {
+        TextView tab = ui.text(label, 13.5f, Ui.SUB);
+        tab.setGravity(Gravity.CENTER);
+        tab.setSingleLine(true);
+        tab.setTypeface(Ui.MEDIUM);
+        tab.setClickable(true);
+        Fx.pressable(tab, Haptics.LIGHT, Fx.STYLE_SMALL);
+        return tab;
+    }
 
-        entrancePowerCard = powerCard();
-        root.addView(entrancePowerCard, ui.lp(-1, -2, 0, 12));
-        entranceEffectCard = effectCard();
-        root.addView(entranceEffectCard, ui.lp(-1, -2, 0, 12));
+    private void selectPage(int index, boolean animate) {
+        if (index < 0 || index >= 2 || pageHost == null) return;
+        currentPage = index;
+        for (int i = 0; i < 2; i++) {
+            if (pageViews[i] == null) continue;
+            pageViews[i].setVisibility(i == index ? View.VISIBLE : View.GONE);
+            if (pageTabs[i] != null) {
+                pageTabs[i].setSelected(i == index);
+                pageTabs[i].setTextColor(i == index ? Ui.TEXT : Ui.SUB);
+            }
+        }
+        positionPageThumb(animate);
+        if (mainScroll != null) mainScroll.scrollTo(0, 0);
+        View page = pageViews[index];
+        if (animate && ValueAnimator.areAnimatorsEnabled()) {
+            page.animate().cancel();
+            page.setAlpha(0f);
+            page.setTranslationY(ui.dp(14));
+            page.animate().alpha(1f).translationY(0f)
+                    .setDuration(280L)
+                    .setInterpolator(new DecelerateInterpolator(1.8f))
+                    .start();
+        } else if (page != null) {
+            page.setAlpha(1f);
+            page.setTranslationY(0f);
+        }
+        updatePreviewAnimation();
+    }
 
-        LinearLayout foot = new LinearLayout(this);
-        foot.setOrientation(LinearLayout.VERTICAL);
-        foot.setGravity(Gravity.CENTER);
-        TextView f0 = ui.text(Lang.tr("免 root · 不申请 Root 权限"), 10.5f, Ui.FAINT);
-        f0.setGravity(Gravity.CENTER);
-        foot.addView(f0);
-        TextView f1 = ui.text(Lang.tr("只调用系统后置光效服务，不修改官方场景配置"), 10f, Ui.FAINT);
-        f1.setGravity(Gravity.CENTER);
-        foot.addView(f1, ui.lp(-1, -2, 3, 0));
-        TextView f2 = ui.text(Lang.tr("iQOO 13 / Android 17 已验证，其它版本未验证"), 10f, Ui.FAINT);
-        f2.setGravity(Gravity.CENTER);
-        foot.addView(f2, ui.lp(-1, -2, 3, 0));
-        TextView f3 = ui.text(Lang.tr("版本 ") + (appVersionLabel == null ? "" : appVersionLabel), 10f, Ui.FAINT);
-        f3.setGravity(Gravity.CENTER);
-        foot.addView(f3, ui.lp(-1, -2, 3, 0));
-        root.addView(foot, ui.lp(-1, -2, 22, 0));
+    private void positionPageThumb(boolean animate) {
+        if (pageTabTrack == null || pageTabThumb == null) return;
+        int inner = pageTabTrack.getWidth() - pageTabTrack.getPaddingLeft()
+                - pageTabTrack.getPaddingRight();
+        if (inner <= 0) return;
+        int width = inner / 2;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) pageTabThumb.getLayoutParams();
+        if (lp.width != width) {
+            lp.width = width;
+            pageTabThumb.setLayoutParams(lp);
+        }
+        float target = currentPage * (float) width;
+        if (pageTabAnim != null) {
+            pageTabAnim.cancel();
+            pageTabAnim = null;
+        }
+        if (!animate || Math.abs(pageTabThumb.getTranslationX() - target) < 0.5f) {
+            pageTabThumb.setTranslationX(target);
+            return;
+        }
+        ValueAnimator anim = ValueAnimator.ofFloat(pageTabThumb.getTranslationX(), target);
+        anim.setDuration(260L);
+        anim.setInterpolator(new DecelerateInterpolator(1.8f));
+        anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(ValueAnimator animation) {
+                pageTabThumb.setTranslationX((Float) animation.getAnimatedValue());
+            }
+        });
+        pageTabAnim = anim;
+        anim.start();
+    }
 
-        setContentView(sv);
+    private View pageHero(String title, String subtitle) {
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.VERTICAL);
+        TextView t = ui.text(title, 30f, Ui.TEXT);
+        t.setTypeface(Ui.BLACK);
+        t.setLetterSpacing(-0.03f);
+        head.addView(t);
+        View accent = new View(this);
+        GradientDrawable accentBg = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{Ui.PINK, Ui.PURPLE, Ui.CYAN});
+        accentBg.setCornerRadius(ui.dp(2));
+        accent.setBackground(accentBg);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ui.dp(38), ui.dp(3));
+        alp.topMargin = ui.dp(10);
+        head.addView(accent, alp);
+        TextView sub = ui.text(subtitle, 12.5f, Ui.SUB);
+        sub.setLetterSpacing(0.015f);
+        head.addView(sub, ui.lp(-1, -2, 5, 0));
+        return head;
     }
 
     private View header() {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(ui.dp(2), 0, ui.dp(2), 0);
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setGravity(Gravity.CENTER_HORIZONTAL);
+        hero.setPadding(ui.dp(2), 0, ui.dp(2), 0);
 
-        LinearLayout left = new LinearLayout(this);
-        left.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setBaselineAligned(true);
+        titleRow.setGravity(Gravity.CENTER);
+        TextView first = ui.text("Monster ", 40f, Ui.TEXT);
+        first.setTypeface(Ui.BLACK);
+        first.setLetterSpacing(-0.035f);
+        TextView second = ui.text("Halo", 40f, Ui.TEXT);
+        second.setTypeface(Ui.BLACK);
+        second.setLetterSpacing(-0.035f);
+        Ui.gradient(second, new int[]{Ui.PINK, Ui.PURPLE, Ui.CYAN});
+        titleRow.addView(first);
+        titleRow.addView(second);
+        brandTitle = titleRow;
+        hero.addView(titleRow);
 
-        TextView t = ui.text("Monster Halo", 31f, Ui.TEXT);
-        t.setTypeface(Ui.BLACK);
-        t.setLetterSpacing(-0.02f);
-        Ui.gradient(t, new int[]{Ui.PINK, Ui.PURPLE, Ui.CYAN});
-        brandTitle = t;
-        left.addView(t);
-
-        TextView sub = ui.text(Lang.tr("iQOO 13 · 免 root Binder 模式"), 11.5f, Ui.SUB);
-        sub.setLetterSpacing(0.04f);
+        TextView sub = ui.text(Lang.tr("iQOO 13"), 13f, Ui.SUB);
+        sub.setLetterSpacing(0.015f);
+        sub.setGravity(Gravity.CENTER);
         brandSubtitle = sub;
-        left.addView(sub, ui.lp(-2, -2, 3, 0));
-
-        row.addView(left, new LinearLayout.LayoutParams(0, -2, 1f));
+        hero.addView(sub, ui.lp(-2, -2, 4, 0));
 
         LinearLayout chip = new LinearLayout(this);
         chip.setOrientation(LinearLayout.HORIZONTAL);
         chip.setGravity(Gravity.CENTER_VERTICAL);
-        GradientDrawable cg = new GradientDrawable();
-        cg.setColor(Ui.CHIP_BG);
-        cg.setCornerRadius(ui.dp(20));
-        cg.setStroke(ui.dp(1), Ui.LINE);
-        chip.setBackground(cg);
+        chip.setBackground(ui.glassPillBg());
         chip.setPadding(ui.dp(10), ui.dp(6), ui.dp(12), ui.dp(6));
         brandStatusChip = chip;
 
@@ -930,15 +1103,15 @@ public class BinderActivity extends Activity {
         stp.leftMargin = ui.dp(6);
         chip.addView(statusText, stp);
 
-        row.addView(chip);
-        return row;
+        hero.addView(chip, ui.lp(-2, -2, 14, 0));
+        return hero;
     }
 
     private View previewCard() {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(ui.cardBg());
-        card.setClipToOutline(true);
+        // 手机本体保持原样，但不再套白底卡片：直接悬浮在 Aurora 背景上。
+        card.setBackground(null);
 
         preview = new HaloPreview(this);
         preview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -960,7 +1133,6 @@ public class BinderActivity extends Activity {
         LinearLayout left = new LinearLayout(this);
         left.setOrientation(LinearLayout.VERTICAL);
         left.addView(ui.title(Lang.tr("光环"), 16.5f, Ui.TEXT));
-        left.addView(ui.sub(Lang.tr("点亮后盖 Monster Halo（免 root）")), ui.lp(-2, -2, 3, 0));
         row.addView(left, new LinearLayout.LayoutParams(0, -2, 1f));
 
         power = new ToggleView(this);
@@ -995,13 +1167,7 @@ public class BinderActivity extends Activity {
         card.addView(styleRow, ui.lp(-1, -2, 10, 0));
         buildStyleGrid();
 
-        TextView hint = ui.text(BinderPresets.FIXED_START + Lang.tr(" 种基础 + ")
-                + (BinderPresets.NAMES.length - BinderPresets.FIXED_START)
-                + Lang.tr(" 种固定配色 · 官方 JSON 能力范围内"), 10f, Ui.FAINT);
-        hint.setGravity(Gravity.CENTER);
-        card.addView(hint, ui.lp(-1, -2, 6, 0));
-
-        TextView customBtn = ui.chip(Lang.tr("自制光效 · 自己组合官方光效"), false);
+        TextView customBtn = ui.chip(Lang.tr("自制光效"), false);
         customBtn.setTextSize(12.5f);
         customBtn.setContentDescription(Lang.tr("自制光效，打开 Binder 自定义模板"));
         customBtn.setOnClickListener(new View.OnClickListener() {
@@ -1149,12 +1315,6 @@ public class BinderActivity extends Activity {
             }
         });
         card.addView(bs, ui.lp(-1, -2, 8, 0));
-
-        TextView note = ui.text(Lang.tr("免 root 走官方 startLightJson（strobe / marquee）；")
-                + " " + Lang.tr("四色呼吸走 marquee/pulse 参数，不是底层 Type 1 单色呼吸引擎。")
-                + " " + Lang.tr("后 10 个固定配色不跟随四灯；自制光效使用模板内的四色。"), 10.5f, Ui.FAINT);
-        note.setLineSpacing(ui.dp(1.2f), 1f);
-        card.addView(note, ui.lp(-1, -2, 12, 0));
 
         return card;
     }
@@ -1333,34 +1493,54 @@ public class BinderActivity extends Activity {
             Object tag = cell.getTag();
             if (!(tag instanceof Integer)) continue;
             boolean on = ((Integer) tag).intValue() == style;
-            Drawable cur = cell.getBackground();
-            GradientDrawable bg;
-            if (cur instanceof GradientDrawable) bg = (GradientDrawable) cur;
-            else {
-                bg = new GradientDrawable();
-                bg.setCornerRadius(ui.dp(16));
-                cell.setBackground(bg);
-            }
-            bg.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
-            if (on) {
-                bg.setColors(new int[]{Ui.SELECT_A, Ui.SELECT_B});
-                bg.setStroke(ui.dp(1.4f), Ui.PINK);
-            } else {
-                bg.setColors(new int[]{Ui.INSET, Ui.INSET});
-                bg.setStroke(ui.dp(1), Ui.HAIRLINE);
-            }
             if (cell.isSelected() != on) cell.setSelected(on);
             if (Build.VERSION.SDK_INT >= 30) {
                 cell.setStateDescription(on ? Lang.tr("当前选中") : "");
             }
-            TextView n = (TextView) cell.getChildAt(0);
-            int nameColor = on ? 0xFFFFFFFF : Ui.TEXT;
-            if (n != null && n.getCurrentTextColor() != nameColor) n.setTextColor(nameColor);
-            if (cell.getChildCount() > 1 && cell.getChildAt(1) instanceof TextView) {
-                TextView d = (TextView) cell.getChildAt(1);
-                int descColor = on ? 0xCCFFFFFF : Ui.FAINT;
-                if (d.getCurrentTextColor() != descColor) d.setTextColor(descColor);
+            animateStyleSelection(cell, on);
+        }
+    }
+
+    private void animateStyleSelection(final LinearLayout cell, boolean on) {
+        final float to = on ? 1f : 0f;
+        final Float cur = styleSelectK.get(cell);
+        final float from = cur == null ? 0f : cur.floatValue();
+        ValueAnimator old = styleSelectAnim.get(cell);
+        if (old != null) old.cancel();
+        if (Math.abs(from - to) < 0.001f) {
+            styleSelectK.put(cell, Float.valueOf(to));
+            applyStyleSelection(cell, to);
+            return;
+        }
+        ValueAnimator a = ValueAnimator.ofFloat(from, to);
+        a.setDuration(260);
+        a.setInterpolator(new DecelerateInterpolator(1.8f));
+        a.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(ValueAnimator animation) {
+                float k = (Float) animation.getAnimatedValue();
+                styleSelectK.put(cell, Float.valueOf(k));
+                applyStyleSelection(cell, k);
             }
+        });
+        styleSelectAnim.put(cell, a);
+        a.start();
+    }
+
+    private void applyStyleSelection(LinearLayout cell, float k) {
+        Drawable cur = cell.getBackground();
+        GradientDrawable bg;
+        if (cur instanceof GradientDrawable) bg = (GradientDrawable) cur;
+        else {
+            bg = new GradientDrawable();
+            bg.setCornerRadius(ui.dp(16));
+            cell.setBackground(bg);
+        }
+        bg.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
+        bg.setColors(new int[]{Ui.mix(Ui.INSET, Ui.SELECT_A, k), Ui.mix(Ui.INSET, Ui.SELECT_B, k)});
+        TextView n = (TextView) cell.getChildAt(0);
+        if (n != null) n.setTextColor(Ui.mix(Ui.TEXT, 0xFFFFFFFF, k));
+        if (cell.getChildCount() > 1 && cell.getChildAt(1) instanceof TextView) {
+            ((TextView) cell.getChildAt(1)).setTextColor(Ui.mix(Ui.FAINT, 0xCCFFFFFF, k));
         }
     }
 
@@ -1482,6 +1662,28 @@ public class BinderActivity extends Activity {
 
     // ---------------- 入场 ----------------
 
+    private void openEntranceClip(View v) {
+        View current = v;
+        while (current != null) {
+            if (current instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) current;
+                if (!entranceClipGroups.contains(group)) entranceClipGroups.add(group);
+                group.setClipChildren(false);
+                group.setClipToPadding(false);
+            }
+            ViewParent parent = current.getParent();
+            current = parent instanceof View ? (View) parent : null;
+        }
+    }
+
+    private void restoreEntranceClip() {
+        for (ViewGroup group : entranceClipGroups) {
+            group.setClipChildren(true);
+            group.setClipToPadding(true);
+        }
+        entranceClipGroups.clear();
+    }
+
     private void prepareEntranceAnimation(boolean allow) {
         if (!allow || !ValueAnimator.areAnimatorsEnabled()) return;
         if (contentRoot == null || preview == null
@@ -1492,19 +1694,26 @@ public class BinderActivity extends Activity {
             return;
         }
         entranceRunning = true;
-        contentRoot.setAlpha(0f);
-        setEntranceStart(brandTitle, 14f, 0.94f);
-        setEntranceStart(brandSubtitle, 12f, 0.98f);
-        setEntranceStart(brandStatusChip, 10f, 0.92f);
-        setEntranceStart(settingsBtn, 14f, 0.97f);
-        setEntranceStart(previewCap, 10f, 1f);
-        setEntranceStart(entrancePowerCard, 28f, 0.965f);
-        setEntranceStart(entranceEffectCard, 36f, 0.972f);
+        contentRoot.setAlpha(1f);
+        openEntranceClip(settingsBtn);
+        openEntranceClip(brandTitle);
+        openEntranceClip(entranceHeader);
+        openEntranceClip(entrancePreviewCard);
+        openEntranceClip(entrancePowerCard);
+        openEntranceClip(entranceEffectCard);
+        setEntranceStart(brandTitle, 26f, 0.84f);
+        setEntranceStart(brandSubtitle, 18f, 0.94f);
+        setEntranceStart(brandStatusChip, 16f, 0.90f);
+        setEntranceStart(settingsBtn, 12f, 0.90f);
         entrancePreviewCard.setAlpha(0f);
-        entrancePreviewCard.setTranslationY(ui.dp(34));
-        entrancePreviewCard.setScaleX(0.90f);
-        entrancePreviewCard.setScaleY(0.90f);
+        entrancePreviewCard.setTranslationY(ui.dp(54));
+        entrancePreviewCard.setScaleX(0.80f);
+        entrancePreviewCard.setScaleY(0.80f);
+        setEntranceStart(previewCap, 16f, 0.96f);
+        setEntranceStart(entrancePowerCard, 40f, 0.90f);
+        setEntranceStart(entranceEffectCard, 44f, 0.89f);
         prepareEntranceChildren(effectEntranceChildren, entranceEffectCard);
+
         entrancePreDraw = new ViewTreeObserver.OnPreDrawListener() {
             @Override public boolean onPreDraw() {
                 if (entrancePreDraw != null) {
@@ -1547,19 +1756,15 @@ public class BinderActivity extends Activity {
             finishEntranceAnimation();
             return;
         }
-        if (contentRoot != null) {
-            contentRoot.animate().alpha(1f).setDuration(360L)
-                    .setInterpolator(new DecelerateInterpolator(1.8f)).start();
-        }
-        animateEntranceView(brandTitle, 50L, 620L, ENTRANCE_HEADER_SPRING);
-        animateEntranceView(brandSubtitle, 150L, 520L, ENTRANCE_CARD_SPRING);
-        animateEntranceView(brandStatusChip, 330L, 460L, ENTRANCE_CARD_SPRING);
-        animateEntranceView(settingsBtn, 280L, 520L, ENTRANCE_CARD_SPRING);
+        animateEntranceView(settingsBtn, 130L, 800L, ENTRANCE_CARD_SPRING);
+        animateEntranceView(brandTitle, 75L, 1220L, ENTRANCE_HEADER_SPRING);
+        animateEntranceView(brandSubtitle, 260L, 980L, ENTRANCE_CARD_SPRING);
+        animateEntranceView(brandStatusChip, 480L, 820L, ENTRANCE_CARD_SPRING);
 
         if (entrancePreviewCard != null) {
             entrancePreviewCard.animate().alpha(1f).translationY(0f)
                     .scaleX(1f).scaleY(1f)
-                    .setStartDelay(240L).setDuration(1040L)
+                    .setStartDelay(260L).setDuration(1500L)
                     .setInterpolator(ENTRANCE_PREVIEW_SPRING)
                     .withEndAction(new Runnable() {
                         @Override public void run() {
@@ -1567,18 +1772,28 @@ public class BinderActivity extends Activity {
                         }
                     }).start();
         }
-        if (preview != null) preview.playLightsEntrance(400L);
-        animateEntranceView(previewCap, 980L, 520L, ENTRANCE_CARD_SPRING);
-        animateEntranceView(entrancePowerCard, 1060L, 680L, ENTRANCE_CARD_SPRING);
-        animateEntranceView(entranceEffectCard, 1270L, 760L, ENTRANCE_CARD_SPRING);
-        animateEntranceChildren(effectEntranceChildren, 1410L, 30L, 360L);
+        if (preview != null) preview.playLightsEntrance(520L);
+        animateEntranceView(previewCap, 1070L, 880L, ENTRANCE_CARD_SPRING);
+        animateEntranceView(entrancePowerCard, 1210L, 1140L, ENTRANCE_CARD_SPRING);
+        animateEntranceView(entranceEffectCard, 1660L, 1200L, ENTRANCE_CARD_SPRING);
+        animateEntranceChildren(effectEntranceChildren, 1830L, 42L, 620L);
+        if (entranceEnd != null) uiThread.removeCallbacks(entranceEnd);
+        entranceEnd = new Runnable() {
+            @Override public void run() {
+                entranceEnd = null;
+                if (!entranceRunning) return;
+                entranceRunning = false;
+                restoreEntranceClip();
+            }
+        };
+        uiThread.postDelayed(entranceEnd, 3700L);
     }
 
     private void settlePreviewEntrance() {
         if (!entranceRunning || entrancePreviewCard == null) return;
         entrancePreviewCard.animate()
                 .scaleX(0.988f).scaleY(0.988f).translationY(ui.dp(2))
-                .setDuration(150L)
+                .setDuration(130L)
                 .setInterpolator(new DecelerateInterpolator(2f))
                 .withEndAction(new Runnable() {
                     @Override public void run() {
@@ -1615,6 +1830,11 @@ public class BinderActivity extends Activity {
             if (vto != null && vto.isAlive()) vto.removeOnPreDrawListener(entrancePreDraw);
             entrancePreDraw = null;
         }
+        if (entranceEnd != null) {
+            uiThread.removeCallbacks(entranceEnd);
+            entranceEnd = null;
+        }
+        restoreEntranceClip();
         if (!entranceRunning) return;
         entranceRunning = false;
         View[] views = {
@@ -1685,13 +1905,13 @@ public class BinderActivity extends Activity {
     }
 
     private static final Interpolator ENTRANCE_HEADER_SPRING =
-            new SpringInterpolator(0.68f, 0.9f);
+            new SpringInterpolator(0.48f, 1.15f);
     private static final Interpolator ENTRANCE_PREVIEW_SPRING =
-            new SpringInterpolator(0.52f, 1.0f);
+            new SpringInterpolator(0.42f, 1.28f);
     private static final Interpolator ENTRANCE_PREVIEW_RECOVER =
-            new SpringInterpolator(0.58f, 0.85f);
+            new SpringInterpolator(0.46f, 1.12f);
     private static final Interpolator ENTRANCE_CARD_SPRING =
-            new SpringInterpolator(0.62f, 0.95f);
+            new SpringInterpolator(0.50f, 1.18f);
     private static final Interpolator ENTRANCE_DETAIL_INTERPOLATOR =
             new DecelerateInterpolator(1.6f);
 

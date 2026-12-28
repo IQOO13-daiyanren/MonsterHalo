@@ -1,9 +1,12 @@
 package com.monsterhalo;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.res.Configuration;
 import android.graphics.LinearGradient;
+import android.graphics.RenderEffect;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.ClipDrawable;
@@ -14,6 +17,7 @@ import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
+import android.view.WindowManager;
 import android.view.WindowInsetsController;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
@@ -30,6 +34,7 @@ public final class Ui {
     // ---- 底色（applyTheme 按系统深浅色切换，深色为原值） ----
     public static int BG      = 0xFF060608;
     public static int CARD    = 0xFF111114;
+    public static int CARD_END = 0xFF0E0E11;
     public static int CARD_HI = 0xFF1B1B21;
     public static int LINE    = 0x14FFFFFF;   // 8% 白，卡片描边
     public static int DIVIDER = 0x0FFFFFFF;   // 6% 白，分隔线
@@ -88,67 +93,69 @@ public final class Ui {
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         dark = night;
         if (night) {
-            BG = 0xFF060608;
-            CARD = 0xFF111114;
-            CARD_HI = 0xFF1B1B21;
-            LINE = 0x14FFFFFF;
-            DIVIDER = 0x0FFFFFFF;
+            BG = 0xFF000000;
+            CARD = 0xFF17171A;
+            CARD_END = 0xFF101012;
+            CARD_HI = 0xCC232326;
+            LINE = 0x1FFFFFFF;
+            DIVIDER = 0x18FFFFFF;
 
-            TEXT = 0xFFF2F2F5;
-            SUB = 0xFF8C8C95;
-            FAINT = 0xFF565660;
+            TEXT = 0xFFF5F5F7;
+            SUB = 0xFFA1A1A6;
+            FAINT = 0xFF6E6E73;
 
-            PINK = 0xFFFF3D8B;
-            PURPLE = 0xFFA05CFF;
-            CYAN = 0xFF29E0FF;
-            GREEN = 0xFF3DDC84;
+            PINK = 0xFFFF4D94;
+            PURPLE = 0xFFA78BFA;
+            CYAN = 0xFF3DD9F5;
+            GREEN = 0xFF30D158;
 
-            INSET = 0xFF17171C;
-            CHIP_BG = 0xFF14141A;
-            HAIRLINE = 0x0AFFFFFF;
-            WARN = 0xFFFFA000;
-            OFFLINE = 0xFF6B6B75;
-            TOGGLE_OFF = 0xFF2B2B33;
-            SEEK_TRACK = 0xFF23232A;
+            INSET = 0xB3222226;
+            CHIP_BG = 0xFF1A1A1D;
+            HAIRLINE = 0x14FFFFFF;
+            WARN = 0xFFFF9F0A;
+            OFFLINE = 0xFF8E8E93;
+            TOGGLE_OFF = 0xFF39393D;
+            SEEK_TRACK = 0xFF2C2C2E;
             PREVIEW_BEZEL = 0xFF1A1A1E;
-            DIALOG_BG = 0xFF0D1119;
-            SELECT_A = 0x33FF3D8B;
-            SELECT_B = 0x33A05CFF;
+            DIALOG_BG = 0xFF1C1C1E;
+            SELECT_A = 0xFFE0448A;
+            SELECT_B = 0xFF7C5CFF;
 
-            CARD_HI_LINE = 0x22FFFFFF;
+            CARD_HI_LINE = 0x28FFFFFF;
             LAMP_HALO_ON = 0x33FFFFFF;
             LAMP_HALO_OFF = 0x0AFFFFFF;
             LAMP_RING_ON = 0xFFFFFFFF;
             LAMP_RING_OFF_ALPHA = 0x55;
         } else {
-            BG = 0xFFF6F5F9;
+            BG = 0xFFF5F5F7;
             CARD = 0xFFFFFFFF;
-            CARD_HI = 0xFFF0EEF5;
-            LINE = 0x14000000;          // 8% 黑，卡片描边
-            DIVIDER = 0x0F000000;       // 6% 黑，分隔线
+            CARD_END = 0xFFFBFBFD;
+            CARD_HI = 0xCCF2F2F7;
+            LINE = 0x17000000;          // 9% 黑，卡片描边
+            DIVIDER = 0x14000000;       // 8% 黑，分隔线
 
-            TEXT = 0xFF17171C;
-            SUB = 0xFF5F5F6A;
-            FAINT = 0xFF83838E;
+            TEXT = 0xFF1D1D1F;
+            SUB = 0xFF6E6E73;
+            FAINT = 0xFF86868B;
 
             // 浅底上把品牌色压深，保证文字/白字按钮可读。
-            PINK = 0xFFD62B76;
-            PURPLE = 0xFF8748E0;
-            CYAN = 0xFF0B7D93;
-            GREEN = 0xFF157F43;
+            PINK = 0xFFD92C73;
+            PURPLE = 0xFF7452E0;
+            CYAN = 0xFF0B8197;
+            GREEN = 0xFF1B8F45;
 
-            INSET = 0xFFECEBF1;
-            CHIP_BG = 0xFFEAE8F1;
+            INSET = 0xB3F2F2F7;
+            CHIP_BG = 0xFFF2F2F7;
             HAIRLINE = 0x0D000000;
-            WARN = 0xFFB25A00;
-            OFFLINE = 0xFF8A8A95;
-            TOGGLE_OFF = 0xFFD3D2DA;
-            SEEK_TRACK = 0xFFE2E1E9;
-            PREVIEW_BEZEL = 0xFFE7E6EC;
+            WARN = 0xFFB25000;
+            OFFLINE = 0xFF8E8E93;
+            TOGGLE_OFF = 0xFFD1D1D6;
+            SEEK_TRACK = 0xFFE5E5EA;
+            PREVIEW_BEZEL = 0xFFF1F2F7;
             DIALOG_BG = 0xFFFFFFFF;
             // 浅色下选中格改用不透明深粉/深紫，白字仍有 4.5:1 左右对比度。
-            SELECT_A = 0xFFD62B76;
-            SELECT_B = 0xFF8748E0;
+            SELECT_A = 0xFFD62E75;
+            SELECT_B = 0xFF7452E0;
 
             CARD_HI_LINE = 0x22000000;
             LAMP_HALO_ON = 0x1FD62B76;
@@ -185,9 +192,110 @@ public final class Ui {
     }
 
     /** 替换颜色 alpha（0–255），保留 RGB。 */
+    private static final java.util.WeakHashMap<Dialog, Boolean> BLUR_DIALOGS =
+            new java.util.WeakHashMap<Dialog, Boolean>();
+    private static final java.util.WeakHashMap<Activity, Integer> BLUR_COUNTS =
+            new java.util.WeakHashMap<Activity, Integer>();
+    private static final java.util.WeakHashMap<Activity, View> BLUR_TARGETS =
+            new java.util.WeakHashMap<Activity, View>();
+
+    /** All dialogs share the same frosted fill plus real backdrop blur and a full-screen blurred backdrop. */
+    public static void applyDialogBlur(final Dialog dialog) {
+        if (dialog == null || Build.VERSION.SDK_INT < 31) return;
+        if (BLUR_DIALOGS.containsKey(dialog)) return;
+        BLUR_DIALOGS.put(dialog, Boolean.TRUE);
+        Window window = dialog.getWindow();
+        if (window == null) return;
+        final float density = dialog.getContext().getResources().getDisplayMetrics().density;
+        try {
+            window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+            WindowManager.LayoutParams lp = window.getAttributes();
+            int radius = Math.max(1, Math.round(30f * density));
+            try { lp.setBlurBehindRadius(radius); } catch (Throwable ignored) { }
+            window.setAttributes(lp);
+            window.setBackgroundBlurRadius(radius);
+        } catch (Throwable ignored) {
+            // Some limited ROMs refuse window blur; the frosted fill still works.
+        }
+        final Activity activity = ownerActivity(dialog);
+        if (activity == null) return;
+        View target = null;
+        try {
+            target = activity.getWindow().getDecorView().findViewById(android.R.id.content);
+        } catch (Throwable ignored) { }
+        if (target == null) return;
+        Integer count = BLUR_COUNTS.get(activity);
+        int n = count == null ? 0 : count.intValue();
+        if (n <= 0) {
+            try {
+                View decor = activity.getWindow().getDecorView();
+                decor.setRenderEffect(RenderEffect.createBlurEffect(
+                        Math.max(1f, 26f * density), Math.max(1f, 26f * density),
+                        Shader.TileMode.CLAMP));
+                BLUR_TARGETS.put(activity, decor);
+            } catch (Throwable ignored) { }
+        }
+        BLUR_COUNTS.put(activity, Integer.valueOf(n + 1));
+        final View dialogDecor = window.getDecorView();
+        final WeakHashMapDone done = new WeakHashMapDone();
+        dialogDecor.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) { }
+            @Override public void onViewDetachedFromWindow(View v) {
+                if (done.value) return;
+                done.value = true;
+                v.removeOnAttachStateChangeListener(this);
+                releaseBlur(activity);
+            }
+        });
+    }
+
+    private static final class WeakHashMapDone {
+        boolean value;
+    }
+
+    private static Activity ownerActivity(Dialog dialog) {
+        try {
+            Activity owner = dialog.getOwnerActivity();
+            if (owner != null) return owner;
+        } catch (Throwable ignored) { }
+        Context context = dialog.getContext();
+        while (context instanceof ContextWrapper) {
+            if (context instanceof Activity) return (Activity) context;
+            context = ((ContextWrapper) context).getBaseContext();
+        }
+        return null;
+    }
+
+    private static void releaseBlur(Activity activity) {
+        if (activity == null) return;
+        Integer count = BLUR_COUNTS.get(activity);
+        int n = count == null ? 0 : count.intValue();
+        if (n > 1) {
+            BLUR_COUNTS.put(activity, Integer.valueOf(n - 1));
+            return;
+        }
+        BLUR_COUNTS.remove(activity);
+        View decor = BLUR_TARGETS.remove(activity);
+        if (decor != null) {
+            try { decor.setRenderEffect(null); } catch (Throwable ignored) { }
+        }
+    }
+
     public static int alpha(int color, int alpha) {
         int a = Math.max(0, Math.min(255, alpha));
         return (color & 0x00FFFFFF) | (a << 24);
+    }
+
+    public static int mix(int from, int to, float t) {
+        float k = Math.max(0f, Math.min(1f, t));
+        int a = Math.round(((from >>> 24) & 0xff) + (((to >>> 24) & 0xff) - ((from >>> 24) & 0xff)) * k);
+        int r = Math.round(((from >>> 16) & 0xff) + (((to >>> 16) & 0xff) - ((from >>> 16) & 0xff)) * k);
+        int g = Math.round(((from >>> 8) & 0xff) + (((to >>> 8) & 0xff) - ((from >>> 8) & 0xff)) * k);
+        int b = Math.round((from & 0xff) + ((to & 0xff) - (from & 0xff)) * k);
+        return (Math.max(0, Math.min(255, a)) << 24)
+                | (Math.max(0, Math.min(255, r)) << 16)
+                | (Math.max(0, Math.min(255, g)) << 8)
+                | Math.max(0, Math.min(255, b));
     }
 
     public int dp(float v) {
@@ -212,13 +320,14 @@ public final class Ui {
     }
 
     public TextView label(String s) {
-        TextView t = text(s, 15f, TEXT);
+        TextView t = text(s, 17f, TEXT);
         t.setTypeface(MEDIUM);
+        t.setLetterSpacing(-0.01f);
         return t;
     }
 
     public TextView sub(String s) {
-        return text(s, 12.5f, SUB);
+        return text(s, 13f, SUB);
     }
 
     /** 小写字母间距宽一点的分区标题，官方那种调调。 */
@@ -273,6 +382,46 @@ public final class Ui {
         return g;
     }
 
+    /** 手机预览卡的旧样式；刻意与全局新卡片分离，保住用户圈出的手机主体。 */
+    public GradientDrawable previewCardBg() {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(dark ? 0xFF111114 : 0xFFFFFFFF);
+        g.setCornerRadius(dp(26));
+        g.setStroke(dp(1), dark ? 0x14FFFFFF : 0x14000000);
+        return g;
+    }
+
+    /** 新卡片：半透明白/黑玻璃 + 很细的粉紫青虹彩边 + 内柔光。 */
+    public Drawable glassCardBg() {
+        int top = dark ? 0xD918181B : 0xD9FFFFFF;
+        int bottom = dark ? 0xC8101012 : 0xC8EEF4FF;
+        int rim = dark ? 0x66 : 0x3D;
+        // No rim stroke: a border drawn over the fill cuts into the rounded corners.
+        return new GlassDrawable(dp(30), top, bottom, null, 0f, false);
+    }
+
+    public Drawable glassChipBg(boolean primary) {
+        int top;
+        int bottom;
+        int rim;
+        if (primary) {
+            top = dark ? 0xFFF5F5F7 : 0xFF1C1C1F;
+            bottom = dark ? 0xFFE4E4EA : 0xFF08080A;
+            rim = 0xD0;
+        } else {
+            top = dark ? 0xD9222226 : 0xD9FFFFFF;
+            bottom = dark ? 0xC81B1B1E : 0xC8EFF2FC;
+            rim = dark ? 0x4E : 0x40;
+        }
+        return new GlassDrawable(dp(primary ? 26 : 24), top, bottom, null, 0f, false);
+    }
+
+    public Drawable glassPillBg() {
+        int top = dark ? 0xE6343438 : 0xE6FFFFFF;
+        int bottom = dark ? 0xD52A2A2E : 0xD3F3F3F9;
+        return new GlassDrawable(dp(21), top, bottom, null, 0f, false);
+    }
+
     public GradientDrawable cardBgHi() {
         GradientDrawable g = new GradientDrawable();
         g.setColor(CARD_HI);
@@ -285,8 +434,8 @@ public final class Ui {
     public LinearLayout card() {
         LinearLayout l = new LinearLayout(ctx);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setBackground(cardBg());
-        l.setPadding(dp(18), dp(16), dp(18), dp(16));
+        l.setBackground(glassCardBg());
+        l.setPadding(dp(22), dp(20), dp(22), dp(20));
         return l;
     }
 
@@ -336,7 +485,7 @@ public final class Ui {
         s.setMax(max);
         s.setProgress(progress);
 
-        int h = dp(6);
+        int h = dp(4);
         GradientDrawable track = new GradientDrawable();
         track.setCornerRadius(h);
         track.setColor(SEEK_TRACK);
@@ -353,11 +502,11 @@ public final class Ui {
 
         // thumb 必须自己带 intrinsic size，SeekBar 靠它量把手；
         // 之前用 LayerDrawable（没有 intrinsic）所以把手整根没画出来。
-        int t = dp(26);
+        int t = dp(24);
         GradientDrawable thumb = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFFFFFFFF, 0xFFF2E8FB});
         thumb.setShape(GradientDrawable.OVAL);
-        thumb.setStroke(dp(2.6f), PINK);
+        thumb.setStroke(dp(1.5f), alpha(PINK, 0xB0));
         thumb.setSize(t, t);
         s.setThumb(thumb);
         s.setThumbOffset(t / 2);
@@ -428,23 +577,20 @@ public final class Ui {
     }
 
     /** 通用胶囊按钮。 */
+    public void styleChip(TextView t, boolean primary) {
+        t.setBackground(glassChipBg(primary));
+        if (primary) t.setTextColor(dark ? 0xFF1D1D1F : 0xFFFFFFFF);
+        else t.setTextColor(TEXT);
+    }
+
     public TextView chip(String s, boolean primary) {
-        TextView t = text(s, 13.5f, primary ? 0xFFFFFFFF : TEXT);
+        TextView t = text(s, 13.5f, primary
+                ? (dark ? 0xFF1D1D1F : 0xFFFFFFFF) : TEXT);
         t.setGravity(Gravity.CENTER);
         t.setTypeface(MEDIUM);
         t.setPadding(dp(16), 0, dp(16), 0);
-        if (primary) {
-            GradientDrawable g = new GradientDrawable(
-                    GradientDrawable.Orientation.LEFT_RIGHT, new int[]{PINK, PURPLE});
-            g.setCornerRadius(dp(24));
-            t.setBackground(g);
-        } else {
-            GradientDrawable g = new GradientDrawable();
-            g.setColor(CARD_HI);
-            g.setCornerRadius(dp(24));
-            g.setStroke(dp(1), LINE);
-            t.setBackground(g);
-        }
+        styleChip(t, primary);
+        Fx.pressable(t, Haptics.LIGHT);
         return t;
     }
 }

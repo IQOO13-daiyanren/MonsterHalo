@@ -1,6 +1,7 @@
 package com.monsterhalo;
 
 import android.animation.ValueAnimator;
+import android.graphics.drawable.Drawable;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
@@ -30,15 +31,20 @@ public final class Fx {
     public static final int STYLE_CARD = 1;
     public static final int STYLE_SMALL = 2;
     public static final int STYLE_NONE = 3;
-    private static final float BUTTON_PRESS_SCALE = 1.14f;
-    private static final float CARD_PRESS_SCALE = 1.09f;
-    private static final float SMALL_PRESS_SCALE = 1.15f;
-    private static final float MIN_SAFE_SCALE = 0.80f;
-    private static final float MAX_SAFE_SCALE = 1.20f;
+    // Visible but tasteful: a quick compress plus glass-background transparency breath.
+    private static final float BUTTON_PRESS_SCALE = 0.87f;
+    private static final float CARD_PRESS_SCALE = 0.93f;
+    private static final float SMALL_PRESS_SCALE = 0.80f;
+    private static final float MIN_SAFE_SCALE = 0.76f;
+    private static final float MAX_SAFE_SCALE = 1.06f;
     private static final float PRESS_LIFT_Z = 8f;
     private static final java.util.WeakHashMap<View, Float> BASE_Z =
             new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<View, Runnable> Z_RESET =
+            new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<View, Integer> BG_ALPHA =
+            new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<View, ValueAnimator> BG_ANIM =
             new java.util.WeakHashMap<>();
 
     /** 按钮按下会放大到 1.14 倍；父容器不能再把超出部分裁回方框。 */
@@ -178,7 +184,7 @@ public final class Fx {
         a.start();
     }
 
-    /** 按下：交互式玻璃的按压是轻轻鼓起来，不是按瘪。 */
+    /** 按下：Apple 式轻微压缩，松手带一点阻尼回弹。 */
     public static void press(final View v) {
         press(v, STYLE_BUTTON);
     }
@@ -186,11 +192,14 @@ public final class Fx {
     public static void press(final View v, final int style) {
         if (style == STYLE_NONE) return;
         if (style == STYLE_CARD) {
-            springScale(v, v.getScaleX(), CARD_PRESS_SCALE, 550f, 35f);
+            springScale(v, v.getScaleX(), CARD_PRESS_SCALE, 820f, 36f);
+            animateBackground(v, 0.78f);
         } else if (style == STYLE_SMALL) {
-            springScale(v, v.getScaleX(), SMALL_PRESS_SCALE, 550f, 35f);
+            springScale(v, v.getScaleX(), SMALL_PRESS_SCALE, 820f, 36f);
+            animateBackground(v, 0.50f);
         } else {
-            springScale(v, v.getScaleX(), BUTTON_PRESS_SCALE, 550f, 35f);
+            springScale(v, v.getScaleX(), BUTTON_PRESS_SCALE, 820f, 36f);
+            animateBackground(v, 0.54f);
         }
     }
 
@@ -201,13 +210,69 @@ public final class Fx {
 
     public static void release(final View v, final int style) {
         if (style == STYLE_NONE) return;
-        if (style == STYLE_CARD) {
-            springScale(v, v.getScaleX(), 1f, 250f, 17f);
-        } else if (style == STYLE_SMALL) {
-            springScale(v, v.getScaleX(), 1f, 250f, 17f);
-        } else {
-            springScale(v, v.getScaleX(), 1f, 250f, 17f);
+        springScale(v, v.getScaleX(), 1f, 310f, 14f);
+        restoreBackground(v);
+    }
+
+    /** Short glass "breath": fade the background slightly while the button is held. */
+    private static void animateBackground(final View v, float factor) {
+        Drawable d = v.getBackground();
+        if (d == null) return;
+        ValueAnimator old = BG_ANIM.remove(v);
+        if (old != null) old.cancel();
+        Integer base = BG_ALPHA.get(v);
+        if (base == null) {
+            base = d.getAlpha();
+            BG_ALPHA.put(v, base);
         }
+        int target = Math.max(0, Math.min(255, Math.round(base * factor)));
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            d.setAlpha(target);
+            return;
+        }
+        final ValueAnimator a = ValueAnimator.ofInt(d.getAlpha(), target);
+        a.setDuration(90L);
+        a.setInterpolator(new DecelerateInterpolator(2f));
+        a.addUpdateListener(animation -> d.setAlpha((Integer) animation.getAnimatedValue()));
+        a.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator animation) {
+                if (BG_ANIM.get(v) == a) BG_ANIM.remove(v);
+            }
+        });
+        BG_ANIM.put(v, a);
+        a.start();
+    }
+
+    private static void restoreBackground(final View v) {
+        final Drawable d = v.getBackground();
+        final Integer base = BG_ALPHA.get(v);
+        if (d == null || base == null) return;
+        ValueAnimator old = BG_ANIM.remove(v);
+        if (old != null) old.cancel();
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            d.setAlpha(base);
+            BG_ALPHA.remove(v);
+            return;
+        }
+        final ValueAnimator a = ValueAnimator.ofInt(d.getAlpha(), base);
+        a.setDuration(200L);
+        a.setInterpolator(new DecelerateInterpolator(1.8f));
+        a.addUpdateListener(animation -> d.setAlpha((Integer) animation.getAnimatedValue()));
+        final boolean[] cancelled = {false};
+        a.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationCancel(android.animation.Animator animation) {
+                cancelled[0] = true;
+            }
+            @Override public void onAnimationEnd(android.animation.Animator animation) {
+                if (!cancelled[0] && BG_ANIM.get(v) == a) {
+                    if (v.getBackground() == d) d.setAlpha(base);
+                    BG_ANIM.remove(v);
+                    BG_ALPHA.remove(v);
+                }
+            }
+        });
+        BG_ANIM.put(v, a);
+        a.start();
     }
 
     /** 给一个可点击 View 接上按压回弹 + 触觉反馈；自己实现 OnTouch，返回 false 不抢点击。 */
@@ -223,15 +288,10 @@ public final class Fx {
                 if (a == MotionEvent.ACTION_DOWN) {
                     LONG_PRESSED.remove(view);
                     if (view.isEnabled()) {
-                        if (style != STYLE_NONE) {
-                            allowOverflow(view);
-                            liftForPress(view);
-                        }
                         press(view, style);
                     }
                 } else if (a == MotionEvent.ACTION_UP) {
                     release(view, style);
-                    if (style != STYLE_NONE) settleAfterRelease(view);
                     Boolean longPressed = LONG_PRESSED.remove(view);
                     if (view.isEnabled()) {
                         float x = e.getX(), y = e.getY();
@@ -243,7 +303,6 @@ public final class Fx {
                     }
                 } else if (a == MotionEvent.ACTION_CANCEL) {
                     release(view, style);
-                    if (style != STYLE_NONE) settleAfterRelease(view);
                     LONG_PRESSED.remove(view);
                 }
                 return false;
@@ -256,9 +315,9 @@ public final class Fx {
         LONG_PRESSED.put(v, Boolean.TRUE);
     }
 
-    /** 点一下的「弹跳」反馈。 */
+    /** 点一下的轻微「弹跳」反馈。 */
     public static void pop(final View v) {
-        springScale(v, v.getScaleX(), 1.14f, 640f, 21f);
+        springScale(v, v.getScaleX(), 1.04f, 640f, 21f);
         v.postDelayed(() -> {
             if (v.isAttachedToWindow() && RUNNING.get(v) != null) {
                 springScale(v, v.getScaleX(), 1f, 430f, 25f);

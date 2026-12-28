@@ -26,11 +26,7 @@ final class ModeChooser {
     static AlertDialog show(final Activity activity, boolean allowCancel, final OnMode cb) {
         AlertDialog.Builder b = new AlertDialog.Builder(activity)
                 .setTitle(Lang.tr("是否使用 Root？"))
-                .setMessage(Lang.tr("是：Root 完整模式\n")
-                        + Lang.tr("用 root 执行器直驱后盖灯光，支持 Type 0–6、逐灯时序、多段和充电灯效。\n\n")
-                        + Lang.tr("否：免 root（Binder）\n")
-                        + Lang.tr("不申请 root，直接调用系统后置光效服务。支持 17 个内置光效（含 10 个固定配色）、四灯颜色、亮度、速度、循环/持续循环和 1–8 段自制光效模板。\n\n")
-                        + Lang.tr("选择会记住，之后可在「设置」里随时更改。切换路线时会先关闭另一条路线的灯光。"))
+                .setMessage(Lang.tr("Root 完整模式：\n4 套引擎、逐灯时序、多段编排、充电灯效、自定义 Plus/Ultra、官方场景接管。\n\n免 root（Binder）：\n17 个内置光效、四灯颜色、亮度/速度/循环、1–8 段自制模板，无需 root。"))
                 .setPositiveButton(Lang.tr("是，Root"), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int which) {
                         if (cb != null) cb.onMode(ModeStore.ROOT);
@@ -48,6 +44,7 @@ final class ModeChooser {
         Window w = dialog.getWindow();
         if (w != null) w.setWindowAnimations(R.style.MonsterDialogAnim);
         dialog.show();
+        Ui.applyDialogBlur(dialog);
 
         // 跟根模式里的对话框一样补上按压缩放和触觉反馈。
         int[] ids = {AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE,

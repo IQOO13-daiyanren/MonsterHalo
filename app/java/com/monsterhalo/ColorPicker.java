@@ -9,6 +9,8 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.SystemClock;
 import android.view.Gravity;
+import android.view.Window;
+import android.view.WindowManager;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
@@ -20,6 +22,7 @@ public class ColorPicker extends Dialog {
     public interface OnPick { void onPick(int color); }
     public interface OnOff { void onOff(); }
 
+    private final Ui ui;
     private final HueWheel wheel;
     private final TextView preview;
     private int curColor;
@@ -28,22 +31,19 @@ public class ColorPicker extends Dialog {
     private final float[] hsvScratch = new float[3];
 
     public ColorPicker(Context ctx, int initial, boolean lampOff, OnPick cb, OnOff offCb) {
-        super(ctx, Ui.isDark()
-                ? android.R.style.Theme_Material_NoActionBar
-                : android.R.style.Theme_Material_Light_NoActionBar);
+        super(ctx, R.style.Theme_MonsterHalo_DialogPanel);
+        ui = new Ui(ctx);
         curColor = initial;
-        setTitle(Lang.tr("调色盘"));
 
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(24), dp(32), dp(24), dp(32));
-        root.setBackgroundColor(Ui.DIALOG_BG);
+        root.setPadding(dp(24), dp(28), dp(24), dp(28));
+        root.setBackground(null);
 
-        TextView title = new TextView(ctx);
-        title.setText(Lang.tr("调色盘"));
-        title.setTextColor(Ui.TEXT);
-        title.setTextSize(20);
-        title.setTypeface(null, 1);
+        TextView title = ui.text(Lang.tr("调色盘"), 24f, Ui.TEXT);
+        title.setTypeface(Ui.BLACK);
+        title.setLetterSpacing(-0.025f);
+        Ui.gradient(title, new int[]{Ui.PINK, Ui.PURPLE, Ui.CYAN});
         root.addView(title);
 
         preview = new TextView(ctx);
@@ -72,17 +72,11 @@ public class ColorPicker extends Dialog {
             setPreview(curColor);
         });
 
-        TextView valLabel = new TextView(ctx);
-        valLabel.setText(Lang.tr("明度 ") + currentVal[0] + "%");
-        valLabel.setTextColor(Ui.SUB);
-        valLabel.setTextSize(12);
+        TextView valLabel = ui.text(Lang.tr("明度 ") + currentVal[0] + "%", 12f, Ui.SUB);
         valLabel.setPadding(0, dp(12), 0, 0);
         root.addView(valLabel);
 
-        SeekBar valBar = new SeekBar(ctx);
-        valBar.setContentDescription(Lang.tr("明度"));
-        valBar.setMax(95);
-        valBar.setProgress(currentVal[0] - 5);
+        SeekBar valBar = ui.slider(95, currentVal[0] - 5, Lang.tr("明度"));
         if (Build.VERSION.SDK_INT >= 30) {
             valBar.setStateDescription(Lang.tr("明度 ") + currentVal[0] + "%");
         }
@@ -112,16 +106,10 @@ public class ColorPicker extends Dialog {
         // Binder 模式暂不支持逐灯关闭（官方 JSON 的 ledMask 尚未验证），
         // 没有回调时直接不展示这个按钮，避免出现按了没反应的假功能。
         if (offCb != null) {
-            TextView offBtn = new TextView(ctx);
-            offBtn.setText(lampOff ? Lang.tr("打开此灯") : Lang.tr("关闭此灯"));
+            TextView offBtn = ui.chip(lampOff ? Lang.tr("打开此灯") : Lang.tr("关闭此灯"), false);
             offBtn.setTextColor(lampOff ? Ui.PINK : Ui.TEXT);
             offBtn.setTextSize(15);
             offBtn.setGravity(Gravity.CENTER);
-            GradientDrawable offBg = new GradientDrawable();
-            offBg.setColor(Ui.CARD_HI);
-            offBg.setCornerRadius(dp(12));
-            offBg.setStroke(dp(1), Ui.LINE);
-            offBtn.setBackground(offBg);
             LinearLayout.LayoutParams offLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
             offLp.topMargin = dp(10);
@@ -140,8 +128,7 @@ public class ColorPicker extends Dialog {
         blp.topMargin = dp(16);
         root.addView(btnRow, blp);
 
-        TextView cancel = new TextView(ctx);
-        cancel.setText(Lang.tr("取消"));
+        TextView cancel = ui.chip(Lang.tr("取消"), false);
         cancel.setTextColor(Ui.SUB);
         cancel.setTextSize(15);
         cancel.setGravity(Gravity.CENTER);
@@ -151,13 +138,9 @@ public class ColorPicker extends Dialog {
         cancel.setOnClickListener(v -> dismiss());
         Fx.pressable(cancel, Haptics.LIGHT);
 
-        TextView ok = new TextView(ctx);
-        ok.setText(Lang.tr("确定"));
-        ok.setTextColor(Color.WHITE);
+        TextView ok = ui.chip(Lang.tr("确定"), true);
         ok.setTextSize(15);
-        ok.setTypeface(null, 1);
         ok.setGravity(Gravity.CENTER);
-        ok.setBackground(round(Ui.PINK, dp(12)));
         LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(0, dp(52), 1f);
         olp.leftMargin = dp(8);
         btnRow.addView(ok, olp);
@@ -168,14 +151,25 @@ public class ColorPicker extends Dialog {
         });
 
         setContentView(root);
-        if (getWindow() != null) {
-            getWindow().setWindowAnimations(R.style.MonsterDialogAnim);
+        Window w = getWindow();
+        if (w != null) {
+            w.setWindowAnimations(R.style.MonsterDialogAnim);
+            int sw = ctx.getResources().getDisplayMetrics().widthPixels;
+            int sh = ctx.getResources().getDisplayMetrics().heightPixels;
+            w.setLayout((int) (sw * 0.92f), (int) (sh * 0.82f));
         }
+    }
+
+    @Override
+    public void show() {
+        super.show();
+        Ui.applyDialogBlur(this);
     }
 
     private void setPreview(int c) {
         if (previewBg == null) {
             previewBg = round(c, dp(14));
+            previewBg.setStroke(dp(1), Ui.LINE);
             preview.setBackground(previewBg);
         } else {
             previewBg.setColor(c);

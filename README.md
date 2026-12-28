@@ -7,7 +7,18 @@ iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。**V26.0 起有两条
 
 首次启动选择一次，之后可在「设置」里切换；切换路线时会先关闭另一条路线的灯光。**Root 不再是使用全部功能的硬门槛**，但如果要底层 Type、逐灯时序、充电灯效和「自定义 Ultra！」等 Root 能力，仍需要 root。
 
-当前版本：**V26.2**（versionName `26.2`，versionCode **288**），内置执行器 **26.0**（本次未改执行器）。包名 `com.monsterhalo.pub`；v21.17 起更换包名和签名，旧包名版本不能覆盖安装，旧配置也不会迁移。源码、测试和构建脚本全部开源（MIT）。
+当前版本：**V27.0**（versionName `27.0`，versionCode **307**），内置执行器 **26.0**（本次未改执行器）。包名 `com.monsterhalo.pub`；v21.17 起更换包名和签名，旧包名版本不能覆盖安装，旧配置也不会迁移。源码、测试和构建脚本全部开源（MIT）。
+
+## V27.0 更新
+
+- **界面彻底翻新**：Root 路线改成「光环 / 更多」两页，控制与灯效放在同一页；Binder 路线单页化，不再有空的「更多」页。
+- **手机预览重做**：浅色机身为银白渐变，深色保持深色；去掉白卡外框，手机直接悬浮在彩色 Aurora 渐变背景上。
+- **弹窗统一磨砂**：所有 AlertDialog、调色盘、模式选择、路线切换弹窗都改成更不透明的玻璃底，并开启系统级背景模糊；Android 12 以下自动回退。
+- **动效重做**：欢迎页约 3.3 秒分层弹簧入场（顶部导航 → Hero → 预览 → 主控卡 → 效果卡），按钮和卡片有按压缩放、回弹、玻璃呼吸与触觉反馈。
+- **Root 操作简化**：官方灯效只显示 4 套真实引擎（常亮 / 单色呼吸 / 跑马 / 流光），移除 Type 7–10 与重复的 Type 2/3/5；自定义 Plus / Ultra 移进「更多」，保存后自动回到光环页并滚到效果区。
+- **安全面板**：原「高级参数」更名为「安全」，删除与效果速度重复的周期微调、与 Ultra 偏移重复的 u18 叠加；保留停止执行器、本地体检包、版本/执行器协议信息。
+- **版本**：App 27.0 / versionCode 307，内置执行器仍为 26.0（未改执行器）；权限仍为 5 项，没有 `INTERNET`。
+- **测试**：halo logic `688`、binder logic `165`、C prefs/runtime 全部通过；本地签名构建和资产校验通过。
 
 ## V26.2 更新
 
@@ -98,7 +109,7 @@ Root 执行器读取 SharedPreferences、`/dev/vlight`、`/sys/class/leds/aw22xx
 ## 已知限制
 
 - 底层 Type 7–10（官方 WorkMode 的 FLASH、FLASH_CYCLE、LASER、LASER_CYCLE）在当前控制链路里不可用；自定义 Ultra 已合并为 4 个有效类型。
-- 免 root 路线只使用官方 JSON 能表达的 strobe / marquee（四色呼吸用 marquee/pulse）与四灯颜色/参数；不支持 Root 的 Type 0–6、充电档位、逐灯关闭等能力。
+- 免 root 路线只使用官方 JSON 能表达的 strobe / marquee（四色呼吸用 marquee/pulse）与四灯颜色/参数；不支持 Root 的 4 套引擎、充电档位、逐灯关闭等能力。
 - iQOO 15（V2505A）只在海外 OOS6 全量包上做过静态反推，**理论可行但未在任何 iQOO 15 真机验证**，不能视为已支持；Root 路线仍保留该机型的 312 字节静态档位并在启动时提示“未经真机”。
 - App 里的光环预览是界面示意，不读取硬件状态；四灯相邻区域存在硬件导光漏光混色，软件无法彻底压黑。
 - 整个项目仍处于持续真机验证阶段；v26.0 新增的双路线、Binder 自定义模板、Ultra 类型/控制值改动和按钮裁切修复已通过本地 C/Java 回归与签名构建，最终以真机使用为准。详细状态见 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)。
@@ -127,3 +138,15 @@ The app UI can be switched to full English: **Settings → Language → English*
 ## 许可证
 
 MIT License，见 [LICENSE](LICENSE)。
+
+
+## UI 组件灵感
+
+本项目的界面、布局与动效参考了以下公开组件/设计资源；仅作设计灵感，没有复制其源码，也不是本 App 的运行时依赖（各项目许可以其仓库/站点为准）：
+
+- [React Bits](https://reactbits.dev/)：Aurora、Gradient Text、Spotlight 等
+- [Aceternity UI](https://ui.aceternity.com/)：Animated Tabs、Bento Grid、Glow Card 等
+- [Motion Primitives](https://motion-primitives.com/)：微交互与弹簧动效
+- [Cult UI](https://www.cult-ui.com/)：创意交互组件
+- [Animate UI](https://animate-ui.com/)：动画组件与基础控件
+- [Libraries.dev](https://libraries.dev/)：UI 动效与交互库索引

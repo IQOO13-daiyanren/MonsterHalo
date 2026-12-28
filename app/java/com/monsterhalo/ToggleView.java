@@ -10,6 +10,7 @@ import android.graphics.Shader;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.animation.PathInterpolator;
 
 /**
  * 自绘开关：开=粉紫渐变胶囊，关=深灰胶囊，拇指白圆带投影，
@@ -66,7 +67,8 @@ public class ToggleView extends View {
     private void animateTo(float to) {
         if (anim != null) anim.cancel();
         anim = ValueAnimator.ofFloat(k, to);
-        anim.setDuration(220);
+        anim.setDuration(260);
+        anim.setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f));
         anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override
             public void onAnimationUpdate(ValueAnimator a) {

@@ -88,6 +88,8 @@ public class MainActivity extends Activity {
 
     // ---- 模式表 ----
     private static final int[] EFF_MODE = StageCodec.PRESET_MODES;
+    /** The four engine families that actually do something in the driver. */
+    private static final int[] ENGINE_TYPES = {0, 1, 4, 6};
     private static final String[] EFF_NAME = {
             "常亮", "呼吸", "脉冲", "闪烁", "流光", "跑马",
             "频闪", "追逐", "双闪", "方波", "彗星", "交替",
@@ -111,10 +113,7 @@ public class MainActivity extends Activity {
     // 颜色区显示顺序：前两颗的球互换，编号仍按从左到右 1、2、3、4。
     private static final int[] LAMP_DISPLAY_ORDER = {1, 0, 2, 3};
     // App 里默认叫 Type 0…Type 10，名字可自定义；编号原样下发。
-    private final String[] workModeNames = {
-            "Type 0", "Type 1", "Type 2", "Type 3", "Type 4", "Type 5",
-            "Type 6", "Type 7", "Type 8", "Type 9", "Type 10"
-    };
+    private final String[] workModeNames = new String[11];
     // 预设模块可以起别名；没有别名时仍用 EFF_NAME。
     private final String[] presetNames = new String[32];
     // 用户自制光效（mode 32–39）：名字 + 四灯 [亮起,保持,熄灭,等待,相位偏移] 百分比。
@@ -179,8 +178,7 @@ public class MainActivity extends Activity {
     private TextView retrySave;
     private final List<Dialog> activeDialogs = new ArrayList<Dialog>();
     private Map<String, Object> loadedPrefs;
-    private SeekBar speedSlider, advancedSpeedSlider, brightSlider;
-    private TextView advancedPeriodValue;
+    private SeekBar speedSlider, brightSlider;
     private boolean syncingPeriod;
     private final List<Stage> stages = new ArrayList<Stage>();
     private String appVersionLabel;
@@ -211,23 +209,35 @@ public class MainActivity extends Activity {
     private LinearLayout stageBar;
     private LinearLayout advPanel;
     private LinearLayout contentRoot;
+    private FrameLayout pageHost;
+    private LinearLayout pageControl;
+    private LinearLayout pageTools;
+    private final View[] pageViews = new View[2];
+    private final TextView[] pageTabs = new TextView[2];
+    private FrameLayout pageTabTrack;
+    private View pageTabThumb;
+    private ValueAnimator pageTabAnim;
+    private int currentPage = 0;
     private View entranceHeader;
     private View entrancePreviewCard;
     private View entrancePowerCard;
     private View entranceModeCard;
     private View entranceEffectCard;
     private View entranceStageCard;
-    private TextView brandTitle;
+    private View brandTitle;
     private TextView brandSubtitle;
     private View brandStatusChip;
-    private LinearLayout modeAlwaysRow;
-    private LinearLayout modeFollowRow;
-    private TextView modeAlwaysMark;
-    private TextView modeFollowMark;
+    private TextView modeAlwaysSeg;
+    private TextView modeFollowSeg;
+    private TextView modeDescription;
+    private FrameLayout modeTrack;
+    private View modeThumb;
+    private ValueAnimator modeThumbAnim;
     private final List<EntranceChild> effectEntranceChildren =
             new ArrayList<EntranceChild>();
     private final List<EntranceChild> stageEntranceChildren =
             new ArrayList<EntranceChild>();
+    private final List<ViewGroup> entranceClipGroups = new ArrayList<ViewGroup>();
     private ViewTreeObserver.OnPreDrawListener entrancePreDraw;
     private boolean entranceRunning;
     private Runnable entranceEnd;
@@ -240,13 +250,13 @@ public class MainActivity extends Activity {
     private GradientDrawable moduleDragTrashBg;
     private boolean moduleDragOverTrash;
     private static final Interpolator ENTRANCE_HEADER_SPRING =
-            new SpringInterpolator(0.68f, 0.9f);
+            new SpringInterpolator(0.48f, 1.15f);
     private static final Interpolator ENTRANCE_PREVIEW_SPRING =
-            new SpringInterpolator(0.52f, 1.0f);
+            new SpringInterpolator(0.42f, 1.28f);
     private static final Interpolator ENTRANCE_PREVIEW_RECOVER =
-            new SpringInterpolator(0.58f, 0.85f);
+            new SpringInterpolator(0.46f, 1.12f);
     private static final Interpolator ENTRANCE_CARD_SPRING =
-            new SpringInterpolator(0.62f, 0.95f);
+            new SpringInterpolator(0.50f, 1.18f);
     private static final Interpolator ENTRANCE_DETAIL_INTERPOLATOR =
             new DecelerateInterpolator(1.6f);
     private TextView speedVal;
@@ -387,6 +397,10 @@ public class MainActivity extends Activity {
             finishChargeEffectEdit(false);
             return;
         }
+        if (currentPage != 0) {
+            selectPage(0, true);
+            return;
+        }
         super.onBackPressed();
     }
 
@@ -432,6 +446,7 @@ public class MainActivity extends Activity {
             w.getDecorView().addOnAttachStateChangeListener(
                     new View.OnAttachStateChangeListener() {
                         @Override public void onViewAttachedToWindow(View v) {
+                            Ui.applyDialogBlur(d);
                         }
 
                         @Override public void onViewDetachedFromWindow(View v) {
@@ -639,15 +654,16 @@ public class MainActivity extends Activity {
     private void buildUi() {
         advancedBuilt = false;
         versionInfoText = null;
-        advancedSpeedSlider = null;
-        advancedPeriodValue = null;
         stopBtn = null;
         packBtn = null;
         settingsBtn = null;
         dotBg = null;
         lastDotColor = Integer.MIN_VALUE;
+
         ScrollView sv = new ScrollView(this);
         mainScroll = sv;
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setFillViewport(false);
         sv.setOnScrollChangeListener(new View.OnScrollChangeListener() {
             @Override
             public void onScrollChange(View v, int scrollX, int scrollY,
@@ -661,46 +677,80 @@ public class MainActivity extends Activity {
                 updatePreviewAnimation();
             }
         });
-        sv.setBackgroundColor(Ui.BG);
-        sv.setVerticalScrollBarEnabled(false);
-        sv.setFillViewport(false);
-        if (Build.VERSION.SDK_INT >= 35) {
-            // Android 15+ 的 targetSdk 35+ 会强制 edge-to-edge，自己把状态栏/导航栏让出来。
-            sv.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
-                @Override
-                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-                    Insets bars = insets.getInsets(
-                            WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                    v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-                    return insets;
-                }
-            });
-        }
-
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(ui.dp(18), ui.dp(30), ui.dp(18), ui.dp(36));
-        sv.addView(root, new ViewGroup.LayoutParams(-1, -2));
-        contentRoot = root;
 
         if (chargeEditActive) {
-            buildChargeEditorUi(root);
+            sv.setBackground(new AuroraBackground());
+            if (Build.VERSION.SDK_INT >= 35) {
+                sv.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                    @Override
+                    public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                        Insets bars = insets.getInsets(
+                                WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                        v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                        return insets;
+                    }
+                });
+            }
+            LinearLayout chargeRoot = new LinearLayout(this);
+            chargeRoot.setOrientation(LinearLayout.VERTICAL);
+            chargeRoot.setPadding(ui.dp(18), ui.dp(30), ui.dp(18), ui.dp(36));
+            sv.addView(chargeRoot, new ViewGroup.LayoutParams(-1, -2));
+            contentRoot = chargeRoot;
+            buildChargeEditorUi(chargeRoot);
             setContentView(sv);
             refreshState();
             return;
         }
 
+        // 27 front-end: fixed segmented page switch. The long card list is split into
+        // Control / Effects / Tools, so every page stays short and focused.
+        LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setBackground(new AuroraBackground());
+
+        final LinearLayout topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setPadding(ui.dp(18), ui.dp(12), ui.dp(18), ui.dp(6));
+        buildPageTabs(topBar);
+
+        shell.addView(topBar, new LinearLayout.LayoutParams(-1, -2));
+        shell.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        if (Build.VERSION.SDK_INT >= 35) {
+            shell.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override
+                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                    Insets bars = insets.getInsets(
+                            WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                    topBar.setPadding(ui.dp(18) + bars.left, ui.dp(12) + bars.top,
+                            ui.dp(18) + bars.right, ui.dp(6));
+                    mainScroll.setPadding(bars.left, 0, bars.right, bars.bottom);
+                    return insets;
+                }
+            });
+        }
+
+        pageHost = new FrameLayout(this);
+        sv.addView(pageHost, new ViewGroup.LayoutParams(-1, -2));
+
+        pageControl = newPage();
+        pageTools = newPage();
+        pageViews[0] = pageControl;
+        pageViews[1] = pageTools;
+
+        // ---- Page 0: control / preview -------------------------------------
         entranceHeader = header();
-        root.addView(entranceHeader, ui.lp(-1, -2, 0, 18));
+        pageControl.addView(entranceHeader, ui.lp(-1, -2, 0, 18));
         retrySave = ui.chip(Lang.tr("设置未保存 · 点此重试"), false);
         retrySave.setTextColor(Ui.WARN);
         retrySave.setOnClickListener(v -> retrySaveNow());
         attachTap(retrySave, Haptics.LIGHT);
-        root.addView(retrySave, ui.lp(-1, ui.dp(44), 0, 8));
+        pageControl.addView(retrySave, ui.lp(-1, ui.dp(44), 0, 8));
         updateSaveWarning();
 
         redeployBtn = ui.chip(Lang.tr("重装 / 重启执行器"), true);
-        redeployBtn.setTextSize(13f);
+        redeployBtn.setTextSize(14f);
         redeployBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -708,40 +758,30 @@ public class MainActivity extends Activity {
             }
         });
         attachTap(redeployBtn, Haptics.MEDIUM);
-        LinearLayout topActions = new LinearLayout(this);
-        topActions.setOrientation(LinearLayout.HORIZONTAL);
-        topActions.addView(redeployBtn,
-                new LinearLayout.LayoutParams(0, ui.dp(48), 1f));
-        settingsBtn = ui.chip(Lang.tr("设置"), false);
-        settingsBtn.setTextSize(13f);
-        settingsBtn.setContentDescription(Lang.tr("设置，更改控制方式"));
-        settingsBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                startActivity(new Intent(MainActivity.this, SettingsActivity.class));
-            }
-        });
-        attachTap(settingsBtn, Haptics.MEDIUM);
-        LinearLayout.LayoutParams settingsLp =
-                new LinearLayout.LayoutParams(ui.dp(86), ui.dp(48));
-        settingsLp.leftMargin = ui.dp(8);
-        topActions.addView(settingsBtn, settingsLp);
-        root.addView(topActions, ui.lp(-1, ui.dp(48), 0, 10));
+        pageControl.addView(redeployBtn, ui.lp(-1, ui.dp(52), 0, 12));
 
-        root.addView(connectBar(), ui.lp(-1, -2, 0, 10));
+        pageControl.addView(connectBar(), ui.lp(-1, -2, 0, 10));
         entrancePreviewCard = previewCard();
-        root.addView(entrancePreviewCard, ui.lp(-1, -2, 0, 8));
+        pageControl.addView(entrancePreviewCard, ui.lp(-1, -2, 0, 8));
         previewCap = ui.text("", 12f, Ui.SUB);
         previewCap.setGravity(Gravity.CENTER);
-        root.addView(previewCap, ui.lp(-1, -2, 0, 12));
+        pageControl.addView(previewCap, ui.lp(-1, -2, 0, 12));
         entrancePowerCard = powerCard();
-        root.addView(entrancePowerCard, ui.lp(-1, -2, 0, 12));
+        pageControl.addView(entrancePowerCard, ui.lp(-1, -2, 0, 12));
         entranceModeCard = modeCard();
-        root.addView(entranceModeCard, ui.lp(-1, -2, 0, 12));
+        pageControl.addView(entranceModeCard, ui.lp(-1, -2, 0, 12));
+        // Control and effects belong together; they stay on the same page.
         entranceEffectCard = effectCard();
-        root.addView(entranceEffectCard, ui.lp(-1, -2, 0, 12));
+        pageControl.addView(entranceEffectCard, ui.lp(-1, -2, 0, 12));
         entranceStageCard = stageCard();
-        root.addView(entranceStageCard, ui.lp(-1, -2, 0, 12));
-        root.addView(chargeCard(), ui.lp(-1, -2, 0, 12));
+        pageControl.addView(entranceStageCard, ui.lp(-1, -2, 0, 0));
+
+        // ---- Page 1: tools ---------------------------------------------------
+        pageTools.addView(pageHero(Lang.tr("更多"), Lang.tr("充电、试听与高级设置")),
+                ui.lp(-1, -2, 0, 18));
+        addCustomEffectButtons(pageTools);
+
+        pageTools.addView(chargeCard(), ui.lp(-1, -2, 0, 12));
 
         tourBtn = ui.chip(tourRunning ? Lang.tr("停止试听") : Lang.tr("试听全部效果"), false);
         if (tourRunning) styleChip(tourBtn, true);
@@ -752,9 +792,9 @@ public class MainActivity extends Activity {
             }
         });
         attachTap(tourBtn, Haptics.MEDIUM);
-        root.addView(tourBtn, ui.lp(-1, ui.dp(50), 0, 10));
+        pageTools.addView(tourBtn, ui.lp(-1, ui.dp(50), 0, 14));
 
-        advToggle = ui.chip(advOpen ? Lang.tr("高级参数  ⌄") : Lang.tr("高级参数  ›"), false);
+        advToggle = ui.chip(advOpen ? Lang.tr("安全  ⌄") : Lang.tr("安全  ›"), false);
         advToggle.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -769,77 +809,338 @@ public class MainActivity extends Activity {
                             new AutoTransition().setDuration(180));
                 }
                 advPanel.setVisibility(advOpen ? View.VISIBLE : View.GONE);
-                advToggle.setText(advOpen ? Lang.tr("高级参数  ⌄") : Lang.tr("高级参数  ›"));
+                advToggle.setText(advOpen ? Lang.tr("安全  ⌄") : Lang.tr("安全  ›"));
             }
         });
         attachTap(advToggle, Haptics.MEDIUM);
-        root.addView(advToggle, ui.lp(-1, ui.dp(50), 0, 0));
+        pageTools.addView(advToggle, ui.lp(-1, ui.dp(50), 0, 0));
 
         advPanel = new LinearLayout(this);
         advPanel.setOrientation(LinearLayout.VERTICAL);
         advPanel.setVisibility(advOpen ? View.VISIBLE : View.GONE);
-        advPanel.setPadding(0, ui.dp(14), 0, 0);
-        root.addView(advPanel, ui.lp(-1, -2, 0, 0));
+        advPanel.setPadding(0, ui.dp(20), 0, 0);
+        pageTools.addView(advPanel, ui.lp(-1, -2, 0, 0));
         if (advOpen) buildAdvanced();
 
         LinearLayout foot = new LinearLayout(this);
         foot.setOrientation(LinearLayout.VERTICAL);
         foot.setGravity(Gravity.CENTER);
-        TextView ft0 = ui.text(Lang.tr("已验证于 iQOO 13（V2408A）"), 10.5f, Ui.FAINT);
-        ft0.setGravity(Gravity.CENTER);
-        foot.addView(ft0);
+        TextView fBrand = ui.text("Monster Halo · iQOO 13", 10.5f, Ui.FAINT);
+        fBrand.setGravity(Gravity.CENTER);
+        foot.addView(fBrand);
+        TextView fVer = ui.text(Lang.tr("版本 ") + (appVersionLabel == null ? "" : appVersionLabel),
+                10f, Ui.FAINT);
+        fVer.setGravity(Gravity.CENTER);
+        foot.addView(fVer, ui.lp(-1, -2, 3, 0));
+        pageTools.addView(foot, ui.lp(-1, -2, 22, 0));
 
-        TextView ft1 = ui.text(Lang.tr("Android 15（OOS5）/ 16（OOS6 · @抉择 实测）/ 17（OOS7）已适配"), 10f, Ui.FAINT);
-        ft1.setGravity(Gravity.CENTER);
-        foot.addView(ft1, ui.lp(-1, -2, 3, 0));
 
-        TextView ft = ui.text(Lang.tr("灯效由后盖硬件直驱，App 只下参数"), 10.5f, Ui.FAINT);
-        ft.setGravity(Gravity.CENTER);
-        foot.addView(ft, ui.lp(-1, -2, 3, 0));
-        root.addView(foot, ui.lp(-1, -2, 22, 0));
+        pageHost.addView(pageControl, new FrameLayout.LayoutParams(-1, -2));
+        pageHost.addView(pageTools, new FrameLayout.LayoutParams(-1, -2));
+        contentRoot = pageControl;
+        selectPage(0, false);
 
-        setContentView(sv);
+        setContentView(shell);
         if (statusSnapshotValid) applyStatusUi(statusSnapshotFresh, statusSnapshotRaw);
         ensureModuleDragTrash();
+        syncRootBusyUi();
+    }
+
+    private void addCustomEffectButtons(LinearLayout parent) {
+        TextView customFxBtn = ui.chip(Lang.tr("自定义 Plus"), false);
+        customFxBtn.setTextSize(13f);
+        customFxBtn.setContentDescription(Lang.tr("自定义 Plus，打开自定义灯效编辑器"));
+        customFxBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                showCustomFxManager();
+            }
+        });
+        attachTap(customFxBtn, Haptics.LIGHT);
+        parent.addView(customFxBtn, ui.lp(-1, ui.dp(44), 0, 10));
+
+        SpannableString ultraLabel = new SpannableString(Lang.tr("自定义 Ultra！\n开发者模式"));
+        int ultraSub = ultraLabel.toString().indexOf('\n') + 1;
+        ultraLabel.setSpan(new RelativeSizeSpan(0.72f), ultraSub, ultraLabel.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        ultraLabel.setSpan(new ForegroundColorSpan(Ui.FAINT), ultraSub, ultraLabel.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        TextView customPlusBtn = ui.chip("", false);
+        customPlusBtn.setText(ultraLabel);
+        customPlusBtn.setTextSize(13f);
+        customPlusBtn.setGravity(Gravity.CENTER);
+        customPlusBtn.setLineSpacing(ui.dp(1), 1f);
+        customPlusBtn.setContentDescription(Lang.tr("自定义 Ultra！，开发者模式"));
+        customPlusBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                showCustomPlusManager();
+            }
+        });
+        attachTap(customPlusBtn, Haptics.LIGHT);
+        parent.addView(customPlusBtn, ui.lp(-1, ui.dp(56), 0, 10));
+    }
+
+    private void jumpToEffects() {
+        selectPage(0, true);
+        if (mainScroll == null || entranceEffectCard == null) return;
+        mainScroll.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (mainScroll == null || entranceEffectCard == null) return;
+                int[] card = new int[2];
+                int[] scroll = new int[2];
+                entranceEffectCard.getLocationOnScreen(card);
+                mainScroll.getLocationOnScreen(scroll);
+                int y = mainScroll.getScrollY() + card[1] - scroll[1] - ui.dp(12);
+                mainScroll.smoothScrollTo(0, Math.max(0, y));
+            }
+        }, 220L);
+    }
+
+    private LinearLayout newPage() {
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(ui.dp(18), ui.dp(22), ui.dp(18), ui.dp(36));
+        return page;
+    }
+
+    private void buildPageTabs(LinearLayout topBar) {
+        pageTabTrack = new FrameLayout(this);
+        pageTabTrack.setPadding(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3));
+        GradientDrawable trackBg = new GradientDrawable();
+        trackBg.setColor(Ui.INSET);
+        trackBg.setCornerRadius(ui.dp(20));
+        pageTabTrack.setBackground(trackBg);
+
+        pageTabThumb = new View(this);
+        pageTabThumb.setBackground(ui.glassPillBg());
+        pageTabTrack.addView(pageTabThumb, new FrameLayout.LayoutParams(0, ui.dp(44)));
+
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        final String[] labels = {Lang.tr("光环"), Lang.tr("更多")};
+        for (int i = 0; i < 2; i++) {
+            final int index = i;
+            TextView tab = pageTabLabel(labels[i]);
+            tab.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    selectPage(index, true);
+                }
+            });
+            tab.setContentDescription(labels[i]);
+            pageTabs[i] = tab;
+            tabs.addView(tab, new LinearLayout.LayoutParams(0, ui.dp(44), 1f));
+        }
+        pageTabTrack.addView(tabs, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, ui.dp(44)));
+        pageTabTrack.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                                                 int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                positionPageThumb(false);
+            }
+        });
+        topBar.addView(pageTabTrack, new LinearLayout.LayoutParams(0, ui.dp(50), 1f));
+
+        settingsBtn = ui.chip(Lang.tr("设置"), false);
+        settingsBtn.setTextSize(13f);
+        settingsBtn.setContentDescription(Lang.tr("设置，更改控制方式"));
+        settingsBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, SettingsActivity.class));
+            }
+        });
+        attachTap(settingsBtn, Haptics.MEDIUM);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-2, ui.dp(40));
+        slp.leftMargin = ui.dp(8);
+        topBar.addView(settingsBtn, slp);
+    }
+
+    private TextView pageTabLabel(String label) {
+        TextView tab = ui.text(label, 13.5f, Ui.SUB);
+        tab.setGravity(Gravity.CENTER);
+        tab.setSingleLine(true);
+        tab.setTypeface(Ui.MEDIUM);
+        tab.setClickable(true);
+        Fx.pressable(tab, Haptics.LIGHT, Fx.STYLE_SMALL);
+        return tab;
+    }
+
+    private void revealPage(final View page) {
+        if (page == null || !ValueAnimator.areAnimatorsEnabled()) return;
+        page.setAlpha(0f);
+        page.setTranslationY(ui.dp(30));
+        page.setScaleX(0.94f);
+        page.setScaleY(0.94f);
+        page.post(new Runnable() {
+            @Override public void run() {
+                page.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+                        .setDuration(400L)
+                        .setInterpolator(new DecelerateInterpolator(1.7f))
+                        .start();
+            }
+        });
+    }
+
+    private void selectPage(int index, boolean animate) {
+        if (index < 0 || index >= 2 || pageHost == null) return;
+        currentPage = index;
+        for (int i = 0; i < 2; i++) {
+            if (pageViews[i] == null) continue;
+            pageViews[i].setVisibility(i == index ? View.VISIBLE : View.GONE);
+            if (pageTabs[i] != null) {
+                pageTabs[i].setSelected(i == index);
+                pageTabs[i].setTextColor(i == index ? Ui.TEXT : Ui.SUB);
+            }
+        }
+        positionPageThumb(animate);
+        if (mainScroll != null) mainScroll.scrollTo(0, 0);
+        View page = pageViews[index];
+        if (animate && ValueAnimator.areAnimatorsEnabled()) {
+            page.animate().cancel();
+            page.setAlpha(0f);
+            page.setTranslationY(ui.dp(30));
+            page.setScaleX(0.94f);
+            page.setScaleY(0.94f);
+            page.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+                    .setDuration(430L)
+                    .setInterpolator(new DecelerateInterpolator(1.7f))
+                    .start();
+        } else if (page != null) {
+            page.setAlpha(1f);
+            page.setTranslationY(0f);
+            page.setScaleX(1f);
+            page.setScaleY(1f);
+        }
+        updatePreviewAnimation();
+    }
+
+    private void positionPageThumb(boolean animate) {
+        if (pageTabTrack == null || pageTabThumb == null) return;
+        int inner = pageTabTrack.getWidth() - pageTabTrack.getPaddingLeft()
+                - pageTabTrack.getPaddingRight();
+        if (inner <= 0) return;
+        int width = inner / 2;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) pageTabThumb.getLayoutParams();
+        if (lp.width != width) {
+            lp.width = width;
+            pageTabThumb.setLayoutParams(lp);
+        }
+        float target = currentPage * (float) width;
+        if (pageTabAnim != null) {
+            pageTabAnim.cancel();
+            pageTabAnim = null;
+        }
+        if (!animate || Math.abs(pageTabThumb.getTranslationX() - target) < 0.5f) {
+            pageTabThumb.setTranslationX(target);
+            return;
+        }
+        ValueAnimator anim = ValueAnimator.ofFloat(pageTabThumb.getTranslationX(), target);
+        anim.setDuration(330L);
+        anim.setInterpolator(new DecelerateInterpolator(1.8f));
+        anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(ValueAnimator animation) {
+                pageTabThumb.setTranslationX((Float) animation.getAnimatedValue());
+            }
+        });
+        pageTabAnim = anim;
+        anim.start();
+    }
+
+    private View pageHero(String title, String subtitle) {
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.VERTICAL);
+        TextView t = ui.text(title, 30f, Ui.TEXT);
+        t.setTypeface(Ui.BLACK);
+        t.setLetterSpacing(-0.03f);
+        head.addView(t);
+        View accent = new View(this);
+        GradientDrawable accentBg = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{Ui.PINK, Ui.PURPLE, Ui.CYAN});
+        accentBg.setCornerRadius(ui.dp(2));
+        accent.setBackground(accentBg);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ui.dp(38), ui.dp(3));
+        alp.topMargin = ui.dp(10);
+        head.addView(accent, alp);
+        return head;
     }
 
     // ---------------- 开场 ----------------
+
+    private void openEntranceClip(View v) {
+        View current = v;
+        while (current != null) {
+            if (current instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) current;
+                if (!entranceClipGroups.contains(group)) entranceClipGroups.add(group);
+                group.setClipChildren(false);
+                group.setClipToPadding(false);
+            }
+            ViewParent parent = current.getParent();
+            current = parent instanceof View ? (View) parent : null;
+        }
+    }
+
+    private void restoreEntranceClip() {
+        for (ViewGroup group : entranceClipGroups) {
+            group.setClipChildren(true);
+            group.setClipToPadding(true);
+        }
+        entranceClipGroups.clear();
+    }
 
     private void prepareEntranceAnimation(boolean allow) {
         if (!allow || !ValueAnimator.areAnimatorsEnabled()) return;
         if (contentRoot == null || mainScroll == null || preview == null
                 || entranceHeader == null || entrancePreviewCard == null
                 || entrancePowerCard == null || entranceModeCard == null
-                || entranceEffectCard == null
-                || entranceStageCard == null || previewCap == null
-                || tourBtn == null || advToggle == null || redeployBtn == null
-                || settingsBtn == null
-                || brandTitle == null || brandSubtitle == null
-                || brandStatusChip == null) {
+                || entranceEffectCard == null || entranceStageCard == null
+                || brandTitle == null || brandSubtitle == null || brandStatusChip == null
+                || redeployBtn == null || settingsBtn == null) {
             return;
         }
         entranceRunning = true;
-        contentRoot.setAlpha(0f);
-        // 三幕之间留出呼吸：品牌、预览灯环、控制卡片依次接管画面。
-        // 头部拆成标题/副标题/状态三件，让品牌名先立住，其余信息再落位。
-        setEntranceStart(brandTitle, 14f, 0.94f);
-        setEntranceStart(brandSubtitle, 12f, 0.98f);
-        setEntranceStart(brandStatusChip, 10f, 0.92f);
-        setEntranceStart(redeployBtn, 14f, 0.97f);
-        setEntranceStart(settingsBtn, 14f, 0.97f);
-        setEntranceStart(previewCap, 10f, 1f);
-        setEntranceStart(entrancePowerCard, 28f, 0.965f);
-        setEntranceStart(entranceModeCard, 30f, 0.968f);
-        setEntranceStart(entranceEffectCard, 36f, 0.972f);
-        setEntranceStart(entranceStageCard, 36f, 0.972f);
-        setEntranceStart(tourBtn, 14f, 0.97f);
-        setEntranceStart(advToggle, 14f, 0.97f);
+        contentRoot.setAlpha(1f);
+        // The spring overshoots a little above scale 1; open the ancestor clip so
+        // cards/titles never get that classic chopped-corner/edge cut while landing.
+        openEntranceClip(pageTabTrack);
+        openEntranceClip(settingsBtn);
+        openEntranceClip(brandTitle);
+        openEntranceClip(entranceHeader);
+        openEntranceClip(entrancePreviewCard);
+        openEntranceClip(entrancePowerCard);
+        openEntranceClip(entranceModeCard);
+        openEntranceClip(entranceEffectCard);
+        openEntranceClip(entranceStageCard);
+
+        // Layer 0: the tabs and the tiny settings door land first.
+        if (pageTabTrack != null) {
+            pageTabTrack.setAlpha(0f);
+            pageTabTrack.setTranslationY(ui.dp(-16));
+            pageTabTrack.setScaleX(0.92f);
+            pageTabTrack.setScaleY(0.92f);
+        }
+        setEntranceStart(settingsBtn, 12f, 0.90f);
+
+        // Layer 1: wordmark -> subtitle -> status chip.
+        setEntranceStart(brandTitle, 26f, 0.84f);
+        setEntranceStart(brandSubtitle, 18f, 0.94f);
+        setEntranceStart(brandStatusChip, 16f, 0.90f);
+        setEntranceStart(redeployBtn, 24f, 0.90f);
+
+        // Layer 2: phone arrives from below with a big, soft spring.
         entrancePreviewCard.setAlpha(0f);
-        entrancePreviewCard.setTranslationY(ui.dp(34));
-        entrancePreviewCard.setScaleX(0.90f);
-        entrancePreviewCard.setScaleY(0.90f);
+        entrancePreviewCard.setTranslationY(ui.dp(54));
+        entrancePreviewCard.setScaleX(0.80f);
+        entrancePreviewCard.setScaleY(0.80f);
+        setEntranceStart(previewCap, 16f, 0.96f);
+
+        // Layer 3: control -> mode -> effects -> stage.
+        setEntranceStart(entrancePowerCard, 40f, 0.90f);
+        setEntranceStart(entranceModeCard, 40f, 0.90f);
+        setEntranceStart(entranceEffectCard, 44f, 0.89f);
+        setEntranceStart(entranceStageCard, 44f, 0.89f);
         prepareEntranceChildren(effectEntranceChildren, entranceEffectCard);
         prepareEntranceChildren(stageEntranceChildren, entranceStageCard);
+
         entrancePreDraw = new ViewTreeObserver.OnPreDrawListener() {
             @Override public boolean onPreDraw() {
                 if (entrancePreDraw != null) {
@@ -883,22 +1184,19 @@ public class MainActivity extends Activity {
             finishEntranceAnimation();
             return;
         }
-        if (contentRoot != null) {
-            contentRoot.animate().alpha(1f).setDuration(360L)
-                    .setInterpolator(new DecelerateInterpolator(1.8f)).start();
-        }
-        // 第一幕：品牌先出现，状态胶囊最后锁上。
-        animateEntranceView(brandTitle, 50L, 620L, ENTRANCE_HEADER_SPRING);
-        animateEntranceView(brandSubtitle, 150L, 520L, ENTRANCE_CARD_SPRING);
-        animateEntranceView(brandStatusChip, 330L, 460L, ENTRANCE_CARD_SPRING);
-        animateEntranceView(redeployBtn, 280L, 520L, ENTRANCE_CARD_SPRING);
-        animateEntranceView(settingsBtn, 280L, 520L, ENTRANCE_CARD_SPRING);
+        // A slow, staggered spring cascade: tabs -> hero -> phone -> controls -> effects.
+        animateEntranceView(pageTabTrack, 0L, 820L, ENTRANCE_HEADER_SPRING);
+        animateEntranceView(settingsBtn, 130L, 800L, ENTRANCE_CARD_SPRING);
 
-        // 第二幕：预览卡先落位，灯环再亮，最后回落到实际灯效。
+        animateEntranceView(brandTitle, 75L, 1220L, ENTRANCE_HEADER_SPRING);
+        animateEntranceView(brandSubtitle, 260L, 980L, ENTRANCE_CARD_SPRING);
+        animateEntranceView(brandStatusChip, 480L, 820L, ENTRANCE_CARD_SPRING);
+        animateEntranceView(redeployBtn, 340L, 920L, ENTRANCE_CARD_SPRING);
+
         if (entrancePreviewCard != null) {
             entrancePreviewCard.animate().alpha(1f).translationY(0f)
                     .scaleX(1f).scaleY(1f)
-                    .setStartDelay(240L).setDuration(1040L)
+                    .setStartDelay(260L).setDuration(1500L)
                     .setInterpolator(ENTRANCE_PREVIEW_SPRING)
                     .withEndAction(new Runnable() {
                         @Override public void run() {
@@ -906,29 +1204,28 @@ public class MainActivity extends Activity {
                         }
                     }).start();
         }
-        if (preview != null) preview.playLightsEntrance(400L);
-        animateEntranceView(previewCap, 980L, 520L, ENTRANCE_CARD_SPRING);
+        if (preview != null) preview.playLightsEntrance(520L);
+        animateEntranceView(previewCap, 1070L, 880L, ENTRANCE_CARD_SPRING);
 
-        // 第三幕：主控卡、模式卡、效果卡和舞台卡再展开内部行，最后才是按钮。
-        animateEntranceView(entrancePowerCard, 1060L, 680L, ENTRANCE_CARD_SPRING);
-        animateEntranceView(entranceModeCard, 1160L, 700L, ENTRANCE_CARD_SPRING);
-        animateEntranceView(entranceEffectCard, 1270L, 760L, ENTRANCE_CARD_SPRING);
-        animateEntranceChildren(effectEntranceChildren, 1410L, 30L, 360L);
-        animateEntranceView(entranceStageCard, 1440L, 760L, ENTRANCE_CARD_SPRING);
-        animateEntranceChildren(stageEntranceChildren, 1590L, 38L, 360L);
-        animateEntranceView(tourBtn, 1720L, 520L, ENTRANCE_CARD_SPRING);
-        animateEntranceView(advToggle, 1830L, 520L, ENTRANCE_CARD_SPRING);
+        animateEntranceView(entrancePowerCard, 1210L, 1140L, ENTRANCE_CARD_SPRING);
+        animateEntranceView(entranceModeCard, 1430L, 1140L, ENTRANCE_CARD_SPRING);
+        animateEntranceView(entranceEffectCard, 1660L, 1200L, ENTRANCE_CARD_SPRING);
+        animateEntranceChildren(effectEntranceChildren, 1830L, 42L, 620L);
+        animateEntranceView(entranceStageCard, 1930L, 1200L, ENTRANCE_CARD_SPRING);
+        animateEntranceChildren(stageEntranceChildren, 2110L, 46L, 620L);
+
         if (entranceEnd != null) uiThread.removeCallbacks(entranceEnd);
         entranceEnd = new Runnable() {
             @Override public void run() {
                 entranceEnd = null;
                 if (!entranceRunning) return;
                 entranceRunning = false;
+                restoreEntranceClip();
                 syncRootBusyUi();
                 syncHealthPackUi();
             }
         };
-        uiThread.postDelayed(entranceEnd, 2400L);
+        uiThread.postDelayed(entranceEnd, 3900L);
     }
 
     /**
@@ -939,7 +1236,7 @@ public class MainActivity extends Activity {
         if (!entranceRunning || entrancePreviewCard == null) return;
         entrancePreviewCard.animate()
                 .scaleX(0.988f).scaleY(0.988f).translationY(ui.dp(2))
-                .setDuration(150L)
+                .setDuration(130L)
                 .setInterpolator(new DecelerateInterpolator(2f))
                 .withEndAction(new Runnable() {
                     @Override public void run() {
@@ -979,10 +1276,11 @@ public class MainActivity extends Activity {
             uiThread.removeCallbacks(entranceEnd);
             entranceEnd = null;
         }
+        restoreEntranceClip();
         if (!entranceRunning) return;
         entranceRunning = false;
         View[] views = {
-                contentRoot, entranceHeader, brandTitle, brandSubtitle, brandStatusChip,
+                contentRoot, pageTabTrack, entranceHeader, brandTitle, brandSubtitle, brandStatusChip,
                 redeployBtn, settingsBtn, entrancePreviewCard, previewCap,
                 entrancePowerCard, entranceModeCard, entranceEffectCard, entranceStageCard,
                 tourBtn, advToggle
@@ -1012,36 +1310,37 @@ public class MainActivity extends Activity {
     }
 
     private View header() {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(ui.dp(2), 0, ui.dp(2), 0);
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setGravity(Gravity.CENTER_HORIZONTAL);
+        hero.setPadding(ui.dp(2), 0, ui.dp(2), 0);
 
-        LinearLayout left = new LinearLayout(this);
-        left.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setBaselineAligned(true);
+        titleRow.setGravity(Gravity.CENTER);
+        TextView first = ui.text("Monster ", 40f, Ui.TEXT);
+        first.setTypeface(Ui.BLACK);
+        first.setLetterSpacing(-0.035f);
+        TextView second = ui.text("Halo", 40f, Ui.TEXT);
+        second.setTypeface(Ui.BLACK);
+        second.setLetterSpacing(-0.035f);
+        Ui.gradient(second, new int[]{Ui.PINK, Ui.PURPLE, Ui.CYAN});
+        titleRow.addView(first);
+        titleRow.addView(second);
+        brandTitle = titleRow;
+        hero.addView(titleRow);
 
-        TextView t = ui.text("Monster Halo", 31f, Ui.TEXT);
-        t.setTypeface(Ui.BLACK);
-        t.setLetterSpacing(-0.02f);
-        Ui.gradient(t, new int[]{Ui.PINK, Ui.PURPLE, Ui.CYAN});
-        brandTitle = t;
-        left.addView(t);
-
-        TextView sub = ui.text(Lang.tr("iQOO 13 · 把光环的控制权还给用户"), 11.5f, Ui.SUB);
-        sub.setLetterSpacing(0.04f);
+        TextView sub = ui.text(Lang.tr("iQOO 13"), 13f, Ui.SUB);
+        sub.setLetterSpacing(0.015f);
+        sub.setGravity(Gravity.CENTER);
         brandSubtitle = sub;
-        left.addView(sub, ui.lp(-2, -2, 3, 0));
-
-        row.addView(left, new LinearLayout.LayoutParams(0, -2, 1f));
+        hero.addView(sub, ui.lp(-2, -2, 4, 0));
 
         LinearLayout chip = new LinearLayout(this);
         chip.setOrientation(LinearLayout.HORIZONTAL);
         chip.setGravity(Gravity.CENTER_VERTICAL);
-        GradientDrawable cg = new GradientDrawable();
-        cg.setColor(Ui.CHIP_BG);
-        cg.setCornerRadius(ui.dp(20));
-        cg.setStroke(ui.dp(1), Ui.LINE);
-        chip.setBackground(cg);
+        chip.setBackground(ui.glassPillBg());
         chip.setPadding(ui.dp(10), ui.dp(6), ui.dp(12), ui.dp(6));
         brandStatusChip = chip;
 
@@ -1056,15 +1355,15 @@ public class MainActivity extends Activity {
         stp.leftMargin = ui.dp(6);
         chip.addView(statusText, stp);
 
-        row.addView(chip);
-        return row;
+        hero.addView(chip, ui.lp(-2, -2, 14, 0));
+        return hero;
     }
 
     private View previewCard() {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(ui.cardBg());
-        card.setClipToOutline(true);
+        // 手机本体保持原样，但不再套白底卡片：直接悬浮在 Aurora 背景上。
+        card.setBackground(null);
 
         preview = new HaloPreview(this);
         // 下方已有四个可访问的色球；预览只做装饰，避免读屏承诺不存在的点击动作。
@@ -1095,7 +1394,6 @@ public class MainActivity extends Activity {
         LinearLayout left = new LinearLayout(this);
         left.setOrientation(LinearLayout.VERTICAL);
         left.addView(ui.title(Lang.tr("光环"), 16.5f, Ui.TEXT));
-        left.addView(ui.sub(Lang.tr("点亮后盖 Monster Halo")), ui.lp(-2, -2, 3, 0));
         row.addView(left, new LinearLayout.LayoutParams(0, -2, 1f));
 
         power = new ToggleView(this);
@@ -1141,64 +1439,124 @@ public class MainActivity extends Activity {
 
     private View modeCard() {
         LinearLayout card = ui.card();
-
         card.addView(ui.label(Lang.tr("模式选择")));
 
-        modeAlwaysRow = modeOptionRow(Lang.tr("永远亮"), Lang.tr("通知、充电等官方灯效无法打断"), true);
-        card.addView(modeAlwaysRow, ui.lp(-1, -2, 12, 0));
-        modeFollowRow = modeOptionRow(Lang.tr("跟随系统"), Lang.tr("通知、充电等官方灯效会暂时接管，结束后自动恢复"), false);
-        card.addView(modeFollowRow, ui.lp(-1, -2, 8, 0));
+        FrameLayout track = new FrameLayout(this);
+        track.setPadding(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3));
+        GradientDrawable trackBg = new GradientDrawable();
+        trackBg.setColor(Ui.INSET);
+        trackBg.setCornerRadius(ui.dp(20));
+        track.setBackground(trackBg);
+
+        modeThumb = new View(this);
+        modeThumb.setBackground(ui.glassPillBg());
+        track.addView(modeThumb, new FrameLayout.LayoutParams(0, ui.dp(44)));
+
+        LinearLayout segments = new LinearLayout(this);
+        segments.setOrientation(LinearLayout.HORIZONTAL);
+        modeAlwaysSeg = modeSegment(Lang.tr("永远亮"), true);
+        modeFollowSeg = modeSegment(Lang.tr("跟随系统"), false);
+        segments.addView(modeAlwaysSeg, new LinearLayout.LayoutParams(0, ui.dp(44), 1f));
+        segments.addView(modeFollowSeg, new LinearLayout.LayoutParams(0, ui.dp(44), 1f));
+        track.addView(segments, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, ui.dp(44)));
+        modeTrack = track;
+        track.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                                                 int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                positionModeThumb(false);
+            }
+        });
+        card.addView(track, ui.lp(-1, ui.dp(50), 14, 0));
+
+        modeDescription = ui.text(modeDescText(exclusiveMode), 12f, Ui.SUB);
+        modeDescription.setLineSpacing(ui.dp(1.4f), 1f);
+        card.addView(modeDescription, ui.lp(-1, -2, 12, 0));
 
         refreshModeUi();
         return card;
     }
 
-    private LinearLayout modeOptionRow(String title, String desc, final boolean always) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(ui.dp(14), ui.dp(11), ui.dp(12), ui.dp(11));
+    private String modeDescText(boolean always) {
+        return always
+                ? Lang.tr("官方灯效不接管")
+                : Lang.tr("官方灯效结束后恢复");
+    }
 
-        LinearLayout texts = new LinearLayout(this);
-        texts.setOrientation(LinearLayout.VERTICAL);
-        TextView titleView = ui.title(title, 14.5f, Ui.TEXT);
-        texts.addView(titleView);
-        TextView descView = ui.text(desc, 11.5f, Ui.SUB);
-        descView.setLineSpacing(ui.dp(1), 1f);
-        texts.addView(descView, ui.lp(-1, -2, 3, 0));
-        row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
-
-        TextView mark = ui.text(Lang.tr("已选"), 11f, Ui.PINK);
-        mark.setTypeface(Ui.MEDIUM);
-        row.addView(mark, ui.lp(-2, -2, 0, 0));
-        if (always) modeAlwaysMark = mark;
-        else modeFollowMark = mark;
-
-        attachCardTap(row, Haptics.LIGHT);
-        row.setOnClickListener(new View.OnClickListener() {
+    private TextView modeSegment(String title, final boolean always) {
+        TextView seg = ui.text(title, 14f, Ui.SUB);
+        seg.setGravity(Gravity.CENTER);
+        seg.setTypeface(Ui.MEDIUM);
+        seg.setSingleLine(true);
+        seg.setClickable(true);
+        seg.setBackground(null);
+        seg.setPadding(ui.dp(8), 0, ui.dp(8), 0);
+        Fx.pressable(seg, Haptics.LIGHT, Fx.STYLE_SMALL);
+        seg.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 setExclusiveMode(always);
             }
         });
-        return row;
+        return seg;
     }
 
     private void refreshModeUi() {
-        if (modeAlwaysRow == null || modeFollowRow == null) return;
-        modeAlwaysRow.setBackground(cellBg(exclusiveMode));
-        modeFollowRow.setBackground(cellBg(!exclusiveMode));
-        modeAlwaysRow.setSelected(exclusiveMode);
-        modeFollowRow.setSelected(!exclusiveMode);
-        if (modeAlwaysMark != null) {
-            modeAlwaysMark.setVisibility(exclusiveMode ? View.VISIBLE : View.INVISIBLE);
+        if (modeAlwaysSeg == null || modeFollowSeg == null) return;
+        modeAlwaysSeg.setSelected(exclusiveMode);
+        modeFollowSeg.setSelected(!exclusiveMode);
+        modeAlwaysSeg.setTextColor(exclusiveMode ? Ui.TEXT : Ui.SUB);
+        modeFollowSeg.setTextColor(exclusiveMode ? Ui.SUB : Ui.TEXT);
+        positionModeThumb(true);
+        String desc = modeDescText(exclusiveMode);
+        if (modeDescription != null && !desc.contentEquals(modeDescription.getText())) {
+            Fx.fadeSwap(modeDescription, new Runnable() {
+                @Override public void run() {
+                    modeDescription.setText(modeDescText(exclusiveMode));
+                }
+            });
         }
-        if (modeFollowMark != null) {
-            modeFollowMark.setVisibility(exclusiveMode ? View.INVISIBLE : View.VISIBLE);
-        }
-        modeAlwaysRow.setContentDescription(Lang.tr("永远亮，通知、充电等官方灯效无法打断")
+        modeAlwaysSeg.setContentDescription(Lang.tr("永远亮，通知、充电等官方灯效无法打断")
                 + (exclusiveMode ? Lang.tr("，已选") : ""));
-        modeFollowRow.setContentDescription(Lang.tr("跟随系统，通知、充电等官方灯效会暂时接管，结束后自动恢复")
+        modeFollowSeg.setContentDescription(Lang.tr("跟随系统，通知、充电等官方灯效会暂时接管，结束后自动恢复")
                 + (exclusiveMode ? "" : Lang.tr("，已选")));
+    }
+
+    private void positionModeThumb(boolean animate) {
+        if (modeTrack == null || modeThumb == null) return;
+        int inner = modeTrack.getWidth() - modeTrack.getPaddingLeft() - modeTrack.getPaddingRight();
+        if (inner <= 0) {
+            if (animate) modeTrack.post(new Runnable() {
+                @Override public void run() {
+                    positionModeThumb(false);
+                }
+            });
+            return;
+        }
+        int half = inner / 2;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) modeThumb.getLayoutParams();
+        if (lp.width != half) {
+            lp.width = half;
+            modeThumb.setLayoutParams(lp);
+        }
+        float target = exclusiveMode ? 0f : half;
+        if (modeThumbAnim != null) {
+            modeThumbAnim.cancel();
+            modeThumbAnim = null;
+        }
+        if (!animate || Math.abs(modeThumb.getTranslationX() - target) < 0.5f) {
+            modeThumb.setTranslationX(target);
+            return;
+        }
+        ValueAnimator a = ValueAnimator.ofFloat(modeThumb.getTranslationX(), target);
+        a.setDuration(330);
+        a.setInterpolator(new DecelerateInterpolator(1.8f));
+        a.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(ValueAnimator animation) {
+                modeThumb.setTranslationX((Float) animation.getAnimatedValue());
+            }
+        });
+        modeThumbAnim = a;
+        a.start();
     }
 
     private void setExclusiveMode(boolean always) {
@@ -1333,9 +1691,6 @@ public class MainActivity extends Activity {
         attachTap(add, Haptics.MEDIUM);
         body.addView(add, ui.lp(-1, ui.dp(42), 6, 6));
 
-        body.addView(ui.text(Lang.tr("只替换充电灯效；没覆盖到的区间显示普通灯效。"),
-                        10.5f, Ui.FAINT),
-                ui.lp(-1, -2, 4, 0));
     }
 
     /** 列表一行：四个色点 + 区间 + 效果摘要 + 进入 + 删除。 */
@@ -1804,12 +2159,6 @@ public class MainActivity extends Activity {
         if (top) {
             card.addView(ui.eyebrow(Lang.tr("充电灯效")));
             card.addView(ui.title(chargeEditTitle(), 18f, Ui.TEXT), ui.lp(-1, -2, 6, 0));
-            card.addView(ui.sub(chargeEditFull
-                            ? Lang.tr("只改 100% 充满灯效；保存后生效。")
-                            : Lang.tr("改电量范围和灯效；不会动普通灯效，保存后生效。")),
-                    ui.lp(-1, -2, 4, 0));
-        } else {
-            card.addView(ui.sub(Lang.tr("编辑完成后记得保存，取消会原样回到刚才的灯效。")));
         }
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -1837,32 +2186,6 @@ public class MainActivity extends Activity {
         root.addView(card, ui.lp(-1, -2, 0, top ? 14 : 12));
     }
 
-    private View chargeTuningCard() {
-        LinearLayout card = ui.card();
-        card.addView(ui.label(Lang.tr("细节")));
-        LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(ui.text(Lang.tr("u18 叠加"), 12.5f, Ui.SUB),
-                new LinearLayout.LayoutParams(0, -2, 1f));
-        final TextView val = ui.text(u18ms + " ms", 12.5f, Ui.SUB);
-        head.addView(val);
-        card.addView(head, ui.lp(-1, -2, 12, 0));
-        card.addView(ui.text(Lang.tr("叠加进芯片周期，调大会拖慢一轮。"), 11f, Ui.FAINT),
-                ui.lp(-1, -2, 4, 0));
-        SeekBar s = ui.slider(3000, Math.max(0, Math.min(3000, u18ms)), Lang.tr("u18 叠加"));
-        s.setOnSeekBarChangeListener(new SimpleSeek() {
-            @Override public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
-                u18ms = progress;
-                val.setText(u18ms + " ms");
-                setSliderState(sb, u18ms + " ms");
-                save();
-            }
-        });
-        card.addView(s, ui.lp(-1, -2, 8, 0));
-        return card;
-    }
-
     private View chargeRangeCard() {
         LinearLayout card = ui.card();
         card.addView(ui.label(Lang.tr("电量范围")));
@@ -1887,9 +2210,6 @@ public class MainActivity extends Activity {
             }
         });
         card.addView(es, ui.lp(-1, -2, 0, 0));
-        card.addView(ui.text(Lang.tr("0–99% 区间；100% 用“充满档”处理。区间不能重叠。"),
-                        10.5f, Ui.FAINT),
-                ui.lp(-1, -2, 2, 0));
         return card;
     }
 
@@ -1907,13 +2227,13 @@ public class MainActivity extends Activity {
         tourBtn = null;
         advToggle = null;
         advPanel = null;
-        modeAlwaysRow = null;
-        modeFollowRow = null;
-        modeAlwaysMark = null;
-        modeFollowMark = null;
+        modeAlwaysSeg = null;
+        modeFollowSeg = null;
+        modeDescription = null;
+        modeTrack = null;
+        modeThumb = null;
+        modeThumbAnim = null;
         speedSlider = null;
-        advancedSpeedSlider = null;
-        advancedPeriodValue = null;
         brightSlider = null;
         preview = null;
         previewCap = null;
@@ -1931,7 +2251,6 @@ public class MainActivity extends Activity {
         root.addView(entranceEffectCard, ui.lp(-1, -2, 0, 12));
         entranceStageCard = stageCard();
         root.addView(entranceStageCard, ui.lp(-1, -2, 0, 12));
-        root.addView(chargeTuningCard(), ui.lp(-1, -2, 0, 0));
         addChargeEditActions(root, false);
     }
 
@@ -1964,7 +2283,6 @@ public class MainActivity extends Activity {
         GradientDrawable plusBg = new GradientDrawable();
         plusBg.setColor(Ui.INSET);
         plusBg.setCornerRadius(ui.dp(14));
-        plusBg.setStroke(ui.dp(1), Ui.LINE);
         plus.setBackground(plusBg);
         plus.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -1975,38 +2293,7 @@ public class MainActivity extends Activity {
         attachTap(plus, Haptics.MEDIUM);
         card.addView(plus, ui.lp(-1, ui.dp(46), 8, 0));
 
-        TextView customFxBtn = ui.chip(Lang.tr("自定义 Plus"), false);
-        customFxBtn.setTextSize(12.5f);
-        customFxBtn.setContentDescription(Lang.tr("自定义 Plus，打开自定义灯效编辑器"));
-        customFxBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                showCustomFxManager();
-            }
-        });
-        attachTap(customFxBtn, Haptics.LIGHT);
-        card.addView(customFxBtn, ui.lp(-1, ui.dp(40), 8, 0));
-
-        SpannableString ultraLabel = new SpannableString(Lang.tr("自定义 Ultra！\n开发者模式"));
-        int ultraSub = ultraLabel.toString().indexOf('\n') + 1;
-        ultraLabel.setSpan(new RelativeSizeSpan(0.72f), ultraSub, ultraLabel.length(),
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        ultraLabel.setSpan(new ForegroundColorSpan(Ui.FAINT), ultraSub, ultraLabel.length(),
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        TextView customPlusBtn = ui.chip("", false);
-        customPlusBtn.setText(ultraLabel);
-        customPlusBtn.setTextSize(12.5f);
-        customPlusBtn.setGravity(Gravity.CENTER);
-        customPlusBtn.setLineSpacing(ui.dp(1), 1f);
-        customPlusBtn.setContentDescription(Lang.tr("自定义 Ultra！，开发者模式"));
-        customPlusBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                showCustomPlusManager();
-            }
-        });
-        attachTap(customPlusBtn, Haptics.LIGHT);
-        card.addView(customPlusBtn, ui.lp(-1, ui.dp(54), 8, 0));
-
-        TextView moduleHint = ui.text(Lang.tr("长按拖动排序 · 长按不动改名 · 拖到底部删除"), 10f, Ui.FAINT);
+        TextView moduleHint = ui.text(Lang.tr("长按模块管理"), 10f, Ui.FAINT);
         moduleHint.setGravity(Gravity.CENTER);
         card.addView(moduleHint, ui.lp(-1, -2, 6, 0));
         if (chargeEditActive) moduleHint.setVisibility(View.GONE);
@@ -2116,15 +2403,6 @@ public class MainActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(6));
-
-        TextView notice = ui.text(
-                Lang.tr("用四段亮度曲线（亮起 / 保持 / 熄灭 / 等待）加四灯相位错开，")
-                        + Lang.tr("做出自己的灯效。颜色跟随主界面的四灯颜色，速度跟随上方速度滑杆。"),
-                11.5f, Ui.SUB);
-        notice.setLineSpacing(0, 1.1f);
-        notice.setBackground(ui.round(Ui.CARD_HI, 14));
-        notice.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
-        box.addView(notice);
 
         for (int slot = 0; slot < customFxOn.length; slot++) {
             if (!customFxOn[slot]) continue;
@@ -2363,10 +2641,6 @@ public class MainActivity extends Activity {
         }
         box.addView(phaseQuick, ui.lp(-1, -2, 6, 2));
 
-        TextView tip = ui.text(Lang.tr("保存后会出现在效果网格里。长按可改名/拖动排序，拖到底部删除。"), 10f, Ui.FAINT);
-        tip.setLineSpacing(0, 1.1f);
-        box.addView(tip, ui.lp(-1, -2, 4, 2));
-
         ScrollView sv = new ScrollView(this);
         sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
         final AlertDialog d = new AlertDialog.Builder(this)
@@ -2420,6 +2694,7 @@ public class MainActivity extends Activity {
                         Toast.makeText(MainActivity.this,
                                 Lang.tr("已保存自定义 Plus：") + customFxName(slot), Toast.LENGTH_SHORT).show();
                         d.dismiss();
+                        jumpToEffects();
                     }
                 });
     }
@@ -2657,9 +2932,6 @@ public class MainActivity extends Activity {
         globalRow.addView(ttLab, new LinearLayout.LayoutParams(ui.dp(72), ui.dp(38)));
         globalRow.addView(ttInput, new LinearLayout.LayoutParams(0, ui.dp(38), 1f));
         box.addView(globalRow, ui.lp(-1, -2, 4, 4));
-        TextView globalTip = ui.text(Lang.tr("控制值只收 0–255：0 = 持续循环，1–255 = 有限。"),
-                9.5f, Ui.FAINT);
-        box.addView(globalTip, ui.lp(-1, -2, 4, 2));
         refreshUltraTypeUi(fx.type, typeHint, ttInput, ttLab);
 
         final SeekBar[] brightBars = new SeekBar[4];
@@ -2827,12 +3099,6 @@ public class MainActivity extends Activity {
         }
         box.addView(quickRow, ui.lp(-1, -2, 4, 4));
 
-        TextView tip = ui.text(Lang.tr("执行器原样下发 312/304：类型、每灯颜色/亮度/开关、四段毫秒时序、偏移、控制值。\n")
-                + Lang.tr("控制值 0 = 持续循环，1–255 = 有限；312 的 fallback 字段固定 -1。\n")
-                + Lang.tr("超范围参数会被拒绝；执行器端也会二次钳制，不会因离谱数字崩溃。"), 9.5f, Ui.FAINT);
-        tip.setLineSpacing(0, 1.1f);
-        box.addView(tip, ui.lp(-1, -2, 4, 2));
-
         ScrollView sv = new ScrollView(this);
         sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
         final AlertDialog d = new AlertDialog.Builder(this)
@@ -2899,6 +3165,7 @@ public class MainActivity extends Activity {
                         Toast.makeText(MainActivity.this,
                                 Lang.tr("已保存自定义 Ultra！ ") + customPlusName(slot), Toast.LENGTH_SHORT).show();
                         d.dismiss();
+                        jumpToEffects();
                     }
                 });
     }
@@ -2913,45 +3180,27 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 点“+”进入开发界面：先选官方 Type，再进入统一的模块编辑/保存。 */
+    /** 点“+”进入官方引擎列表：驱动实际只有 4 套引擎，不再列出 Type 7–10。 */
     private void showTypeDev() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(6));
 
-        TextView notice = ui.text(
-                Lang.tr("底层实际只有 4 套引擎：T0 常亮；T1/T2 单色呼吸（同一引擎，只用第 1 颗灯）；")
-                        + Lang.tr("T3/T4 跑马（同一引擎，四色呼吸/多色自定义也用它）；T5/T6 流光（同一引擎）。\n")
-                        + Lang.tr("T4/T6 的控制值 >0 时才生效；T7/T8 驱动不产生效果，7–10 都置灰不可选。\n")
-                        + Lang.tr("点一个可用类型，设置名字和每颗灯的快慢，最后点保存生成模块。"),
-                11.5f, Ui.SUB);
-        notice.setLineSpacing(0, 1.1f);
-        notice.setBackground(ui.round(Ui.CARD_HI, 14));
-        notice.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
-        box.addView(notice);
-
-        for (int t = 0; t <= 10; t++) {
-            final int type = t;
+        for (int type : ENGINE_TYPES) {
             boolean usable = isWorkModeUsable(type);
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(ui.dp(12), ui.dp(9), ui.dp(8), ui.dp(9));
             row.setBackground(cellBg(usable && mode != 11 && workModeOn && workMode == type));
-            if (!usable) row.setAlpha(0.45f);
 
-            TextView num = ui.text(String.valueOf(type), 13f, usable ? Ui.SUB : Ui.FAINT);
-            num.setTypeface(Ui.MEDIUM);
-            num.setGravity(Gravity.CENTER);
-            row.addView(num, new LinearLayout.LayoutParams(ui.dp(28), -2));
-
-            TextView name = ui.text(workModeDisplayName(type), 13.5f, usable ? Ui.TEXT : Ui.FAINT);
+            TextView name = ui.text(workModeDisplayName(type), 14f, Ui.TEXT);
             name.setTypeface(Ui.MEDIUM);
             row.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
 
             TextView action = ui.text(
-                    !usable ? Lang.tr("不可用") : (workTimingOn[type] ? Lang.tr("编辑") : Lang.tr("设置")),
-                    11.5f, usable ? Ui.SUB : Ui.FAINT);
+                    workTimingOn[type] ? Lang.tr("编辑") : Lang.tr("设置"),
+                    11.5f, Ui.SUB);
             action.setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(7));
             row.addView(action);
 
@@ -2964,7 +3213,6 @@ public class MainActivity extends Activity {
                     }
                 });
             }
-
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.topMargin = ui.dp(6);
             box.addView(row, lp);
@@ -3000,7 +3248,7 @@ public class MainActivity extends Activity {
     /** 选中一个当前控制方式能用的灯效，交给执行器原样下发。 */
     private void applyWorkMode(int type) {
         if (!isWorkModeUsable(type)) {
-            Toast.makeText(this, "Type " + type + Lang.tr(" 目前调不了"), Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, workModeEffectName(type) + Lang.tr(" 目前调不了"), Toast.LENGTH_SHORT).show();
             return;
         }
         stopTour();
@@ -3016,14 +3264,22 @@ public class MainActivity extends Activity {
     }
 
     private String workModeName(int type) {
-        if (type < 0 || type > 10) return "Type 0";
+        if (type < 0 || type > 10) return "";
+        String fallback = StageCodec.workTypeEffectName(type);
         String n = workModeNames[type];
-        if (n == null || n.trim().length() == 0) return "Type " + type;
+        if (n == null || n.trim().length() == 0 || n.trim().equals("Type " + type)) {
+            return fallback;
+        }
         return n.trim();
     }
 
     private boolean isWorkModeUsable(int type) {
         return StageCodec.isWorkTypeUsable(type);
+    }
+
+    private boolean isEngineType(int type) {
+        for (int t : ENGINE_TYPES) if (t == type) return true;
+        return false;
     }
 
     private String workModeEffectName(int type) {
@@ -3042,11 +3298,9 @@ public class MainActivity extends Activity {
     }
 
     private String workModeLabel() {
-        String d = "Type " + workMode;
         String n = workModeName(workMode);
         String e = workModeEffectName(workMode);
-        if (n.equals(d)) return d + Lang.tr(" · ") + e;
-        return d + Lang.tr(" · ") + n + Lang.tr("（") + e + Lang.tr("）");
+        return n.equals(e) ? n : n + Lang.tr(" · ") + e;
     }
 
     private int stageTimingSupport(int kind, int value) {
@@ -3103,7 +3357,7 @@ public class MainActivity extends Activity {
     /** 统一的模块编辑：名称、四灯滑块都可以不改，最后点一次保存才生成/更新模块。 */
     private void editWorkModule(final int type) {
         if (!isWorkModeUsable(type)) {
-            Toast.makeText(this, "Type " + type + Lang.tr(" 目前调不了"), Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, workModeEffectName(type) + Lang.tr(" 目前调不了"), Toast.LENGTH_SHORT).show();
             return;
         }
         final AlertDialog dev = typeDevDialog;
@@ -3122,24 +3376,13 @@ public class MainActivity extends Activity {
         } else {
             timingHelp = Lang.tr("四颗灯设成不一样，看起来会前后错开，像流动或拖尾；设成一样就一起变。");
         }
-        TextView help = ui.text(
-                Lang.tr("实际效果：") + workModeEffectName(type) + Lang.tr("。\n")
-                        + Lang.tr("这里调的是每颗灯亮暗变化的快慢：往右调大，变化更慢；往左调小，变化更快。\n")
-                        + timingHelp + "\n"
-                        + Lang.tr("名字留空就保留默认名字。"),
-                11.5f, Ui.SUB);
-        help.setLineSpacing(0, 1.1f);
-        help.setBackground(ui.round(Ui.CARD_HI, 14));
-        help.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
-        box.addView(help);
-
         box.addView(ui.text(Lang.tr("模块名称"), 11.5f, Ui.SUB), ui.lp(-1, -2, 12, 0));
         final EditText nameInput = new EditText(this);
         nameInput.setSingleLine(true);
         nameInput.setText(workModeName(type));
         nameInput.setSelectAllOnFocus(true);
         nameInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(20)});
-        nameInput.setHint("Type " + type);
+        nameInput.setHint(workModeEffectName(type));
         nameInput.setHintTextColor(Ui.FAINT);
         nameInput.setTextSize(14f);
         nameInput.setTextColor(Ui.TEXT);
@@ -3186,7 +3429,7 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
         AlertDialog.Builder b = new AlertDialog.Builder(this)
-                .setTitle("Type " + type + Lang.tr(" 模块"))
+                .setTitle(workModeName(type) + Lang.tr(" · 官方灯效"))
                 .setView(sv)
                 .setPositiveButton(Lang.tr("保存"), null)
                 .setNegativeButton(Lang.tr("取消"), null);
@@ -3215,7 +3458,7 @@ public class MainActivity extends Activity {
                     @Override
                     public void onClick(View v) {
                         String n = nameInput.getText().toString().trim();
-                        if (n.length() == 0) n = "Type " + type;
+                        if (n.length() == 0) n = workModeEffectName(type);
                         if (n.length() > 20) {
                             Toast.makeText(MainActivity.this, Lang.tr("名称最多 20 个字"),
                                     Toast.LENGTH_SHORT).show();
@@ -3345,59 +3588,6 @@ public class MainActivity extends Activity {
     private void buildAdvanced() {
         advancedBuilt = true;
         advPanel.removeAllViews();
-        LinearLayout card = ui.card();
-        card.addView(ui.eyebrow(Lang.tr("硬件参数")));
-        advPanel.addView(card);
-
-        LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(ui.label(Lang.tr("周期微调")), new LinearLayout.LayoutParams(0, -2, 1f));
-        final TextView pv = ui.text(periodMs + " ms", 12.5f, Ui.SUB);
-        advancedPeriodValue = pv;
-        head.addView(pv);
-        card.addView(head, ui.lp(-1, -2, 12, 0));
-
-        SeekBar s = ui.slider(9700, Math.max(0, Math.min(9700, periodMs - 300)), Lang.tr("周期微调"));
-        advancedSpeedSlider = s;
-        s.setOnSeekBarChangeListener(new SimpleSeek() {
-            @Override
-            public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
-                if (syncingPeriod) return;
-                periodMs = progress + 300;
-                syncPeriodControls();
-                pv.setText(periodMs + " ms");
-                speedVal.setText(speedLabel());
-                applyPreviewState();
-                if (previewCap != null) previewCap.setText(capText());
-                save();
-            }
-        });
-        card.addView(s, ui.lp(-1, -2, 8, 0));
-
-        LinearLayout h2 = new LinearLayout(this);
-        h2.setOrientation(LinearLayout.HORIZONTAL);
-        h2.setGravity(Gravity.CENTER_VERTICAL);
-        h2.addView(ui.label(Lang.tr("u18 叠加")), new LinearLayout.LayoutParams(0, -2, 1f));
-        final TextView uv = ui.text(u18ms + " ms", 12.5f, Ui.SUB);
-        h2.addView(uv);
-        card.addView(h2, ui.lp(-1, -2, 16, 0));
-
-        TextView note = ui.text(Lang.tr("叠加进芯片周期，调大会拖慢一轮。"), 11f, Ui.FAINT);
-        card.addView(note, ui.lp(-1, -2, 4, 0));
-
-        SeekBar s2 = ui.slider(3000, Math.max(0, Math.min(3000, u18ms)), Lang.tr("u18 叠加"));
-        s2.setOnSeekBarChangeListener(new SimpleSeek() {
-            @Override
-            public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
-                u18ms = progress;
-                uv.setText(u18ms + " ms");
-                setSliderState(sb, u18ms + " ms");
-                save();
-            }
-        });
-        card.addView(s2, ui.lp(-1, -2, 8, 0));
-
         stopBtn = ui.chip(Lang.tr("停止执行器（归还系统控制）"), false);
         stopBtn.setTextSize(12.5f);
         stopBtn.setOnClickListener(new View.OnClickListener() {
@@ -3428,19 +3618,13 @@ public class MainActivity extends Activity {
             }
         });
         attachTap(packBtn, Haptics.MEDIUM);
-        advPanel.addView(packBtn, ui.lp(-1, ui.dp(42), 12, 0));
+        advPanel.addView(packBtn, ui.lp(-1, ui.dp(42), 18, 0));
 
-        TextView packHint = ui.text(
-                Lang.tr("仅本机生成，不上传；含设备/系统、状态 JSON、filter 与日志尾部。\n")
-                        + Lang.tr("root 项会只读读取，取不到会注明。"),
-                10f, Ui.FAINT);
-        packHint.setLineSpacing(0, 1.12f);
-        advPanel.addView(packHint, ui.lp(-1, -2, 4, 0));
 
         // 版本/协议小字：App、内置执行器、运行执行器、协议；更新状态只在顶部状态胶囊提示。
         versionInfoText = ui.text("", 9.5f, Ui.FAINT);
         versionInfoText.setLineSpacing(0, 1.15f);
-        advPanel.addView(versionInfoText, ui.lp(-1, -2, 12, 0));
+        advPanel.addView(versionInfoText, ui.lp(-1, -2, 16, 0));
         updateVersionInfoUi(HaloStatus.parse(null), false);
         syncRootBusyUi();
         syncHealthPackUi();
@@ -3494,12 +3678,6 @@ public class MainActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(ui.dp(18), ui.dp(4), ui.dp(18), ui.dp(2));
-
-        TextView tip = ui.text(
-                Lang.tr("仅本机生成，不上传。分享前请自行检查；保存到「下载/MonsterHalo」。"),
-                11f, Ui.SUB);
-        tip.setLineSpacing(0, 1.12f);
-        box.addView(tip, ui.lp(-1, -2, 0, 8));
 
         TextView preview = ui.text(report, 9f, Ui.TEXT);
         preview.setTypeface(Typeface.MONOSPACE);
@@ -3771,12 +3949,20 @@ public class MainActivity extends Activity {
         }
         for (int i = moduleOrder.size() - 1; i >= 0; i--) {
             int t = customTypeOf(moduleOrder.get(i));
-            if (t >= 0 && !workTimingOn[t]) {
+            if (t >= 0 && (!workTimingOn[t] || !isEngineType(t))) {
                 moduleOrder.remove(i);
+                if (!isEngineType(t)) workTimingOn[t] = false;
                 changed = true;
             }
         }
         for (int t = 0; t <= WORK_MODE_USABLE_MAX; t++) {
+            if (!isEngineType(t)) {
+                if (workTimingOn[t]) {
+                    workTimingOn[t] = false;
+                    changed = true;
+                }
+                continue;
+            }
             if (workTimingOn[t] && !moduleOrder.contains("w" + t)) {
                 moduleOrder.add("w" + t);
                 changed = true;
@@ -3857,7 +4043,7 @@ public class MainActivity extends Activity {
         moduleOrder.clear();
         for (int m : EFF_MODE) moduleOrder.add("p" + m);
         for (int t = 0; t <= WORK_MODE_USABLE_MAX; t++) {
-            if (workTimingOn[t]) moduleOrder.add("w" + t);
+            if (workTimingOn[t] && isEngineType(t)) moduleOrder.add("w" + t);
         }
         for (int slot = 0; slot < customFxOn.length; slot++) {
             if (!customFxOn[slot]) continue;
@@ -4146,6 +4332,8 @@ public class MainActivity extends Activity {
     private final class ModuleCell extends LinearLayout {
         final String token;
         final int touchSlop;
+        float selectK;
+        ValueAnimator selectAnim;
         boolean fingerDown;
         boolean longPressed;
         boolean dragStarted;
@@ -4252,7 +4440,7 @@ public class MainActivity extends Activity {
         final int presetMode = presetModeOf(token);
         final int customType = customTypeOf(token);
         if (presetMode < 0 && customType < 0) return;
-        final String defaultName = customType >= 0 ? "Type " + customType
+        final String defaultName = customType >= 0 ? workModeName(customType)
                 : (StageCodec.isCustomMode(presetMode)
                         ? defaultCustomName(presetMode)
                         : (StageCodec.isCustomPlusMode(presetMode)
@@ -4580,31 +4768,8 @@ public class MainActivity extends Activity {
                         cell.setStateDescription(state);
                     }
                 }
-                GradientDrawable bg;
-                android.graphics.drawable.Drawable cur = cell.getBackground();
-                if (cur instanceof GradientDrawable) {
-                    bg = (GradientDrawable) cur;
-                } else {
-                    bg = new GradientDrawable();
-                    bg.setCornerRadius(ui.dp(16));
-                    cell.setBackground(bg);
-                }
-                if (on) {
-                    bg.setColors(new int[]{Ui.SELECT_A, Ui.SELECT_B});
-                    bg.setStroke(ui.dp(1.4f), Ui.PINK);
-                } else {
-                    bg.setColors(new int[]{Ui.INSET, Ui.INSET});
-                    bg.setStroke(ui.dp(1), Ui.HAIRLINE);
-                }
-                bg.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
-                TextView n = (TextView) cell.getChildAt(0);
-                int nameColor = on ? 0xFFFFFFFF : Ui.TEXT;
-                if (n.getCurrentTextColor() != nameColor) n.setTextColor(nameColor);
-                if (cell.getChildCount() > 1 && cell.getChildAt(1) instanceof TextView) {
-                    // 选中格背景是粉紫强调色（浅色下为不透明深色），描述用半透明白，避免 Ui.FAINT 糊在底色上。
-                    TextView desc = (TextView) cell.getChildAt(1);
-                    int descColor = on ? 0xCCFFFFFF : Ui.FAINT;
-                    if (desc.getCurrentTextColor() != descColor) desc.setTextColor(descColor);
+                if (cell instanceof ModuleCell) {
+                    animateEffectSelection((ModuleCell) cell, on);
                 }
             }
         }
@@ -4618,6 +4783,47 @@ public class MainActivity extends Activity {
                 text = presetName(mode);
             }
             if (!text.contentEquals(effCurrent.getText())) effCurrent.setText(text);
+        }
+    }
+
+    private void animateEffectSelection(final ModuleCell cell, boolean on) {
+        float to = on ? 1f : 0f;
+        if (cell.selectAnim != null) cell.selectAnim.cancel();
+        if (Math.abs(cell.selectK - to) < 0.001f) {
+            cell.selectK = to;
+            applyEffectSelection(cell, to);
+            return;
+        }
+        ValueAnimator a = ValueAnimator.ofFloat(cell.selectK, to);
+        a.setDuration(330);
+        a.setInterpolator(new DecelerateInterpolator(1.8f));
+        a.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(ValueAnimator animation) {
+                cell.selectK = (Float) animation.getAnimatedValue();
+                applyEffectSelection(cell, cell.selectK);
+            }
+        });
+        cell.selectAnim = a;
+        a.start();
+    }
+
+    private void applyEffectSelection(ModuleCell cell, float k) {
+        GradientDrawable bg;
+        android.graphics.drawable.Drawable cur = cell.getBackground();
+        if (cur instanceof GradientDrawable) {
+            bg = (GradientDrawable) cur;
+        } else {
+            bg = new GradientDrawable();
+            bg.setCornerRadius(ui.dp(16));
+            cell.setBackground(bg);
+        }
+        bg.setColors(new int[]{Ui.mix(Ui.INSET, Ui.SELECT_A, k), Ui.mix(Ui.INSET, Ui.SELECT_B, k)});
+        bg.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
+        if (cell.getChildCount() > 0 && cell.getChildAt(0) instanceof TextView) {
+            ((TextView) cell.getChildAt(0)).setTextColor(Ui.mix(Ui.TEXT, 0xFFFFFFFF, k));
+        }
+        if (cell.getChildCount() > 1 && cell.getChildAt(1) instanceof TextView) {
+            ((TextView) cell.getChildAt(1)).setTextColor(Ui.mix(Ui.FAINT, 0xCCFFFFFF, k));
         }
     }
 
@@ -4913,8 +5119,6 @@ public class MainActivity extends Activity {
                 Lang.tr("这一段亮多久：") + String.format(Lang.tr("%.1f 秒"), duration[0] / 1000f),
                 12f, Ui.SUB);
         box.addView(durLab, ui.lp(-1, -2, 14, 0));
-        box.addView(ui.text(Lang.tr("往右调大：这一段亮得更久；往左调小：更快切到下一段。"),
-                10.5f, Ui.FAINT), ui.lp(-1, -2, 3, 0));
         SeekBar ds = ui.slider(29500, duration[0] - 500, Lang.tr("阶段时长"));
         ds.setOnSeekBarChangeListener(new SimpleSeek() {
             @Override
@@ -5141,20 +5345,8 @@ public class MainActivity extends Activity {
     }
 
     private void styleChip(TextView t, boolean primary) {
-        if (primary) {
-            GradientDrawable g = new GradientDrawable(
-                    GradientDrawable.Orientation.LEFT_RIGHT, new int[]{Ui.PINK, Ui.PURPLE});
-            g.setCornerRadius(ui.dp(24));
-            t.setBackground(g);
-            t.setTextColor(0xFFFFFFFF);
-        } else {
-            GradientDrawable g = new GradientDrawable();
-            g.setColor(Ui.CARD_HI);
-            g.setCornerRadius(ui.dp(24));
-            g.setStroke(ui.dp(1), Ui.LINE);
-            t.setBackground(g);
-            t.setTextColor(Ui.TEXT);
-        }
+        if (t == null) return;
+        ui.styleChip(t, primary);
     }
 
     private void tourStep(final int n) {
@@ -5659,6 +5851,16 @@ public class MainActivity extends Activity {
         int loadedWorkMode = readInt("work_mode", 0);
         workMode = Math.max(0, Math.min(10, loadedWorkMode));
         if (workMode != loadedWorkMode) migrated = true;
+        if (!isEngineType(workMode)) {
+            if (workMode == 2) workMode = 1;
+            else if (workMode == 3) workMode = 4;
+            else if (workMode == 5) workMode = 6;
+            else {
+                workModeOn = false;
+                workMode = 0;
+            }
+            migrated = true;
+        }
         int loadedExclusive = readInt("exclusive_mode", 0);
         exclusiveMode = loadedExclusive == 1;
         if (loadedExclusive != 0 && loadedExclusive != 1) migrated = true;
@@ -5704,6 +5906,10 @@ public class MainActivity extends Activity {
             } else if (ts != null && ts.length() > 0) {
                 migrated = true;
             }
+            if (workTimingOn[i] && !isEngineType(i)) {
+                workTimingOn[i] = false;
+                migrated = true;
+            }
         }
         for (int slot = 0; slot < customFxOn.length; slot++) {
             String shapeStr = readString("custom_fx_" + slot, null);
@@ -5729,6 +5935,11 @@ public class MainActivity extends Activity {
             if (raw != null) {
                 UltraCodec.Fx fx = new UltraCodec.Fx();
                 if (UltraCodec.parse(raw, fx)) {
+                    // Old Ultra types 2/3/5 are aliases of the same four engines.
+                    if (fx.type == 2) fx.type = 1;
+                    else if (fx.type == 3) fx.type = 4;
+                    else if (fx.type == 5) fx.type = 6;
+                    else if (!isEngineType(fx.type)) fx.type = 0;
                     customPlus[slot] = fx;
                     if (name != null) {
                         name = name.trim();
@@ -6047,11 +6258,8 @@ public class MainActivity extends Activity {
         syncingPeriod = true;
         try {
             if (speedSlider != null) speedSlider.setProgress(periodMs - 300);
-            if (advancedSpeedSlider != null) advancedSpeedSlider.setProgress(periodMs - 300);
-            if (advancedPeriodValue != null) advancedPeriodValue.setText(periodMs + " ms");
             String speed = speedLabel();
             setSliderState(speedSlider, speed);
-            setSliderState(advancedSpeedSlider, speed);
         } finally { syncingPeriod = false; }
     }
 
@@ -6068,7 +6276,6 @@ public class MainActivity extends Activity {
         String speed = speedLabel();
         setTextIfChanged(speedVal, speed);
         setSliderState(speedSlider, speed);
-        setSliderState(advancedSpeedSlider, speed);
         String brightness = brightAll + "%";
         setTextIfChanged(brightVal, brightness);
         setSliderState(brightSlider, brightness);

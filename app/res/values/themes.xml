@@ -2,14 +2,49 @@
 <resources>
     <!-- 浅色基础主题：深色图标、浅底，跟随系统。深色值见 values-night/themes.xml。 -->
     <style name="Theme.MonsterHalo" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#F6F5F9</item>
-        <item name="android:colorAccent">#D62B76</item>
-        <item name="android:colorPrimary">#D62B76</item>
-        <item name="android:colorPrimaryDark">#F6F5F9</item>
-        <item name="android:statusBarColor">#F6F5F9</item>
-        <item name="android:navigationBarColor">#F6F5F9</item>
+        <item name="android:windowBackground">#E8E0FF</item>
+        <item name="android:colorAccent">#D92C73</item>
+        <item name="android:colorPrimary">#D92C73</item>
+        <item name="android:colorPrimaryDark">#E8E0FF</item>
+        <item name="android:statusBarColor">#E8E0FF</item>
+        <item name="android:navigationBarColor">#E8E0FF</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
         <item name="android:forceDarkAllowed">false</item>
+        <item name="android:alertDialogTheme">@style/Theme.MonsterHalo.Dialog</item>
+    </style>
+
+    <style name="Theme.MonsterHalo.Dialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/halo_dialog_bg</item>
+        <item name="android:colorAccent">#D92C73</item>
+        <item name="android:textColorPrimary">#1D1D1F</item>
+        <item name="android:textColorSecondary">#6E6E73</item>
+        <item name="android:windowTitleStyle">@style/MonsterHalo.DialogTitle</item>
+        <item name="android:buttonBarButtonStyle">@style/MonsterHalo.DialogButton</item>
+        <item name="android:backgroundDimAmount">0.35</item>
+    </style>
+
+    <style name="Theme.MonsterHalo.DialogPanel" parent="@android:style/Theme.Material.Light.Dialog">
+        <item name="android:windowBackground">@drawable/halo_dialog_bg</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:backgroundDimAmount">0.35</item>
+        <item name="android:colorAccent">#D92C73</item>
+        <item name="android:textColorPrimary">#1D1D1F</item>
+        <item name="android:textColorSecondary">#6E6E73</item>
+    </style>
+
+    <style name="MonsterHalo.DialogTitle" parent="@android:style/TextAppearance.Material.DialogWindowTitle">
+        <item name="android:textColor">#1D1D1F</item>
+        <item name="android:textSize">20sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:letterSpacing">-0.01</item>
+    </style>
+
+    <style name="MonsterHalo.DialogButton" parent="@android:style/Widget.Material.Button.Borderless">
+        <item name="android:textColor">#D92C73</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
     </style>
 </resources>

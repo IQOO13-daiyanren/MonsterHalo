@@ -1,8 +1,8 @@
 # 已知问题与限制
 
-当前版本 **V26.2**（versionCode 288），内置执行器 **26.0**。V26.0 起有 Root 完整模式与免 root（Binder）模式两条路线；V26.1 改命名，V26.2 新增英文界面、浏览器检查更新与联系信息，执行器逻辑未变。
+当前版本 **V27.0**（versionCode 307），内置执行器 **26.0**。V26.0 起有 Root 完整模式与免 root（Binder）模式两条路线；V26.1 改命名，V26.2 新增英文界面、浏览器检查更新与联系信息，执行器逻辑未变。
 
-## 1. V26.2 的验证范围
+## 1. V27.0 的验证范围
 
 - 已通过的本地验证：`prefs + interface tests: OK`、`runtime: off / retry / recovery OK`、`halo logic tests: OK (688 checks)`、`binder logic tests: OK (165 checks)`、Android 源码全量编译、签名 APK 与资产/证书校验。
 - V26.1 仅把单色呼吸引擎选项改名为「单色呼吸」并同步说明；V26.2 新增英文切换、检查更新按钮和联系信息；执行器仍为 26.0。
@@ -19,7 +19,7 @@
 
 ## 3. Type 7–10 与底层 Type 语义
 
-- Root 路线当前不接入 Type 7–10（官方 WorkMode 的 FLASH / FLASH_CYCLE / LASER / LASER_CYCLE）。界面置灰或不提供；旧版本保存的 Type 7–10 自定义模块不显示，旧分段中使用 7–10 的官方段在打开 App 时清理。
+- Root 路线当前不接入 Type 7–10（官方 WorkMode 的 FLASH / FLASH_CYCLE / LASER / LASER_CYCLE）。界面不再提供；旧版本保存的 Type 7–10 自定义模块不显示，旧分段中使用 7–10 的官方段在打开 App 时清理。
 - 按驱动反汇编，Type 0–6 不是七种独立引擎：T0 常亮；T1/T2 同一**单色呼吸引擎**（只用第一颗灯）；T3/T4 同一 marquee（四色呼吸/多色自定义也用它）；T5/T6 同一 flowing；T7/T8 是空操作、不写寄存器。Type 2/3/5 在自定义 Ultra 数据里迁移到 1/4/6；新 UI 的 Ultra 类型合并为常亮/单色呼吸/跑马/流光。
 - 官方 WorkMode 是另一套编号；官方 `startLightJson` 提供 strobe / marquee / breathing 接口，本项目 Binder 路线实际使用 strobe / marquee（四色呼吸用 marquee/pulse，未调用 breathing），不能表达 Type 7–10 或官方 FLASH / LASER 路径。
 - 312 包 +292 是 fallback 配置 id，不是循环次数；执行器固定发 `-1`。V26.0 的 Ultra 控制值只收 0–255，0=持续、1–255=有限；旧大数按迁移规则折算。
@@ -39,7 +39,7 @@
 
 Root 执行器是 `/data/adb/monster_halo_pub` 下的独立 root 进程；升级 APK 不自动替换运行中的旧执行器。
 
-- 「高级参数」小字显示 App 版本、内置执行器版本、运行中执行器版本与协议；运行版本缺失或与内置版本不一致时，状态胶囊第二行显示「执行器可更新」，不弹窗。
+- 「安全」小字显示 App 版本、内置执行器版本、运行中执行器版本与协议；运行版本缺失或与内置版本不一致时，状态胶囊第二行显示「执行器可更新」，不弹窗。
 - 处理：点「重装 / 重启执行器」。重装不覆盖已有 `filter`。
 - 免 root Binder 路线不使用 Root 执行器，升级后重新进入 App 并启动灯效即可。
 

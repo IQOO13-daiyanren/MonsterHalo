@@ -67,6 +67,17 @@ public final class Lang {
         EN_TEXT.put("已保存自制光效：", "Custom effect saved: ");
         EN_TEXT.put("无法启动免 root 服务：", "Unable to start no-root service: ");
         EN_TEXT.put("设置", "Settings");
+        EN_TEXT.put("Root 完整模式：\n4 套引擎、逐灯时序、多段编排、充电灯效、自定义 Plus/Ultra、官方场景接管。\n\n免 root（Binder）：\n17 个内置光效、四灯颜色、亮度/速度/循环、1–8 段自制模板，无需 root。",
+                "Root full mode:\n4 engines, per-lamp timing, multi-stage, charging effects, custom Plus/Ultra, official scene takeover.\n\nNo-root (Binder):\n17 built-in effects, four-lamp colors, brightness/speed/loop, 1–8 stage custom templates; no root needed.");
+        EN_TEXT.put("官方灯效不接管", "Official effects won't take over");
+        EN_TEXT.put("官方灯效结束后恢复", "Resumes after official effects end");
+        EN_TEXT.put("长按模块管理", "Long-press to manage");
+        EN_TEXT.put("控制", "Control");
+        EN_TEXT.put("灯效", "Effects");
+        EN_TEXT.put("工具", "Tools");
+        EN_TEXT.put("更多", "More");
+        EN_TEXT.put("官方光效与自制灯效", "Official and custom effects");
+        EN_TEXT.put("充电、试听与高级设置", "Charging, previews, and advanced settings");
         EN_TEXT.put("免 root · 不申请 Root 权限", "No-root · No Root permission required");
         EN_TEXT.put("只调用系统后置光效服务，不修改官方场景配置", "Only calls the system rear light effect service; does not modify official scene configuration");
         EN_TEXT.put("iQOO 13 / Android 17 已验证，其它版本未验证", "Verified on iQOO 13 / Android 17; other versions not verified");
@@ -310,6 +321,9 @@ public final class Lang {
         EN_TEXT.put("停止试听", "Stop preview");
         EN_TEXT.put("试听全部效果", "Preview all effects");
         EN_TEXT.put("高级参数  ⌄", "Advanced parameters  ⌄");
+        EN_TEXT.put("安全  ⌄", "Safety  ⌄");
+        EN_TEXT.put("安全  ›", "Safety  ›");
+        EN_TEXT.put("安全", "Safety");
         EN_TEXT.put("高级参数  ›", "Advanced parameters  ›");
         EN_TEXT.put("已验证于 iQOO 13（V2408A）", "Verified on iQOO 13 (V2408A)");
         EN_TEXT.put("Android 15（OOS5）/ 16（OOS6 · @抉择 实测）/ 17（OOS7）已适配", "Android 15 (OOS5) / 16 (OOS6 · tested by @抉择) / 17 (OOS7) supported");
@@ -579,7 +593,7 @@ public final class Lang {
         EN_TEXT.put("0.5 秒（定速）", "0.5 s (fixed speed)");
         EN_TEXT.put("是否使用 Root？", "Use Root?");
         EN_TEXT.put("是：Root 完整模式\n", "Yes: Root full mode\n");
-        EN_TEXT.put("用 root 执行器直驱后盖灯光，支持 Type 0–6、逐灯时序、多段和充电灯效。\n\n", "Drives the rear lights directly with the root executor; supports Type 0–6, per-lamp timing, multi-stage, and charging effects.\n\n");
+        EN_TEXT.put("用 root 执行器直驱后盖灯光，支持 4 套引擎、逐灯时序、多段和充电灯效。\n\n", "Drives the rear lights directly with the root executor; supports 4 engines, per-lamp timing, multi-stage, and charging effects.\n\n");
         EN_TEXT.put("否：免 root（Binder）\n", "No: No-root (Binder)\n");
         EN_TEXT.put("不申请 root，直接调用系统后置光效服务。支持 17 个内置光效（含 10 个固定配色）、四灯颜色、亮度、速度、循环/持续循环和 1–8 段自制光效模板。\n\n", "Does not request root; calls the system rear lighting service directly. Supports 17 built-in effects (including 10 fixed palettes), four-lamp colors, brightness, speed, loop/continuous loop, and 1–8 stage custom effect templates.\n\n");
         EN_TEXT.put("选择会记住，之后可在「设置」里随时更改。切换路线时会先关闭另一条路线的灯光。", "Your choice is remembered and can be changed anytime in Settings. Switching routes turns off the other route's lights first.");
@@ -614,8 +628,8 @@ public final class Lang {
         EN_TEXT.put("Root 完整模式", "Root full mode");
         EN_TEXT.put("免 root（Binder）", "No-root (Binder)");
         EN_TEXT.put("使用中", "In use");
-        EN_TEXT.put("由 root 执行器直驱后盖灯光，功能最完整：Type 0–6、逐灯时序、多段、充电灯效、自定义 Plus/Ultra 和官方场景接管。需要 root 授权。", "Drives the rear lights directly with the root executor, with the fullest feature set: Type 0–6, per-lamp timing, multi-stage, charging effects, custom Plus/Ultra, and official scene takeover. Requires root authorization.");
-        EN_TEXT.put("不申请 root，直接调用系统后置光效服务。支持 17 个内置光效、1–8 段自制光效模板、四灯颜色、亮度、速度和持续循环；不支持 Root 的 Type 0–6、充电档位和逐灯关闭。", "Does not request root; calls the system rear lighting service directly. Supports 17 built-in effects, 1–8 stage custom effect templates, four-lamp colors, brightness, speed, and continuous loop; does not support Root's Type 0–6, charging levels, or per-lamp off.");
+        EN_TEXT.put("由 root 执行器直驱后盖灯光，功能最完整：4 套引擎、逐灯时序、多段、充电灯效、自定义 Plus/Ultra 和官方场景接管。需要 root 授权。", "Drives the rear lights directly with the root executor, with the fullest feature set: 4 engines, per-lamp timing, multi-stage, charging effects, custom Plus/Ultra, and official scene takeover. Requires root authorization.");
+        EN_TEXT.put("不申请 root，直接调用系统后置光效服务。支持 17 个内置光效、1–8 段自制光效模板、四灯颜色、亮度、速度和持续循环；不支持 Root 的 4 套引擎、充电档位和逐灯关闭。", "Does not request root; calls the system rear lighting service directly. Supports 17 built-in effects, 1–8 stage custom effect templates, four-lamp colors, brightness, speed, and continuous loop; does not support Root's 4 engines, charging levels, or per-lamp off.");
         EN_TEXT.put("更改控制方式", "Change control mode");
         EN_TEXT.put("切到免 root 时会先关闭并停止 Root 执行器；切回 Root 后需要在首页重新启动执行器。", "Switching to no-root first turns off and stops the Root executor; after switching back to Root, restart the executor on the home screen.");
         EN_TEXT.put("后台运行", "Background running");

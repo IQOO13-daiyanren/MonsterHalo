@@ -3,12 +3,14 @@ package com.monsterhalo;
 import com.monsterhalo.pub.R;
 
 import android.Manifest;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -20,6 +22,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -91,7 +94,7 @@ public class SettingsActivity extends Activity {
 
     private void buildUi() {
         ScrollView sv = new ScrollView(this);
-        sv.setBackgroundColor(Ui.BG);
+        sv.setBackground(new AuroraBackground());
         sv.setVerticalScrollBarEnabled(false);
         if (Build.VERSION.SDK_INT >= 35) {
             sv.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
@@ -119,21 +122,30 @@ public class SettingsActivity extends Activity {
         Fx.pressable(back, Haptics.LIGHT);
         root.addView(back, new LinearLayout.LayoutParams(ui.dp(84), ui.dp(40)));
 
-        TextView title = ui.text(Lang.tr("设置"), 30f, Ui.TEXT);
+        TextView title = ui.text(Lang.tr("设置"), 34f, Ui.TEXT);
         title.setTypeface(Ui.BLACK);
-        title.setLetterSpacing(-0.02f);
-        Ui.gradient(title, new int[]{Ui.PINK, Ui.PURPLE, Ui.CYAN});
+        title.setLetterSpacing(-0.035f);
         root.addView(title, ui.lp(-1, -2, 20, 0));
-        TextView sub = ui.text(Lang.tr("控制方式、后台运行与版本"), 11.5f, Ui.SUB);
-        sub.setLetterSpacing(0.04f);
-        root.addView(sub, ui.lp(-2, -2, 3, 0));
-
-        root.addView(languageCard(), ui.lp(-1, -2, 20, 0));
-        root.addView(modeCard(), ui.lp(-1, -2, 12, 0));
+        View accent = new View(this);
+        GradientDrawable accentBg = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{Ui.PINK, Ui.PURPLE, Ui.CYAN});
+        accentBg.setCornerRadius(ui.dp(2));
+        accent.setBackground(accentBg);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ui.dp(42), ui.dp(3));
+        alp.topMargin = ui.dp(12);
+        root.addView(accent, alp);
+        View languageCard = languageCard();
+        View modeCard = modeCard();
+        View backgroundCard = null;
+        root.addView(languageCard, ui.lp(-1, -2, 20, 0));
+        root.addView(modeCard, ui.lp(-1, -2, 12, 0));
         if (ModeStore.BINDER.equals(mode)) {
-            root.addView(backgroundCard(), ui.lp(-1, -2, 12, 0));
+            backgroundCard = backgroundCard();
+            root.addView(backgroundCard, ui.lp(-1, -2, 12, 0));
         }
-        root.addView(aboutCard(), ui.lp(-1, -2, 12, 0));
+        View aboutCard = aboutCard();
+        root.addView(aboutCard, ui.lp(-1, -2, 12, 0));
 
         TextView foot = ui.text(Lang.tr("Monster Halo · 控制方式可随时切换"), 10f, Ui.FAINT);
         foot.setGravity(Gravity.CENTER);
@@ -153,6 +165,25 @@ public class SettingsActivity extends Activity {
         root.addView(contact, ui.lp(-1, -2, 14, 0));
 
         setContentView(sv);
+
+        if (ValueAnimator.areAnimatorsEnabled()) {
+            final View[] cards = {languageCard, modeCard, backgroundCard, aboutCard};
+            for (int i = 0; i < cards.length; i++) {
+                if (cards[i] == null) continue;
+                cards[i].setAlpha(0f);
+                cards[i].setTranslationY(ui.dp(24));
+            }
+            sv.post(new Runnable() {
+                @Override public void run() {
+                    for (int i = 0; i < cards.length; i++) {
+                        if (cards[i] == null) continue;
+                        cards[i].animate().alpha(1f).translationY(0f)
+                                .setStartDelay(60L + i * 70L).setDuration(560L)
+                                .setInterpolator(new DecelerateInterpolator(1.8f)).start();
+                    }
+                }
+            });
+        }
     }
 
     private View languageCard() {
@@ -186,12 +217,6 @@ public class SettingsActivity extends Activity {
         row.addView(english, lpEn);
         card.addView(row, ui.lp(-1, -2, 12, 0));
 
-        TextView hint = ui.text(Lang.t(
-                "切换后立即生效并记住；英文模式覆盖全部 App 界面。",
-                "Switches immediately and is remembered; English covers all in-app text."),
-                10.5f, Ui.FAINT);
-        hint.setLineSpacing(ui.dp(1.2f), 1f);
-        card.addView(hint, ui.lp(-1, -2, 10, 0));
         return card;
     }
 
@@ -220,16 +245,6 @@ public class SettingsActivity extends Activity {
         head.addView(badge);
         card.addView(head, ui.lp(-1, -2, 12, 0));
 
-        String desc;
-        if (ModeStore.ROOT.equals(mode)) {
-            desc = Lang.tr("由 root 执行器直驱后盖灯光，功能最完整：Type 0–6、逐灯时序、多段、充电灯效、自定义 Plus/Ultra 和官方场景接管。需要 root 授权。");
-        } else {
-            desc = Lang.tr("不申请 root，直接调用系统后置光效服务。支持 17 个内置光效、1–8 段自制光效模板、四灯颜色、亮度、速度和持续循环；不支持 Root 的 Type 0–6、充电档位和逐灯关闭。");
-        }
-        TextView d = ui.text(desc, 12f, Ui.SUB);
-        d.setLineSpacing(ui.dp(2), 1f);
-        card.addView(d, ui.lp(-1, -2, 8, 0));
-
         card.addView(ui.divider());
         TextView change = ui.chip(Lang.tr("更改控制方式"), true);
         change.setOnClickListener(new View.OnClickListener() {
@@ -244,23 +259,12 @@ public class SettingsActivity extends Activity {
         Fx.pressable(change, Haptics.MEDIUM);
         card.addView(change, ui.lp(-1, ui.dp(48), 0, 0));
 
-        if (ModeStore.ROOT.equals(mode)) {
-            TextView hint = ui.text(Lang.tr("切到免 root 时会先关闭并停止 Root 执行器；切回 Root 后需要在首页重新启动执行器。"),
-                    10.5f, Ui.FAINT);
-            hint.setLineSpacing(ui.dp(1.2f), 1f);
-            card.addView(hint, ui.lp(-1, -2, 10, 0));
-        }
         return card;
     }
 
     private View backgroundCard() {
         LinearLayout card = ui.card();
         card.addView(ui.label(Lang.tr("后台运行")));
-        TextView desc = ui.text(Lang.tr("免 root 灯效由前台服务保持，退到后台或锁屏后继续运行；通知栏里有一键熄灭。"),
-                12f, Ui.SUB);
-        desc.setLineSpacing(ui.dp(2), 1f);
-        card.addView(desc, ui.lp(-1, -2, 8, 0));
-
         LinearLayout notifRow = new LinearLayout(this);
         notifRow.setOrientation(LinearLayout.HORIZONTAL);
         notifRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -282,10 +286,6 @@ public class SettingsActivity extends Activity {
         notifRow.addView(notifAction);
         card.addView(notifRow, ui.lp(-1, ui.dp(50), 12, 0));
 
-        TextView hint = ui.text(Lang.tr("Android 13 及以上可在系统里关闭通知；关闭后灯效仍可使用，但常驻通知可能不显示。"),
-                10.5f, Ui.FAINT);
-        hint.setLineSpacing(ui.dp(1.2f), 1f);
-        card.addView(hint, ui.lp(-1, -2, 10, 0));
         refreshNotificationUi();
         return card;
     }
@@ -304,18 +304,6 @@ public class SettingsActivity extends Activity {
         });
         Fx.pressable(check, Haptics.LIGHT);
         card.addView(check, ui.lp(-2, ui.dp(44), 10, 0));
-        TextView updateHint = ui.text(Lang.t(
-                "App 不申请 INTERNET 权限；点击后用浏览器打开 GitHub 最新 Release。",
-                "This app has no INTERNET permission; opens the latest GitHub release in your browser."),
-                10.5f, Ui.FAINT);
-        updateHint.setLineSpacing(ui.dp(1.2f), 1f);
-        card.addView(updateHint, ui.lp(-1, -2, 8, 0));
-
-        TextView t = ui.text(Lang.tr("Root 模式保留现有执行器的完整能力；免 root 模式使用系统 vivo_light_service。")
-                + Lang.tr("两条路线共用同一套视觉与配色，切换时会先收掉另一条路线的灯光控制。"),
-                12f, Ui.SUB);
-        t.setLineSpacing(ui.dp(2), 1f);
-        card.addView(t, ui.lp(-1, -2, 8, 0));
         return card;
     }
 
@@ -414,6 +402,7 @@ public class SettingsActivity extends Activity {
         Window w = switchingDialog.getWindow();
         if (w != null) w.setWindowAnimations(R.style.MonsterDialogAnim);
         switchingDialog.show();
+        Ui.applyDialogBlur(switchingDialog);
     }
 
     private void dismissSwitchingDialog() {
