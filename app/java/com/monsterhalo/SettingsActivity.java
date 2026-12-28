@@ -43,6 +43,7 @@ public class SettingsActivity extends Activity {
     private String appVersionLabel;
     private boolean activityResumed;
     private boolean switchingToBinder;
+    private boolean switchRequireStop;
     private AlertDialog switchingDialog;
     private String languageAtCreate;
 
@@ -412,14 +413,8 @@ public class SettingsActivity extends Activity {
             }
             // 先保存 Root 的旧状态并把顶层模式关掉，再等 su 真正把执行器停掉。
             ModeStore.suspendRootForBinder(this);
-            // 路线选择先落盘：即使切换过程中页面被回收，下次打开也直接进入 Binder，
-            // 不会重新落回 Root 再重复走一遍停止流程。
-            ModeStore.setMode(this, ModeStore.BINDER);
-            if (!RootHook.executorLooksRunning(this)) {
-                // 状态文件不新鲜：临时 root 可能已经掉了，执行器也没在跑。不要再弹 su。
-                ModeStore.open(this, ModeStore.BINDER);
-                return;
-            }
+            switchRequireStop = RootHook.executorLooksRunning(this);
+            // 不能在主线程等 su（授权提示/卡住会 ANR）；停止和确认统一放后台线程。
             switchingToBinder = true;
             showSwitchingDialog();
             final Context app = getApplicationContext();
@@ -470,9 +465,18 @@ public class SettingsActivity extends Activity {
     private void finishSwitchToBinder(String result) {
         dismissSwitchingDialog();
         switchingToBinder = false;
+        if (switchRequireStop && !RootHook.stopSucceeded(result)) {
+            // 停止失败时留在 Root，恢复切换前保存的配置，不能假装已经切换成功。
+            ModeStore.restoreRootAfterBinder(this);
+            if (result != null && result.length() > 0) {
+                Toast.makeText(this, result, Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
         if (result != null && result.length() > 0) {
             Toast.makeText(this, result, Toast.LENGTH_LONG).show();
         }
+        ModeStore.setMode(this, ModeStore.BINDER);
         if (isFinishing() || isDestroyed()) return;
         if (activityResumed) {
             ModeStore.open(this, ModeStore.BINDER);
