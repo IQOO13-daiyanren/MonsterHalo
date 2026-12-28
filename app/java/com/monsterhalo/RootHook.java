@@ -382,11 +382,15 @@ public final class RootHook {
                     + "if [ -n \"$P\" ]; then for p in $P; do kill $p 2>/dev/null; done; fi; "
                     + "i=0; while [ $i -lt 5 ] && [ -n \"$(our_pids)\" ]; do sleep 1; i=$((i+1)); done; "
                     + "if [ -n \"$(our_pids)\" ]; then echo STOP_TIMEOUT; exit 0; fi; "
-                    + "echo STOP_OK";
+                    + "if [ -e /data/adb/monster_halo_pub/light_owned ]; then "
+                    + "if [ -x /data/adb/monster_halo_pub/halo_hook_pub ]; then "
+                    + "/data/adb/monster_halo_pub/halo_hook_pub --stop >/dev/null 2>&1 || true; fi; fi; "
+                    + "if [ -e /data/adb/monster_halo_pub/light_owned ]; then echo STOP_LEFTOVER; else echo STOP_OK; fi";
             Result r = runSu(c, su, cmd, 20);
             String text = r.output.trim();
             if (r.timeout) return Lang.tr("停止超时：可能还在等 root 授权");
             if (text.contains("STOP_TIMEOUT")) return Lang.tr("停止超时：执行器还在运行，请再试一次");
+            if (text.contains("STOP_LEFTOVER")) return Lang.tr("停止不完整：灯效占用标记仍在，请重试");
             if (text.contains("STOP_OK")) {
                 deleteStatusFile(c);
                 return Lang.tr("已停止执行器，系统控制已归还");
@@ -396,6 +400,11 @@ public final class RootHook {
         } catch (Throwable t) {
             return Lang.tr("停止失败：") + t.getMessage();
         }
+    }
+
+    /** 与 stop() 的成功文案对应，供路线切换判断是否真的可以进入 Binder。 */
+    public static boolean stopSucceeded(String result) {
+        return result != null && result.equals(Lang.tr("已停止执行器，系统控制已归还"));
     }
 
     /**
@@ -417,6 +426,10 @@ public final class RootHook {
             cmd.append("if [ -n \"$P\" ]; then for p in $P; do kill -TERM $p 2>/dev/null; done; fi; ");
             cmd.append("i=0; while [ $i -lt 8 ] && [ -n \"$(our_pids)\" ]; do sleep 1; i=$((i+1)); done; ");
             cmd.append("if [ -n \"$(our_pids)\" ]; then echo REMOVE_BUSY; exit 0; fi; ");
+            cmd.append("if [ -e /data/adb/monster_halo_pub/light_owned ]; then ");
+            cmd.append("if [ -x /data/adb/monster_halo_pub/halo_hook_pub ]; then ");
+            cmd.append("/data/adb/monster_halo_pub/halo_hook_pub --stop >/dev/null 2>&1 || true; fi; fi; ");
+            cmd.append("if [ -e /data/adb/monster_halo_pub/light_owned ]; then echo REMOVE_LIGHT_LEFT; exit 0; fi; ");
             // Fixed files only; no recursive delete, no /dev/block, no /system.
             cmd.append("rm -f /data/adb/monster_halo_pub/halo_hook_pub ");
             cmd.append("/data/adb/monster_halo_pub/halo_hook_pub.old ");
@@ -435,6 +448,7 @@ public final class RootHook {
             String text = r.output.trim();
             if (r.timeout) return Lang.tr("移除超时：执行器可能仍在停止，请稍后再试");
             if (text.contains("REMOVE_BUSY")) return Lang.tr("执行器未停止，未删除任何文件");
+            if (text.contains("REMOVE_LIGHT_LEFT")) return Lang.tr("停止不完整：灯效占用标记仍在，未删除任何文件");
             if (text.contains("REMOVE_OK")) {
                 clearExecutorInstalled(c);
                 deleteStatusFile(c);
