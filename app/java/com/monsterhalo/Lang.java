@@ -250,6 +250,7 @@ public final class Lang {
         EN_TEXT.put("脉冲", "Pulse");
         EN_TEXT.put("闪烁", "Blink");
         EN_TEXT.put("流光", "Flowing");
+        EN_TEXT.put("流光循环", "Flowing loop");
         EN_TEXT.put("跑马", "Marquee");
         EN_TEXT.put("潮汐", "Tide");
         EN_TEXT.put("星火", "Spark");
