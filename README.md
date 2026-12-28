@@ -6,7 +6,7 @@
 
 iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。iQOO 15（V2505A）的免 root（Binder）路线已有真机可点亮数据；Root 路线已在 OriginOS 7 真机确认，OriginOS 6 / 5 理论支持。提供 Root 完整模式与免 root（Binder）模式两条路线。
 
-当前版本：**V28.0.1**（versionName `28.0.1`，versionCode **334**），内置执行器 **26.2**。包名 `com.monsterhalo.pub`。源码、测试与构建脚本使用 MIT 许可证。
+当前版本：**V28.0.2**（versionName `28.0.2`，versionCode **342**），内置执行器 **26.2**。包名 `com.monsterhalo.pub`。源码、测试与构建脚本使用 MIT 许可证。
 
 ## 功能
 

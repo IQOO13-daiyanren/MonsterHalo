@@ -850,6 +850,11 @@ public class MainActivity extends Activity {
         LinearLayout shell = new LinearLayout(this);
         shell.setOrientation(LinearLayout.VERTICAL);
         shell.setBackground(new AuroraBackground());
+        // 给滚动内容再加一层固定裁剪边界；即使 ScrollView/按压动画把内部裁剪打开，
+        // 页头也不能画到顶栏或状态栏上方。
+        FrameLayout scrollClip = new FrameLayout(this);
+        scrollClip.setClipChildren(true);
+        scrollClip.setClipToPadding(true);
 
         final LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
@@ -858,7 +863,8 @@ public class MainActivity extends Activity {
         buildPageTabs(topBar);
 
         shell.addView(topBar, new LinearLayout.LayoutParams(-1, -2));
-        shell.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        scrollClip.addView(sv, new FrameLayout.LayoutParams(-1, -1));
+        shell.addView(scrollClip, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         if (Build.VERSION.SDK_INT >= 35) {
             shell.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
@@ -1016,6 +1022,9 @@ public class MainActivity extends Activity {
         if (mainScroll == null || entranceEffectCard == null) return;
         mainScroll.postDelayed(new Runnable() {
             @Override public void run() {
+                // 保存后会延迟滚到效果卡；若用户已经切到“更多”，这次滚动必须取消，
+                // 否则会把“更多”页滚过头，顶部露出被裁掉的半截按钮。
+                if (currentPage != 0) return;
                 if (mainScroll == null || entranceEffectCard == null) return;
                 int[] card = new int[2];
                 int[] scroll = new int[2];
@@ -1202,6 +1211,9 @@ public class MainActivity extends Activity {
         while (current != null) {
             if (current instanceof ViewGroup) {
                 ViewGroup group = (ViewGroup) current;
+                // 入场弹性只允许在 ScrollView 内部溢出；滚动容器自己继续裁剪，
+                // 否则入场期间页头会画到顶栏/状态栏上。
+                if (group instanceof ScrollView) break;
                 if (!entranceClipGroups.contains(group)) entranceClipGroups.add(group);
                 group.setClipChildren(false);
                 group.setClipToPadding(false);
@@ -4201,6 +4213,9 @@ public class MainActivity extends Activity {
             }
             changed = true;
         }
+        // 28.0.2 测试版曾写入宣传模板 p48；回滚版不认识它，无论版本号都要清掉，
+        // 避免旧数据让 Root 页面继续保存时越界。
+        if (moduleOrder.remove("p48")) changed = true;
         return changed;
     }
 

@@ -1,6 +1,6 @@
 # 使用说明
 
-当前版本 **V28.0.1**（versionCode 333），内置执行器 **26.2**。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，常见问题见 [FAQ.md](FAQ.md)。
+当前版本 **V28.0.2**（versionCode 333），内置执行器 **26.2**。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，常见问题见 [FAQ.md](FAQ.md)。
 
 V26.1 命名修正：底层 Type 1/2 单色呼吸引擎在 Ultra/官方 Type 列表里改叫「单色呼吸」；主界面「呼吸」预设、自定义 Plus 四色呼吸和 Binder 的「呼吸」仍是 marquee 四色实现。
 

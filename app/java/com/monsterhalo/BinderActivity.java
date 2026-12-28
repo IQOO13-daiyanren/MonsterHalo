@@ -2412,6 +2412,8 @@ public class BinderActivity extends Activity {
         while (current != null) {
             if (current instanceof ViewGroup) {
                 ViewGroup group = (ViewGroup) current;
+                // 入场弹性只允许在 ScrollView 内部溢出；滚动容器自己继续裁剪。
+                if (group instanceof ScrollView) break;
                 if (!entranceClipGroups.contains(group)) entranceClipGroups.add(group);
                 group.setClipChildren(false);
                 group.setClipToPadding(false);

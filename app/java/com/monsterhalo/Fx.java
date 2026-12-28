@@ -8,6 +8,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.animation.DecelerateInterpolator;
+import android.widget.ScrollView;
 
 /**
  * 轻量物理动效：真的按阻尼弹簧方程积分（不用 androidx，也不靠 overshoot 插值硬凑）。
@@ -47,12 +48,14 @@ public final class Fx {
     private static final java.util.WeakHashMap<View, ValueAnimator> BG_ANIM =
             new java.util.WeakHashMap<>();
 
-    /** 按钮按下会放大到 1.14 倍；父容器不能再把超出部分裁回方框。 */
+    /** 松手回弹会略微超过 1；父容器不能再把超出部分裁回圆角方框。 */
     private static void allowOverflow(View v) {
         ViewParent p = v.getParent();
         while (p != null) {
             if (p instanceof ViewGroup) {
                 ViewGroup g = (ViewGroup) p;
+                // ScrollView 自己必须继续裁剪；否则滚动后的内容会画到顶栏/状态栏上。
+                if (g instanceof ScrollView) break;
                 if (g.getClipChildren() || g.getClipToPadding()) {
                     g.setClipChildren(false);
                     g.setClipToPadding(false);
@@ -191,6 +194,10 @@ public final class Fx {
 
     public static void press(final View v, final int style) {
         if (style == STYLE_NONE) return;
+        // 按下和松手的弹簧会缩/弹到边界外；先放开所有祖先的裁剪并抬高当前按钮，
+        // 否则圆角边缘会被卡片/相邻按钮的矩形边界遮住。
+        allowOverflow(v);
+        liftForPress(v);
         if (style == STYLE_CARD) {
             springScale(v, v.getScaleX(), CARD_PRESS_SCALE, 820f, 36f);
             animateBackground(v, 0.78f);
@@ -212,6 +219,7 @@ public final class Fx {
         if (style == STYLE_NONE) return;
         springScale(v, v.getScaleX(), 1f, 310f, 14f);
         restoreBackground(v);
+        settleAfterRelease(v);
     }
 
     /** Short glass "breath": fade the background slightly while the button is held. */
