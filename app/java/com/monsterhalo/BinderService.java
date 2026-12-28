@@ -55,6 +55,12 @@ public class BinderService extends Service {
     private static final int NOTIF_ID = 0x4A10;
     private static final long RENEW_GAP_MS = 80L;
     private static final String TAG = "BinderService";
+    private static final String FORCE_OFF_JSON =
+            "{\"sceneId\":0,\"repeat\":0,\"combineName\":\"off\",\"effects\":[{\"type\":\"strobe\","
+                    + "\"lightName\":\"off\",\"brightness\":1,\"periodTime\":100,\"count\":1,"
+                    + "\"totalTime\":100,\"isCountPriority\":true,\"firstLightColor\":\"000000\","
+                    + "\"secondLightColor\":\"000000\",\"thirdLightColor\":\"000000\","
+                    + "\"fourthLightColor\":\"000000\"}]}";
 
     private static volatile boolean running;
     private static volatile String lastError = "";
@@ -412,12 +418,23 @@ public class BinderService extends Service {
         if (owned && (bridge.isConnected() || bridge.connect())) {
             if (currentId != Integer.MIN_VALUE) bridge.stopById(currentId);
             bridge.stopAll();
+            forceOff();
         }
         currentId = Integer.MIN_VALUE;
         effect = null;
         showIndex = 0;
         announced = false;
         releaseCpuLock();
+    }
+
+    /**
+     * 系统 stop 可能按上一帧效果淡出；先补一个全黑单帧，强制系统立即进入熄灭态。
+     * 某些机型仍会保留极短过渡，但不再等上一条灯效的整段时间。
+     */
+    private void forceOff() {
+        if (!bridge.isConnected() && !bridge.connect()) return;
+        // 不立刻 stop 这个黑帧；让它作为最后一条灯效自然结束，避免旧灯效重新露出。
+        bridge.startLight(getPackageName(), FORCE_OFF_JSON);
     }
 
     private void shutdown(boolean markInactive) {
