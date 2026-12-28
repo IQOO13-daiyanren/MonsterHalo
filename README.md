@@ -6,7 +6,7 @@
 
 iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。iQOO 15（V2505A）的免 root（Binder）路线已有真机可点亮数据；Root 路线已在 OriginOS 7 真机确认，OriginOS 6 / 5 理论支持。提供 Root 完整模式与免 root（Binder）模式两条路线。
 
-当前版本：**V27.5**（versionName `27.5`，versionCode **323**），内置执行器 **26.0**。包名 `com.monsterhalo.pub`。源码、测试与构建脚本使用 MIT 许可证。
+当前版本：**V27.6**（versionName `27.6`，versionCode **324**），内置执行器 **26.0**。包名 `com.monsterhalo.pub`。源码、测试与构建脚本使用 MIT 许可证。
 
 ## 功能
 
@@ -68,7 +68,7 @@ iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。iQOO 15（V2505A）�
 - 弹窗使用更不透明的玻璃填充；Android 12 及以上启用窗口背景模糊与 Activity 背景模糊；低版本回退为半透明填充。
 - 设置中包含语言、控制方式、Binder 后台运行（仅 Binder）、执行器（仅安装过执行器的 Root 用户）、关于、检查更新、联系信息。
 - 支持简体中文 / English 运行时切换；默认跟随系统语言。Binder 通知与通知渠道文案同步更新。
-- 「检查更新」用系统浏览器打开 GitHub Releases；App 不申请 `INTERNET` 权限。
+- 「检查更新」用系统浏览器打开 GitHub Releases；App 新增 `INTERNET` 权限，只用于首次匿名安装计数和手动查看安装数，不做后台轮询。
 - 识别 `Build.MODEL`：`V2408*` 显示 iQOO 13，`V2505*` 显示 iQOO 15，其它显示 iQOO；Root 首页、Binder 首页与 Root 更多页页脚使用该显示。
 - Root / Binder 颜色区均提供「四灯同色」与「重置颜色」；重置恢复当前光效默认四色。
 - Binder / Root 的模块方块只显示名称，不再显示描述；每个模块方块用该模块的代表色渐变，自制光效按钮在 Binder 光效卡片顶部。
@@ -115,13 +115,16 @@ Root 路线当前验证环境为 KernelSU 临时内核 root（重启后失效）
 
 ## 权限与访问范围
 
-App 申请以下权限，不包含 `INTERNET`、存储权限或后台定位：
+App 申请以下权限，不包含存储权限或后台定位：
 
 - `VIBRATE`
 - `WAKE_LOCK`
 - `POST_NOTIFICATIONS`（Binder 前台通知；Android 13+）
 - `FOREGROUND_SERVICE`
 - `FOREGROUND_SERVICE_SPECIAL_USE`（Binder 路线保持灯效的前台服务）
+- `INTERNET`（仅首次匿名安装计数与手动查看安装数）
+
+安装计数只发送一个随机安装 UUID，不发送设备型号、系统版本、账号或位置；覆盖安装不会重复计数。服务端只保存 UUID 的 SHA-256 哈希和计数。可在「设置 → 安装数」查看。
 
 Root 执行器读取 SharedPreferences、`/dev/vlight`、`/sys/class/leds/aw22xxx_led/effect`、`/sys/class/power_supply/` 下的电池/充电只读节点、`/data/adb/monster_halo_pub/filter`；写入状态文件、日志、锁文件与 root-only 的 owned 标记；对 `vlight-service` 执行 ptrace 拦截。`effect` 节点为 `0x00` 时写入 `1` 唤醒。
 
@@ -158,7 +161,7 @@ Root 执行器不访问 `/dev/block/*`、分区、`/system`、`/sys/class/leds/a
 
 ## English
 
-The app UI can be switched between Simplified Chinese and English at runtime. The default follows the system language. "Check for updates" opens GitHub Releases in the system browser; the app does not request the `INTERNET` permission. Contact: Douyin `69499082970`, Telegram `@fadelQ13` ([t.me/fadelQ13](https://t.me/fadelQ13)). Source, tests and build scripts are MIT-licensed.
+The app UI can be switched between Simplified Chinese and English at runtime. The default follows the system language. "Check for updates" opens GitHub Releases in the system browser. The app requests `INTERNET` only for a one-time anonymous install count and manual install-count viewing; it does not poll in the background. Contact: Douyin `69499082970`, Telegram `@fadelQ13` ([t.me/fadelQ13](https://t.me/fadelQ13)). Source, tests and build scripts are MIT-licensed.
 
 ## 许可证
 
