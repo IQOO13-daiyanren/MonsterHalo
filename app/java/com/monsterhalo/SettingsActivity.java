@@ -137,9 +137,14 @@ public class SettingsActivity extends Activity {
         root.addView(accent, alp);
         View languageCard = languageCard();
         View modeCard = modeCard();
+        View executorCard = null;
         View backgroundCard = null;
         root.addView(languageCard, ui.lp(-1, -2, 20, 0));
         root.addView(modeCard, ui.lp(-1, -2, 12, 0));
+        if (ModeStore.ROOT.equals(mode) && RootHook.hasInstalledExecutor(this)) {
+            executorCard = executorCard();
+            root.addView(executorCard, ui.lp(-1, -2, 12, 0));
+        }
         if (ModeStore.BINDER.equals(mode)) {
             backgroundCard = backgroundCard();
             root.addView(backgroundCard, ui.lp(-1, -2, 12, 0));
@@ -167,7 +172,7 @@ public class SettingsActivity extends Activity {
         setContentView(sv);
 
         if (ValueAnimator.areAnimatorsEnabled()) {
-            final View[] cards = {languageCard, modeCard, backgroundCard, aboutCard};
+            final View[] cards = {languageCard, modeCard, executorCard, backgroundCard, aboutCard};
             for (int i = 0; i < cards.length; i++) {
                 if (cards[i] == null) continue;
                 cards[i].setAlpha(0f);
@@ -288,6 +293,31 @@ public class SettingsActivity extends Activity {
 
         refreshNotificationUi();
         return card;
+    }
+
+    private View executorCard() {
+        LinearLayout card = ui.card();
+        card.addView(ui.label(Lang.tr("执行器")));
+        TextView redeploy = ui.chip(Lang.tr("重装 / 重启执行器"), false);
+        redeploy.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                redeployExecutor();
+            }
+        });
+        Fx.pressable(redeploy, Haptics.MEDIUM);
+        card.addView(redeploy, ui.lp(-1, ui.dp(46), 10, 0));
+        return card;
+    }
+
+    private void redeployExecutor() {
+        if (RootOps.isBusy()) {
+            Toast.makeText(this, RootOps.isStopping() ? Lang.tr("正在停止，请稍候") : Lang.tr("正在启动，请稍候"),
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!RootOps.acquire(false)) return;
+        Toast.makeText(this, Lang.tr("正在重装执行器…"), Toast.LENGTH_SHORT).show();
+        RootOps.launchStart(getApplicationContext());
     }
 
     private View aboutCard() {

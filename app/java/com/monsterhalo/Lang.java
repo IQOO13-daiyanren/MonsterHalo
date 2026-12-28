@@ -317,6 +317,18 @@ public final class Lang {
         EN_TEXT.put("正在停止执行器…", "Stopping executor…");
         EN_TEXT.put("设置未保存 · 点此重试", "Settings not saved · Tap to retry");
         EN_TEXT.put("重装 / 重启执行器", "Reinstall / restart executor");
+        EN_TEXT.put("执行器", "Executor");
+        EN_TEXT.put("安装执行器", "Install executor");
+        EN_TEXT.put("执行器未安装", "Executor not installed");
+        EN_TEXT.put("首次使用需授权 root 后安装", "First use needs root access to install");
+        EN_TEXT.put("检测到覆盖安装", "App update detected");
+        EN_TEXT.put("重装执行器", "Reinstall executor");
+        EN_TEXT.put("稍后", "Later");
+        EN_TEXT.put("正在重装执行器…", "Reinstalling executor…");
+        EN_TEXT.put("首次使用需要安装 Root 执行器。\n安装后，重装 / 重启入口在 设置 → 执行器。",
+                "First use requires installing the Root executor.\nAfter that, reinstall / restart is in Settings → Executor.");
+        EN_TEXT.put("执行器可能仍是旧版本，建议现在重装。\n也可以稍后在 设置 → 执行器 里处理。",
+                "The executor may still be the old version. Reinstall now?\nYou can also do it later in Settings → Executor.");
         EN_TEXT.put("设置，更改控制方式", "Settings, change control mode");
         EN_TEXT.put("停止试听", "Stop preview");
         EN_TEXT.put("试听全部效果", "Preview all effects");

@@ -1,6 +1,8 @@
 package com.monsterhalo;
 
 import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -36,6 +38,42 @@ public final class RootHook {
             return age >= 0 && age < 8000L;
         } catch (Throwable ignored) {
             return false;
+        }
+    }
+
+    private static final String META_PREFS = "halo_meta";
+    private static final String KEY_INSTALLED = "executor_installed_v2";
+
+    /**
+     * 装过一次 Root 执行器后，设置里才允许出现重装入口。
+     * 旧版本升级（包被覆盖更新）时按状态文件兜底；全新安装即使旧执行器进程还活着，
+     * 也不能凭状态文件冒充“已经安装”，否则卸载重装会误显示已连接。
+     */
+    public static boolean hasInstalledExecutor(Context c) {
+        if (c == null) return false;
+        try {
+            SharedPreferences meta = c.getSharedPreferences(META_PREFS, Context.MODE_PRIVATE);
+            if (meta.getBoolean(KEY_INSTALLED, false)) return true;
+            File dir = c.getExternalFilesDir(null);
+            boolean statusExists = dir != null && new File(dir, "halo_status.json").isFile();
+            if (!statusExists) return false;
+            // 只有“覆盖安装”才继承旧执行器；全新安装 firstInstallTime == lastUpdateTime。
+            if (meta.contains("last_package_update")) return false;
+            PackageInfo info = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
+            if (info.lastUpdateTime == info.firstInstallTime) return false;
+            meta.edit().putBoolean(KEY_INSTALLED, true).apply();
+            return true;
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    public static void markExecutorInstalled(Context c) {
+        if (c == null) return;
+        try {
+            c.getSharedPreferences(META_PREFS, Context.MODE_PRIVATE)
+                    .edit().putBoolean(KEY_INSTALLED, true).apply();
+        } catch (Throwable ignored) {
         }
     }
 
@@ -212,9 +250,15 @@ public final class RootHook {
             String text = r.output.trim();
             if (r.timeout) return Lang.tr("启动超时：可能还在等 root 授权，或部署卡住");
             if (text.contains("DEPLOY_ROLLED_BACK")) return Lang.tr("新执行器启动失败，已恢复旧执行器");
-            if (text.contains("DEPLOY_OK")) return Lang.tr("已启动执行器并确认接管灯光服务");
+            if (text.contains("DEPLOY_OK")) {
+                markExecutorInstalled(c);
+                return Lang.tr("已启动执行器并确认接管灯光服务");
+            }
             if (text.contains("DEPLOY_BUSY")) return Lang.tr("旧执行器 5 秒内没有退出，未替换；请先停止它再试");
-            if (text.contains("DEPLOY_WARN")) return Lang.tr("执行器已启动，但还没确认接管灯光服务（可能未就绪）");
+            if (text.contains("DEPLOY_WARN")) {
+                markExecutorInstalled(c);
+                return Lang.tr("执行器已启动，但还没确认接管灯光服务（可能未就绪）");
+            }
             if (r.exit != 0 && text.length() == 0) return Lang.tr("启动失败：su 退出码 ") + r.exit;
             return Lang.tr("启动失败：") + (text.length() == 0 ? Lang.tr("无输出（可能未授权）") : text);
         } catch (Throwable t) {

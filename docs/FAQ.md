@@ -1,6 +1,13 @@
 # FAQ
 
-当前版本 **V27.0**（versionCode 307），内置执行器 **26.0**。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，操作细节见 [USAGE.md](USAGE.md)。
+当前版本 **V27.1**（versionCode 310），内置执行器 **26.0**。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，操作细节见 [USAGE.md](USAGE.md)。
+
+### V27.1 的执行器入口在哪里？
+
+- 首页不再放「重装 / 重启执行器」大按钮。
+- 未安装过执行器时，启动会自动弹「安装执行器」；点确认才会部署。
+- 装过一次后，设置里会出现「执行器」卡片，提供「重装 / 重启执行器」。
+- 覆盖安装 App 后，启动会弹「检测到覆盖安装」，可立刻「重装执行器」或选「稍后」。
 
 ### V26.2 怎么切英文？检查更新要联网吗？
 
@@ -39,8 +46,8 @@ pm install -r -t /data/local/tmp/h.apk
 
 - 同包名（`com.monsterhalo.pub`）的后续版本可直接覆盖安装。模块、多段与设置保存在 SharedPreferences 中，覆盖安装不丢失。
 - v21.17 起包名与签名证书更换。v21.16 及更早版本不能直接覆盖到新包，需安装新包；旧包中的模块与配置不迁移。
-- Root 路线升级前先关闭光环并等灯灭（若开启充电灯效，同时拔掉充电器）；升级 App 后点一次「重装 / 重启执行器」。Binder 路线升级后重新进入 App 即可，不需要 root 执行器。
-- 当前版本 V27.0，versionCode 307，内置执行器 26.0。APK 哈希与仓库根目录 `SHA256SUMS` 对照。
+- Root 路线升级前先关闭光环并等灯灭（若开启充电灯效，同时拔掉充电器）；升级 App 后启动会弹「重装执行器」提示，也可在 设置 → 执行器 里处理。Binder 路线升级后重新进入 App 即可，不需要 root 执行器。
+- 当前版本 V27.1，versionCode 310，内置执行器 26.0。APK 哈希与仓库根目录 `SHA256SUMS` 对照。
 
 ## 执行器与系统控制
 
@@ -53,7 +60,7 @@ pm install -r -t /data/local/tmp/h.apk
 - v22.9 起，「安全」小字显示 App 版本、内置执行器版本、运行中执行器版本与协议。例：第一行 `App 26.0（286） · 内置执行器 26.0`，第二行 `运行执行器 26.0 · 协议 312B`。运行版本与内置不一致时，运行版本后加「（可更新）」。
 - 运行版本缺失或与内置不一致时，状态胶囊第二行显示「执行器可更新」（未连接时不显示），不弹窗。
 - 更旧的执行器缺少 `attached` / `intercept_ok` 字段时显示「旧执行器 · 未验证」。
-- 处理：点「重装 / 重启执行器」。重装部署 APK 内置执行器，不覆盖已有 `filter`。
+- 处理：设置 → 执行器 → 「重装 / 重启执行器」。重装部署 APK 内置执行器，不覆盖已有 `filter`。
 
 ### 卸载 App 后执行器仍在运行
 
@@ -77,7 +84,7 @@ pm install -r -t /data/local/tmp/h.apk
   - 「永远亮」：光环开启时拦截官方状态改变命令和 STOP，通知、充电等官方灯效无法打断。
 - 「永远亮」只针对官方灯效；关闭光环会结束普通灯效（充电灯效由充电卡片独立控制），停止执行器、重启手机或丢失 root 仍会结束所有自定义灯效。
 - 只读查询始终放行。
-- App 的模式选择优先；旧配置没有该选择时回退读取 `/data/adb/monster_halo_pub/filter`（`pass-system` / `block`）。直接改 `filter` 文件后需重启执行器（「重装 / 重启执行器」，或先停止再一键启动）。
+- App 的模式选择优先；旧配置没有该选择时回退读取 `/data/adb/monster_halo_pub/filter`（`pass-system` / `block`）。直接改 `filter` 文件后需重启执行器（设置 → 执行器 → 「重装 / 重启执行器」，或先停止再一键启动）。
 
 ### 充电灯效需要执行器吗？为什么插电还是官方灯效？
 
@@ -105,7 +112,7 @@ Root 完整模式依赖 root。当前验证环境为 KernelSU 临时内核 root�
 | 已连接 | `attached=1` 且 `intercept_ok=1` 且 `apply_ok=1` |
 | 状态胶囊第二行「执行器可更新」 | 运行版本缺失或与内置版本不一致；小字提示，不弹窗，不构成独立连接状态 |
 
-状态文件：`/storage/emulated/0/Android/data/com.monsterhalo.pub/files/halo_status.json`。日志：`/data/adb/monster_halo_pub/halo_hook_pub.log`。处理：先点「重装 / 重启执行器」；仍异常时生成本地体检包反馈。
+状态文件：`/storage/emulated/0/Android/data/com.monsterhalo.pub/files/halo_status.json`。日志：`/data/adb/monster_halo_pub/halo_hook_pub.log`。处理：先到 设置 → 执行器 点「重装 / 重启执行器」；仍异常时生成本地体检包反馈。
 
 ## 灯效与预览
 

@@ -1,12 +1,14 @@
 # 使用说明
 
-当前版本 **V27.0**（versionCode 307），内置执行器 **26.0**（执行器未变）。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，常见问题见 [FAQ.md](FAQ.md)。
+当前版本 **V27.1**（versionCode 310），内置执行器 **26.0**（执行器未变）。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，常见问题见 [FAQ.md](FAQ.md)。
 
 V26.1 命名修正：底层 Type 1/2 单色呼吸引擎在 Ultra/官方 Type 列表里改叫「单色呼吸」；主界面「呼吸」预设、自定义 Plus 四色呼吸和 Binder 的「呼吸」仍是 marquee 四色实现。
 
 V26.2：设置里可一键切换中文/English（默认跟随系统）；设置 → 关于的「检查更新」用浏览器打开 GitHub 最新 Release，不申请 `INTERNET` 权限；设置底部有抖音 `69499082970` 与 Telegram `@fadelQ13` 联系方式。
 
 V27.0：界面结构、动效与弹窗重做。Root 路线分「光环 / 更多」两页，控制、模式、灯效、舞台同页；Binder 路线单页并取消「更多」。官方灯效只保留常亮/单色呼吸/跑马/流光四引擎；自定义 Plus/Ultra 移到更多并保存后自动跳回效果区；原「高级参数」更名「安全」，移除周期微调、u18 叠加等重复项；所有弹窗使用磨砂玻璃并开启系统模糊；手机预览改为银白渐变。执行器逻辑未变。
+
+V27.1：首页移除「重装 / 重启执行器」大按钮，内容自动上移；未装过执行器时自动弹「安装执行器」，安装后设置里才出现「执行器」卡片（重装 / 重启执行器）；覆盖安装 App 后启动提示「重装执行器」，卸载重装不继承旧执行器状态。
 
 V26.0 起有两条路线：**Root 完整模式**和**免 root（Binder）模式**。首次启动询问一次“是否使用 Root？”，之后可在「设置 → 控制方式」切换。Root 不再是使用全部功能的硬门槛，但底层 Type、逐灯时序、多段、充电灯效、模式选择、逐灯关闭和自定义 Ultra 仍需要 Root。
 
@@ -52,7 +54,7 @@ Android App（普通 UID）
 
 ## 2. 安装
 
-- 仓库根目录提供 `HaloControlPub.apk`（V27.0，versionCode 307）与 `SHA256SUMS`。
+- 仓库根目录提供 `HaloControlPub.apk`（V27.1，versionCode 310）与 `SHA256SUMS`。
 - 先把 APK 放到 `/data/local/tmp` 再安装；直接从 `/sdcard` 安装可能因 system_server 对 FUSE 权限不足而失败：
 
   ```bash
@@ -62,7 +64,7 @@ Android App（普通 UID）
 
   电脑安装：先 `adb push HaloControlPub.apk /data/local/tmp/h.apk`，再执行 `adb shell pm install -r -t /data/local/tmp/h.apk`。
 - v21.17 起包名为 `com.monsterhalo.pub`，签名证书同时更换。旧包名版本不能覆盖升级，旧配置也不迁移。同包名后续版本可直接覆盖安装。
-- Root 路线升级前建议先关闭光环并等灯灭（若开启充电灯效，同时拔掉充电器）；升级 APK 后在 App 内点一次「重装 / 重启执行器」，部署新 APK 内置的执行器。Binder 路线升级后重新进入 App 即可，不需要 root 执行器。
+- Root 路线升级前建议先关闭光环并等灯灭（若开启充电灯效，同时拔掉充电器）；升级 APK 后启动会弹「重装执行器」提示，也可在 设置 → 执行器 里点一次「重装 / 重启执行器」，部署新 APK 内置的执行器。Binder 路线升级后重新进入 App 即可，不需要 root 执行器。
 - 首次从旧版升级会在桌面入口询问控制方式；此前的 Root 配置会保留。
 
 ## 3. 首次启动
@@ -72,7 +74,7 @@ Android App（普通 UID）
    - **否，免 root**：进入 Binder 模式。系统会显示前台常驻通知；Android 13+ 建议授予通知权限（不授予时灯效仍可用，但常驻通知可能不显示）。不需要 root 弹窗。
 2. 选择会记住，之后从桌面进入直接沿用它。在「设置 → 控制方式」中可随时切换。
 3. Root 路线一键启动前，App 将当前界面配置写入 `halo.xml`；首次使用未改设置也可启动。一键启动不覆盖已有 `/data/adb/monster_halo_pub/filter`；文件不存在时写入 `pass-system`。App 的「模式选择」保存在 SharedPreferences（`exclusive_mode`）中，优先于旧 `filter` 文件。
-4. 更换执行器版本或一键启动失败时，使用顶部「重装 / 重启执行器」。
+4. 更换执行器版本或一键启动失败时，使用 设置 → 执行器 → 「重装 / 重启执行器」。
 
 Root 启动检查：
 
@@ -210,15 +212,15 @@ Root 启动检查：
 
 ## 8. 安全、模式与体检包
 
-「安全」为折叠面板，包含：
+「安全」为折叠面板，包含停止执行器、体检包、版本/协议信息。重装 / 重启执行器在安装过执行器后出现在「设置 → 执行器」，未装过的用户看不到。
 
 - 版本与协议（v22.9 起，小字）：第一行显示 App 版本与内置执行器版本（如 `App 26.0（286） · 内置执行器 26.0`），第二行显示运行中执行器版本与协议（如 `运行执行器 26.0 · 协议 312B`）；运行版本与内置版本不一致时，运行版本后追加「（可更新）」；未连接时显示 `运行执行器 未连接 · 协议 —`。运行版本与协议来自执行器状态（`hook_version` / `proto`），内置版本来自 APK 内的 `assets/halo_hook_pub.version`。
-- 体检包（v22.9）：「安全」底部按钮「生成本地体检包」。按钮下方两行提示：「仅本机生成，不上传；含设备/系统、状态 JSON、filter 与日志尾部。」「root 项会只读读取，取不到会注明。」点击后后台采集（su 只读 filter 与日志，可能等待 root 授权），弹出标题为「本地体检包」的预览对话框，文本可选中，按钮为「复制」「保存」「分享」和系统「关闭」。
+- 体检包（v22.9）：「安全」底部按钮「生成本地体检包」。点击后后台采集（su 只读 filter 与日志，可能等待 root 授权），弹出标题为「本地体检包」的预览对话框，文本可选中，按钮为「复制」「保存」「分享」和系统「关闭」。
   - 内容：设备与系统信息（厂商、型号、设备代号、主板、硬件、产品、Android 版本与 SDK、安全补丁、系统构建号、显示构建、构建指纹、内核等）、App 版本、内置与运行执行器版本、协议、版本检查、状态 JSON 原文、root 读取状态、filter、日志尾部；root 字段取不到时标注「未获取」或「取不到」及原因；状态 JSON、filter、日志尾部有长度上限。
   - 保存：优先写「下载/MonsterHalo/halo_report_<日期-时间-毫秒>.txt」（Android 10+ 使用 MediaStore，不需要存储权限）；失败时写 App 外部私有目录。
   - 分享：系统文本分享。
   - 体检包只在本机生成，不自动上传，不新增权限，不含账号、序列号、IMEI 等个人标识。开头写明「Monster Halo 本地体检包」「仅本机生成，分享前自行检查」和不会自动上传的说明。分享前自行检查设备信息与日志。
-- 旧 `filter` 兼容：`/data/adb/monster_halo_pub/filter`，启动时读取一次；只有 App 配置中没有 `exclusive_mode` 时才作为回退。正常使用请直接在「模式选择」中切换；直接修改该文件后需重启执行器（点「重装 / 重启执行器」，或先停止再一键启动）。示例：`echo block > /data/adb/monster_halo_pub/filter`、`echo pass-system > /data/adb/monster_halo_pub/filter`。不要以 `kill -9` 作为常规停止方式。
+- 旧 `filter` 兼容：`/data/adb/monster_halo_pub/filter`，启动时读取一次；只有 App 配置中没有 `exclusive_mode` 时才作为回退。正常使用请直接在「模式选择」中切换；直接修改该文件后需重启执行器（设置 → 执行器 → 「重装 / 重启执行器」，或先停止再一键启动）。示例：`echo block > /data/adb/monster_halo_pub/filter`、`echo pass-system > /data/adb/monster_halo_pub/filter`。不要以 `kill -9` 作为常规停止方式。
   - `pass-system`（对应「跟随系统」）：光环开启时，官方通知、充电等场景可暂时接管；官方场景收尾的 STOP 放行，STOP 完成后执行器重新下发我们的灯效。
   - `block`（对应「永远亮」）：光环开启时拦截官方状态改变命令（SET、参数、预烘焙、常亮、亮度、拾音）和 STOP，查询周期放行。关闭光环（含多段的关闭阶段）且未处于充电接管时，官方状态命令与 STOP 全部放行。
   - 两种值下，只读查询命令均不拦截。

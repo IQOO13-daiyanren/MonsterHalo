@@ -275,8 +275,9 @@ public class MainActivity extends Activity {
     private boolean statusSnapshotFresh;
     private String statusSnapshotRaw;
     private LinearLayout connectRow;
+    private TextView connectTitle;
+    private TextView connectHint;
     private TextView connectBtn;
-    private TextView redeployBtn;
     private TextView settingsBtn;
     private TextView stopBtn;
     private TextView packBtn;
@@ -317,6 +318,7 @@ public class MainActivity extends Activity {
         buildUi();
         refreshState();
         prepareEntranceAnimation(b == null);
+        maybePromptExecutorReinstall();
     }
 
     @Override
@@ -549,8 +551,10 @@ public class MainActivity extends Activity {
 
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
-        texts.addView(ui.text(Lang.tr("执行器未连接"), 12f, Ui.SUB));
-        texts.addView(ui.text(Lang.tr("请先在 root 管理器里允许本应用"), 10.5f, Ui.FAINT));
+        connectTitle = ui.text(Lang.tr("执行器未安装"), 12f, Ui.SUB);
+        texts.addView(connectTitle);
+        connectHint = ui.text(Lang.tr("首次使用需授权 root 后安装"), 10.5f, Ui.FAINT);
+        texts.addView(connectHint);
         row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
 
         connectBtn = ui.chip(Lang.tr("一键启动"), true);
@@ -570,8 +574,78 @@ public class MainActivity extends Activity {
         return row;
     }
 
-    /** 一键启动前检查机型和系统版本；不支持的机型直接拒绝，未验证的 Android 版本弹窗确认后仍可尝试。 */
+    /** 覆盖安装 App 后，已装过执行器的用户提醒重装一次；入口以后在设置里。 */
+    private void maybePromptExecutorReinstall() {
+        if (chargeEditActive) return;
+        final boolean installed = RootHook.hasInstalledExecutor(this);
+        final long stamp;
+        try {
+            stamp = getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime;
+        } catch (Throwable t) {
+            return;
+        }
+        SharedPreferences meta = getSharedPreferences("halo_meta", 0);
+        long lastStamp = meta.getLong("last_package_update", 0L);
+        meta.edit().putLong("last_package_update", stamp).apply();
+        if (!installed) {
+            // First run without an executor: offer installation once the screen settles.
+            uiThread.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (isFinishing() || isDestroyed() || chargeEditActive) return;
+                    if (!activeDialogs.isEmpty()) return;
+                    if (!RootHook.hasInstalledExecutor(MainActivity.this)) showInstallExecutorDialog();
+                }
+            }, 800L);
+            return;
+        }
+        if (lastStamp == stamp) return;
+        uiThread.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (isFinishing() || isDestroyed()) return;
+                showDialog(new AlertDialog.Builder(MainActivity.this)
+                        .setTitle(Lang.tr("检测到覆盖安装"))
+                        .setMessage(Lang.tr("执行器可能仍是旧版本，建议现在重装。\n也可以稍后在 设置 → 执行器 里处理。"))
+                        .setPositiveButton(Lang.tr("重装执行器"), new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int w) {
+                                startHookConfirmed();
+                            }
+                        })
+                        .setNegativeButton(Lang.tr("稍后"), null)
+                        .setCancelable(false));
+            }
+        }, 800L);
+    }
+
+    /** 首页一键启动；第一次安装执行器先弹确认，之后不再重复。 */
     private void startHook() {
+        if (RootOps.isBusy()) {
+            Toast.makeText(this, RootOps.isStopping() ? Lang.tr("正在停止，请稍候") : Lang.tr("正在启动，请稍候"),
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!RootHook.hasInstalledExecutor(this)) {
+            showInstallExecutorDialog();
+            return;
+        }
+        startHookConfirmed();
+    }
+
+    /** 首次安装确认；自动提示和点一键启动共用。 */
+    private void showInstallExecutorDialog() {
+        showDialog(new AlertDialog.Builder(this)
+                .setTitle(Lang.tr("安装执行器"))
+                .setMessage(Lang.tr("首次使用需要安装 Root 执行器。\n安装后，重装 / 重启入口在 设置 → 执行器。"))
+                .setPositiveButton(Lang.tr("安装执行器"), new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        startHookConfirmed();
+                    }
+                })
+                .setNegativeButton(Lang.tr("取消"), null)
+                .setCancelable(false));
+    }
+
+    /** 已安装执行器的启动/重启路径；覆盖安装后的“重装执行器”也走这里。 */
+    private void startHookConfirmed() {
         if (RootOps.isBusy()) {
             Toast.makeText(this, RootOps.isStopping() ? Lang.tr("正在停止，请稍候") : Lang.tr("正在启动，请稍候"),
                     Toast.LENGTH_SHORT).show();
@@ -748,17 +822,6 @@ public class MainActivity extends Activity {
         attachTap(retrySave, Haptics.LIGHT);
         pageControl.addView(retrySave, ui.lp(-1, ui.dp(44), 0, 8));
         updateSaveWarning();
-
-        redeployBtn = ui.chip(Lang.tr("重装 / 重启执行器"), true);
-        redeployBtn.setTextSize(14f);
-        redeployBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startHook();
-            }
-        });
-        attachTap(redeployBtn, Haptics.MEDIUM);
-        pageControl.addView(redeployBtn, ui.lp(-1, ui.dp(52), 0, 12));
 
         pageControl.addView(connectBar(), ui.lp(-1, -2, 0, 10));
         entrancePreviewCard = previewCard();
@@ -1094,7 +1157,7 @@ public class MainActivity extends Activity {
                 || entrancePowerCard == null || entranceModeCard == null
                 || entranceEffectCard == null || entranceStageCard == null
                 || brandTitle == null || brandSubtitle == null || brandStatusChip == null
-                || redeployBtn == null || settingsBtn == null) {
+                || settingsBtn == null) {
             return;
         }
         entranceRunning = true;
@@ -1124,7 +1187,6 @@ public class MainActivity extends Activity {
         setEntranceStart(brandTitle, 26f, 0.84f);
         setEntranceStart(brandSubtitle, 18f, 0.94f);
         setEntranceStart(brandStatusChip, 16f, 0.90f);
-        setEntranceStart(redeployBtn, 24f, 0.90f);
 
         // Layer 2: phone arrives from below with a big, soft spring.
         entrancePreviewCard.setAlpha(0f);
@@ -1191,7 +1253,6 @@ public class MainActivity extends Activity {
         animateEntranceView(brandTitle, 75L, 1220L, ENTRANCE_HEADER_SPRING);
         animateEntranceView(brandSubtitle, 260L, 980L, ENTRANCE_CARD_SPRING);
         animateEntranceView(brandStatusChip, 480L, 820L, ENTRANCE_CARD_SPRING);
-        animateEntranceView(redeployBtn, 340L, 920L, ENTRANCE_CARD_SPRING);
 
         if (entrancePreviewCard != null) {
             entrancePreviewCard.animate().alpha(1f).translationY(0f)
@@ -1281,7 +1342,7 @@ public class MainActivity extends Activity {
         entranceRunning = false;
         View[] views = {
                 contentRoot, pageTabTrack, entranceHeader, brandTitle, brandSubtitle, brandStatusChip,
-                redeployBtn, settingsBtn, entrancePreviewCard, previewCap,
+                settingsBtn, entrancePreviewCard, previewCap,
                 entrancePowerCard, entranceModeCard, entranceEffectCard, entranceStageCard,
                 tourBtn, advToggle
         };
@@ -2216,8 +2277,9 @@ public class MainActivity extends Activity {
     private void buildChargeEditorUi(LinearLayout root) {
         // 编辑器页面不创建主屏的状态/电源/模式卡片，清掉旧引用，避免后台刷新碰旧 View。
         retrySave = null;
+        connectTitle = null;
+        connectHint = null;
         connectBtn = null;
-        redeployBtn = null;
         stopBtn = null;
         packBtn = null;
         power = null;
@@ -5407,12 +5469,13 @@ public class MainActivity extends Activity {
         statusReading = true;
         final int request = ++statusRequest;
         final File f = statusFile();
+        final boolean installed = RootHook.hasInstalledExecutor(MainActivity.this);
         exec.execute(new Runnable() {
             @Override public void run() {
                 boolean exists = f != null && f.exists();
                 long mtime = f != null ? f.lastModified() : 0;
                 long now = System.currentTimeMillis();
-                boolean fresh = exists && mtime > 0 && now - mtime >= 0 && now - mtime < 8000;
+                boolean fresh = installed && exists && mtime > 0 && now - mtime >= 0 && now - mtime < 8000;
                 String text = fresh ? readStatusText(f) : null;
                 final boolean freshFinal = fresh;
                 final String textFinal = text;
@@ -5453,6 +5516,7 @@ public class MainActivity extends Activity {
             setStatusLine(base, live, st);
         }
         updateVersionInfoUi(st, live);
+        refreshConnectLabels();
         if (connectRow != null) {
             int target = live ? View.GONE : View.VISIBLE;
             if (connectRow.getVisibility() != target) {
@@ -6220,17 +6284,26 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void refreshConnectLabels() {
+        boolean installed = RootHook.hasInstalledExecutor(this);
+        if (connectTitle != null) {
+            setTextIfChanged(connectTitle, installed ? Lang.tr("执行器未连接") : Lang.tr("执行器未安装"));
+        }
+        if (connectHint != null) {
+            setTextIfChanged(connectHint, installed ? Lang.tr("请先在 root 管理器里允许本应用")
+                    : Lang.tr("首次使用需授权 root 后安装"));
+        }
+    }
+
     private void syncRootBusyUi() {
         boolean busy = RootOps.isBusy();
         boolean stopping = RootOps.isStopping();
+        refreshConnectLabels();
         if (connectBtn != null) {
-            setTextIfChanged(connectBtn, busy ? (stopping ? Lang.tr("停止中…") : Lang.tr("启动中…")) : Lang.tr("一键启动"));
+            String label = busy ? (stopping ? Lang.tr("停止中…") : Lang.tr("启动中…"))
+                    : (RootHook.hasInstalledExecutor(this) ? Lang.tr("一键启动") : Lang.tr("安装执行器"));
+            setTextIfChanged(connectBtn, label);
             setEnabledAlpha(connectBtn, !busy);
-        }
-        if (redeployBtn != null) {
-            setTextIfChanged(redeployBtn, busy
-                    ? (stopping ? Lang.tr("停止中…") : Lang.tr("启动中…")) : Lang.tr("重装 / 重启执行器"));
-            setEnabledAlpha(redeployBtn, !busy);
         }
         if (stopBtn != null) {
             setTextIfChanged(stopBtn, busy
