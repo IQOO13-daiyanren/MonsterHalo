@@ -86,7 +86,7 @@ final class ChargeEffect {
                     ? workModeName : "Type " + workMode;
         } else {
             String[] names = {Lang.tr("常亮"), Lang.tr("呼吸"), Lang.tr("脉冲"), Lang.tr("闪烁"), Lang.tr("流光"), Lang.tr("跑马"),
-                    Lang.tr("频闪"), Lang.tr("追逐"), Lang.tr("双闪"), Lang.tr("方波"), Lang.tr("彗星"), Lang.tr("交替"),
+                    Lang.tr("流光循环"), Lang.tr("追逐"), Lang.tr("双闪"), Lang.tr("方波"), Lang.tr("彗星"), Lang.tr("交替"),
                     Lang.tr("潮汐"), Lang.tr("星火"), Lang.tr("涟漪"), Lang.tr("萤火"), Lang.tr("极光"), Lang.tr("星环"), Lang.tr("月相"),
                     Lang.tr("旋涡"), Lang.tr("浪涌"), Lang.tr("幻影"), Lang.tr("风铃"), Lang.tr("关闭")};
             String name = Lang.tr("效果");
