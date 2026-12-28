@@ -1,6 +1,6 @@
 # 文档索引
 
-当前版本 **V27.5**（versionCode 323），内置执行器 `halo_hook_pub` **26.0**（协议逻辑未变）。V27.5 Binder 内置光效扩充到 52 个，模块方块只留名称和自己的渐变；并包含颜色重置与 iQOO 15 Root 支持说明；执行器仍 26.0。
+当前版本 **V28.0**（versionCode 333），内置执行器 `halo_hook_pub` **26.1**（执行器逻辑已更新）。V27.5 Binder 内置光效扩充到 52 个，模块方块只留名称和自己的渐变；并包含颜色重置与 iQOO 15 Root 支持说明。
 
 ## 使用文档
 
@@ -26,7 +26,7 @@
 
 | 文档 | 内容 |
 |---|---|
-| [MonsterHalo-APK-技术原理解析.md](MonsterHalo-APK-技术原理解析.md) | APK、执行器、312/304 结构、ioctl、ptrace、prefs 与状态回写。主体基于 v22.7 编写，属历史基线文档；V27.5 的移除执行器行为以 [README](../README.md) / [USAGE.md](USAGE.md) / [CHANGELOG.md](../CHANGELOG.md) 为准 |
+| [MonsterHalo-APK-技术原理解析.md](MonsterHalo-APK-技术原理解析.md) | APK、执行器、312/304 结构、ioctl、ptrace、prefs 与状态回写。主体基于 v22.7 编写，属历史基线文档；V27.9 的移除执行器行为以 [README](../README.md) / [USAGE.md](USAGE.md) / [CHANGELOG.md](../CHANGELOG.md) 为准 |
 | [OriginOS6-OOS7-vlight驱动逆向.md](OriginOS6-OOS7-vlight驱动逆向.md) | OOS6 / OOS7 的 vlight HAL 与 `leds-aw22xxx.ko` 静态逆向记录，含 OOS5 补充；其中 root 执行器描述仅对应 Root 完整模式 |
 | [iQOO15-vlight-全量包取证与接口笔记.md](iQOO15-vlight-全量包取证与接口笔记.md) | iQOO 15（V2505A）海外 OOS6 全量包与国行增量包的取证笔记；Binder 已有真机可点亮数据，Root 在 OriginOS 7 已真机确认、OriginOS 6 / 5 理论支持 |
 

@@ -1554,6 +1554,9 @@ public class MainActivity extends Activity {
                     if (mode != 11) lastMode = mode;
                     mode = 11;
                     repairLastMode();
+                    // 关闭是控制命令，不能只排进异步保存队列；先把 mode=11 同步落盘，
+                    // 避免关灯后立刻被杀时执行器仍读到旧 mode 继续点亮。
+                    sp.edit().putInt("mode", 11).commit();
                 }
                 save();
                 if (!on) flushSave();

@@ -371,7 +371,8 @@ static void check_official_copy_packets(void) {
     assert(pkt.ul[0] == 0 && pkt.ul[1] == 250 && pkt.ul[2] == 500 && pkt.ul[3] == 750);
     prep_mode(&cfg, &pkt, 21, 1000);
     assert(pkt.type == 4);
-    assert(pkt.tl[0][0] == 40 && pkt.tl[0][3] == 580);
+    // 21 星火改为追逐；不再借官方彗星（subtype 4）。
+    assert(pkt.tl[0][1] == 250 && pkt.tl[0][3] == 750);
     assert(pkt.ul[0] == 0 && pkt.ul[1] == 250 && pkt.ul[2] == 500 && pkt.ul[3] == 750);
 
     // 22 涟漪：窄脉冲 + 1/8 周期递进相位。

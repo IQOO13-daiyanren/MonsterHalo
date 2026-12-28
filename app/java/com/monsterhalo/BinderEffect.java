@@ -53,6 +53,8 @@ final class BinderEffect {
     final List<Seg> segs = new ArrayList<Seg>();
     String name = "monster_halo";
     int repeat = 1;
+    int totalTimeOverride = -1;
+    int countOverride = -1;
     boolean keepScreenOff = true;
 
     BinderEffect add(Seg s) {
@@ -79,8 +81,8 @@ final class BinderEffect {
             Seg s = segs.get(i);
             int[] c = normalizedColors(s.colors);
             int period = Math.max(50, s.periodMs);
-            int count = Math.max(1, s.count);
-            long total = (long) period * count;
+            int count = countOverride >= 0 ? countOverride : Math.max(1, s.count);
+            long total = totalTimeOverride >= 0 ? totalTimeOverride : (long) period * count;
             int rise = s.rise > 0 ? s.rise : Math.max(100, period / 3);
             int hold = s.hold > 0 ? s.hold : Math.max(80, period / 6);
             int fall = s.fall > 0 ? s.fall : Math.max(100, period / 3);
@@ -110,12 +112,27 @@ final class BinderEffect {
 
     /** 单段单次 JSON，供前台服务逐段续播。 */
     static String jsonFor(Seg seg, String name) {
+        return jsonFor(seg, name, 1, -1);
+    }
+
+    /** repeat=-1 交给系统无限循环；totalOverride=0 对应 HAL duration_ms=0。 */
+    static String jsonFor(Seg seg, String name, int repeat, int totalOverride) {
+        return jsonFor(seg, name, repeat, totalOverride, -1);
+    }
+
+    static String jsonFor(Seg seg, String name, int repeat, int totalOverride, int countOverride) {
         BinderEffect e = new BinderEffect();
         e.name = (name == null || name.length() == 0) ? "monster_halo" : name;
-        e.repeat = 1;
+        e.repeat = repeat;
+        e.totalTimeOverride = totalOverride;
+        e.countOverride = countOverride;
         e.keepScreenOff = true;
         e.add(seg);
         return e.toJson();
+    }
+
+    static String jsonFor(Seg seg, String name, int repeat) {
+        return jsonFor(seg, name, repeat, -1);
     }
 
     static Seg strobe(int[] c, int periodMs, int count) {

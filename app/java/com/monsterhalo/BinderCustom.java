@@ -17,11 +17,11 @@ final class BinderCustom {
     static final int MAX_SEGMENTS = 8;
 
     static final String[] KIND_NAMES = {
-            "频闪", "追逐", "双闪", "呼吸", "方波", "彗星", "交替"
+            "流光", "追逐", "双闪", "呼吸", "方波", "彗星", "交替"
     };
     // 对应 HaloPreview 预览模式（Binder 路线使用 1–6）。
     static final int[] PREVIEW_MODES = {
-            4, 5, 2, 1, 4, 5, 6
+            5, 5, 2, 1, 4, 5, 6
     };
 
     static final class Segment {

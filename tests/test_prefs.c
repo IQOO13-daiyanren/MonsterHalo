@@ -459,8 +459,7 @@ int main(void) {
         assert(is_charge_effect_signature((const unsigned char *)w, 312) == 0);
     }
 
-    // 主光环关闭（mode=11）时，充电自己的开关仍然必须接管；
-    // 否则用户看到的就是官方充电灯效。
+    // 主光环关闭（mode=11）优先于充电效果：即使充电开关仍开启，也必须按关闭处理。
     {
         FILE *pf = fopen(PREFS, "rb");
         assert(pf != NULL);
@@ -485,7 +484,7 @@ int main(void) {
         assert(atomic_load(&g_charge_ctrl) == 1);
         assert(charge_update_locked(1, 40, 30000) == 1);
         assert(atomic_load(&g_charge_active) == 1 && g_charge_effect == 0);
-        assert(effective_mode_snapshot() == 0);
+        assert(effective_mode_snapshot() == 11);
     }
 
     // 手改/旧版本留下的重叠档位只保留先出现的一条，不能把重叠状态送进状态机。

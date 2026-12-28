@@ -42,6 +42,8 @@ mkdir -p "$JAVA_OUT"
   "$ROOT/app/java/com/monsterhalo/HealthReport.java" \
   "$ROOT/app/java/com/monsterhalo/UltraCodec.java" \
   "$ROOT/app/java/com/monsterhalo/BinderEffect.java" \
+  "$ROOT/app/java/com/monsterhalo/BinderPolicy.java" \
+  "$ROOT/app/java/com/monsterhalo/BinderStopPolicy.java" \
   "$ROOT/app/java/com/monsterhalo/BinderPresets.java" \
   "$ROOT/app/java/com/monsterhalo/BinderCustom.java" \
   "$ROOT/tests/HaloLogicTest.java" \

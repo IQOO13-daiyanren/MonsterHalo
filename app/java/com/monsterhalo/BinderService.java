@@ -26,7 +26,7 @@ import java.util.List;
  *
  * 官方 startLightJson 只接受单次灯效，早期原型在 Activity 里用 Handler
  * 逐段续播；这里把同一套续播搬进前台 Service，App 退到后台后灯效仍然保持。
- * 多段/循环都靠 App 自己一帧一帧重发，不把循环交给不可控的系统 repeat。
+ * 多段/持续循环都由 App 逐段续播；repeat=-1 在该 Binder 上不能单独保证长亮。
  */
 public class BinderService extends Service {
 
@@ -91,7 +91,7 @@ public class BinderService extends Service {
             // 用户在清理失败后重新开启时，旧的熄灭重试不能反过来把新灯灭掉。
             if (getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(K_ACTIVE, false)) return;
             if (!stopShowInternal(true)) {
-                if (++stopRetries >= 10) {
+                if (!BinderStopPolicy.retryAllowed(++stopRetries)) {
                     fail(Lang.tr("熄灭失败，请重新打开 App 重试"));
                     return;
                 }
@@ -108,6 +108,11 @@ public class BinderService extends Service {
 
     static boolean isRunning() {
         return running;
+    }
+
+    static boolean hasPendingStop(Context c) {
+        return c != null && c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(K_PENDING_STOP, false);
     }
 
     /** 语言切换后刷新正在运行的前台通知；没有运行时不拉起服务。 */
@@ -254,6 +259,7 @@ public class BinderService extends Service {
 
     static String styleName(SharedPreferences sp, int style) {
         if (style >= 0 && style < BinderPresets.NAMES.length) {
+            if (BinderPresets.isReplacedStyle(style)) return Lang.tr(BinderPresets.NAMES[style]);
             String n = sp.getString("builtin_style_" + style + "_name", "");
             if (n != null && n.length() > 0) return n;
             return Lang.tr(BinderPresets.NAMES[style]);
@@ -274,7 +280,9 @@ public class BinderService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         lastStartId = startId;
+        Log.i("MonsterHalo", "BinderService.onStart action=" + (intent == null ? "null" : intent.getAction()) + " active=" + getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(K_ACTIVE, false) + " running=" + running + " startId=" + startId);
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        Log.i("MonsterHalo", "BinderService.beginFromPrefs active=" + sp.getBoolean(K_ACTIVE, false));
         if (intent == null) {
             fgStartPending = false;
             // 被系统以 START_STICKY 重启时，服务上一世是前台服务，重启后要先立刻
@@ -300,6 +308,12 @@ public class BinderService extends Service {
             }
         }
         if (ACTION_STOP.equals(action)) {
+            // 即便进程刚被系统拉起、旧 fgStartPending 已丢失，也在停止前先完成
+            // startForeground，避免 Android 12+ 的 FGS 启动超时异常。
+            if (!foregrounded && !ensureForeground()) {
+                fail(Lang.tr("无法恢复前台服务：") + lastError());
+                return START_NOT_STICKY;
+            }
             if (intent.getBooleanExtra(EXTRA_NOTIFICATION_STOP, false)) {
                 sp.edit().putBoolean(K_ACTIVE, false).apply();
             }
@@ -343,7 +357,12 @@ public class BinderService extends Service {
 
     @Override
     public void onDestroy() {
-        stopShowInternal(false);
+        Log.i("MonsterHalo", "BinderService.onDestroy active=" + getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(K_ACTIVE, false));
+        // 系统回收服务 ≠ 用户关灯。期望状态仍为开启时不要主动 clean，
+        // 否则会把系统正在显示的最后一帧灭掉；START_STICKY 重启后会按 active 恢复续播。
+        boolean stillWanted = getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getBoolean(K_ACTIVE, false);
+        if (!stillWanted) stopShowInternal(false);
         handler.removeCallbacksAndMessages(null);
         if (foregrounded) {
             stopForeground(STOP_FOREGROUND_REMOVE);
@@ -357,6 +376,7 @@ public class BinderService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
+        Log.i("MonsterHalo", "BinderService.onTaskRemoved active=" + getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(K_ACTIVE, false));
         // 任务被划掉时如果用户期望状态本来就是关，补一次清理；开启状态保留前台灯效。
         if (!getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(K_ACTIVE, false)) {
             shutdown(false);
@@ -396,7 +416,8 @@ public class BinderService extends Service {
             }
             e = BinderCustom.build(styleName(sp, style), segs);
         } else {
-            String spec = sp.getString("builtin_style_" + style + "_spec", "");
+            String spec = BinderPresets.isReplacedStyle(style) ? ""
+                    : sp.getString("builtin_style_" + style + "_spec", "");
             List<BinderCustom.Segment> segs = BinderCustom.parseSpec(spec);
             if (!segs.isEmpty()) {
                 e = BinderCustom.build(styleName(sp, style), segs);
@@ -427,7 +448,9 @@ public class BinderService extends Service {
         BinderEffect.Seg seg = effect.segs.get(showIndex % effect.segs.size());
         int oldId = currentId;
         int newId = bridge.startLight(getPackageName(),
-                BinderEffect.jsonFor(seg, effect.name));
+                BinderEffect.jsonFor(seg, effect.name, BinderPolicy.repeat(forever),
+                        BinderPolicy.totalTimeOverride(forever),
+                        BinderPolicy.countOverride(forever)));
         if (newId <= 0) {
             String detail = bridge.lastError();
             fail(Lang.tr("灯效启动失败：系统返回 ") + newId
@@ -443,11 +466,14 @@ public class BinderService extends Service {
             broadcastState(true, "");
             updateNotification();
         }
-
+        if (BinderPolicy.systemLoopsSingle(forever, effect.segs.size())) {
+            advance = null;
+            return;
+        }
         final Runnable next = new Runnable() {
             @Override public void run() {
                 if (!running || token != generation) return;
-                if (!forever && showIndex + 1 >= effect.segs.size()) {
+                if (BinderPolicy.finishAfterSegment(forever, showIndex, effect.segs.size())) {
                     shutdown(true);
                     return;
                 }
@@ -456,10 +482,12 @@ public class BinderService extends Service {
             }
         };
         advance = next;
-        handler.postDelayed(next, Math.max(100L, seg.durationMs() + RENEW_GAP_MS));
+        long delay = BinderPolicy.nextDelay(forever, seg.durationMs(), RENEW_GAP_MS);
+        handler.postDelayed(next, delay);
     }
 
     private boolean stopShowInternal(boolean force) {
+        Log.i("MonsterHalo", "BinderService.stopShow force=" + force + " running=" + running + " effect=" + (effect != null) + " current=" + currentId + " active=" + getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(K_ACTIVE, false), new Throwable("stopShow caller"));
         boolean owned = force || running || effect != null || currentId != Integer.MIN_VALUE;
         generation++;
         if (advance != null) {
@@ -472,8 +500,8 @@ public class BinderService extends Service {
             if (currentId != Integer.MIN_VALUE) bridge.stopById(currentId);
             boolean stoppedAll = bridge.stopAll();
             int offId = forceOff();
-            // 黑帧成功下发就足以让用户看到熄灭；stopAll 成功也视为清理成功。
-            cleaned = stoppedAll || offId > 0;
+            // stopAll 与黑帧都必须成功；只成功一个时保留状态继续重试。
+            cleaned = BinderStopPolicy.cleaned(stoppedAll, offId > 0);
         } else if (owned) {
             cleaned = false;
         }
@@ -501,6 +529,7 @@ public class BinderService extends Service {
     }
 
     private void shutdown(boolean markInactive) {
+        Log.i("MonsterHalo", "BinderService.shutdown markInactive=" + markInactive);
         if (markInactive) {
             getSharedPreferences(PREFS, MODE_PRIVATE)
                     .edit().putBoolean(K_ACTIVE, false).apply();
@@ -527,6 +556,7 @@ public class BinderService extends Service {
      * 某些机型仍会保留极短过渡，但不再等上一条灯效的整段时间。
      */
     private int forceOff() {
+        Log.i("MonsterHalo", "BinderService.forceOff");
         if (!bridge.isConnected() && !bridge.connect()) return Integer.MIN_VALUE;
         // 不立刻 stop 这个黑帧；让它作为最后一条灯效自然结束，避免旧灯效重新露出。
         return bridge.startLight(getPackageName(), FORCE_OFF_JSON);

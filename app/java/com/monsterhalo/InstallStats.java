@@ -97,6 +97,8 @@ public final class InstallStats {
             conn.setReadTimeout(8000);
             conn.setDoOutput(true);
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            // Android 默认 User-Agent 会带 Build.MODEL 和系统版本，固定成最小标识。
+            conn.setRequestProperty("User-Agent", "MonsterHalo-Android");
             byte[] payload = ("{\"id\":\"" + id + "\"}").getBytes(StandardCharsets.UTF_8);
             conn.setFixedLengthStreamingMode(payload.length);
             OutputStream os = conn.getOutputStream();

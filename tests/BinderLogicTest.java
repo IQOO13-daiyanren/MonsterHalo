@@ -23,6 +23,8 @@ public final class BinderLogicTest {
 
     public static void main(String[] args) {
         strobeJson();
+        permanentAndCount();
+        smoothTemplateSet();
         presetTable();
         jsonEscaping();
         clamping();
@@ -63,6 +65,80 @@ public final class BinderLogicTest {
         contains(effect.toJson(), "\"type\":\"marquee\"");
         check(effect.totalDuration() == 9000, "total duration");
         check("x".length() == 1, "sanity");
+    }
+
+    private static void permanentAndCount() {
+        int[] colors = {0xFFFF0000, 0xFF00FF00, 0xFF0000FF, 0xFFFFFFFF};
+        BinderEffect.Seg seg = BinderEffect.strobe(colors, 1000, 8);
+        String forever = BinderEffect.jsonFor(seg, "perm", -1, 0, 0);
+        contains(forever, "\"repeat\":-1");
+        contains(forever, "\"count\":0");
+        contains(forever, "\"totalTime\":0");
+        String finite = BinderEffect.jsonFor(seg, "finite", -1, 0, 3);
+        contains(finite, "\"repeat\":-1");
+        contains(finite, "\"count\":3");
+        contains(finite, "\"totalTime\":0");
+        String normal = BinderEffect.jsonFor(seg, "normal");
+        contains(normal, "\"repeat\":1");
+        contains(normal, "\"count\":8");
+        contains(normal, "\"totalTime\":8000");
+        check(BinderPolicy.repeat(true) == -1 && BinderPolicy.repeat(false) == -1, "repeat policy");
+        check(BinderPolicy.totalTimeOverride(true) == 0
+                && BinderPolicy.totalTimeOverride(false) == 0, "total policy");
+        check(BinderPolicy.countOverride(true) == 0
+                && BinderPolicy.countOverride(false) == -1, "count policy");
+        check(BinderPolicy.systemLoopsSingle(true, 1), "single permanent");
+        check(!BinderPolicy.systemLoopsSingle(true, 2), "multi must renew");
+        check(!BinderPolicy.systemLoopsSingle(false, 1), "finite must finish");
+        check(BinderPolicy.finishAfterSegment(false, 0, 1), "finite single finish");
+        check(!BinderPolicy.finishAfterSegment(true, 0, 1), "permanent no finish");
+        check(BinderPolicy.nextDelay(false, 2000, 80) == 2080, "finite delay");
+        check(BinderPolicy.nextDelay(true, 2000, 80) < 2000, "permanent early handoff");
+        check(BinderStopPolicy.cleaned(true, true), "stopAll + black");
+        check(!BinderStopPolicy.cleaned(true, false), "black rejected");
+        check(!BinderStopPolicy.cleaned(false, true), "stopAll failed");
+        check(BinderStopPolicy.retryAllowed(0), "retry from zero");
+        check(BinderStopPolicy.retryAllowed(BinderStopPolicy.MAX_RETRIES - 1), "last retry");
+        check(!BinderStopPolicy.retryAllowed(BinderStopPolicy.MAX_RETRIES), "retry cap");
+        BinderCustom.Template frost = BinderPresets.templateForStyle(38, colors, 77, 2000, 6);
+        check(frost.segs.get(0).periodMs == 420, "new template keeps its own speed");
+        check(frost.segs.get(0).count == 6, "new template count");
+        BinderCustom.Template frostFast = BinderPresets.templateForStyle(38, colors, 77, 1000, 6);
+        check(frostFast.segs.get(0).periodMs == 210, "speed slider scales");
+        BinderCustom.Template star = BinderPresets.templateForStyle(7, colors, 77, 2000, 6);
+        check(star.segs.size() == 2, "multi template size");
+        check(star.segs.get(0).periodMs == 1200, "multi first speed");
+        check(star.segs.get(0).count == 6, "multi first count");
+        check(star.segs.get(1).periodMs == 2300, "multi ratio preserved");
+        check(BinderPresets.templateForStyle(9, colors, 77, 2000, 6).segs.get(0).periodMs
+                != frost.segs.get(0).periodMs, "templates have distinct speeds");
+    }
+
+    private static void smoothTemplateSet() {
+        check("方波".equals(BinderPresets.NAMES[4])
+                && "彗星".equals(BinderPresets.NAMES[5])
+                && "交替".equals(BinderPresets.NAMES[6]), "original 7 kept");
+        int[] colors = {0xFFFF2979, 0xFF00E5FF, 0xFFFFD400, 0xFF9C27FF};
+        for (int i = 0; i < 7; i++) {
+            BinderEffect e = BinderPresets.create(i, colors, 90, 2000, 8);
+            if (i == 4) check("marquee".equals(e.segs.get(0).type)
+                    && e.segs.get(0).subType == BinderEffect.M_SQUARE, "original square");
+            if (i == 5) check("marquee".equals(e.segs.get(0).type)
+                    && e.segs.get(0).subType == BinderEffect.M_COMET, "original comet");
+            if (i == 6) check("marquee".equals(e.segs.get(0).type)
+                    && e.segs.get(0).subType == BinderEffect.M_ALT, "original alt");
+        }
+        for (int i = 7; i < BinderPresets.NAMES.length; i++) {
+            BinderEffect e = BinderPresets.create(i, colors, 90, 2000, 8);
+            for (BinderEffect.Seg seg : e.segs) {
+                if ("marquee".equals(seg.type)) {
+                    check(seg.subType != BinderEffect.M_SQUARE
+                            && seg.subType != BinderEffect.M_COMET
+                            && seg.subType != BinderEffect.M_ALT,
+                            "dropped underlying kind in style " + i);
+                }
+            }
+        }
     }
 
     private static void presetTable() {

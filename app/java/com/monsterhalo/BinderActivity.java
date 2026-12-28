@@ -16,16 +16,20 @@ import android.graphics.Insets;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.util.Log;
 import android.view.DragEvent;
 import android.view.Gravity;
 import android.view.View;
@@ -218,6 +222,7 @@ public class BinderActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        Log.i("MonsterHalo", "BinderActivity.onResume active=" + active + " running=" + BinderService.isRunning());
         if (languageAtCreate != null && !languageAtCreate.equals(Lang.tag())) {
             recreate();
             return;
@@ -225,10 +230,10 @@ public class BinderActivity extends Activity {
         activityResumed = true;
         loadState();
         refreshAll();
+        // 选完 Binder 路线进入本页后提示；Root 路线不会进入此页。
+        askBatteryOptimizationOnce();
         registerStateReceiver();
-        if (active && !BinderService.isRunning()) {
-            applyTask.run();
-        } else if (!active && sp.getBoolean(BinderService.K_PENDING_STOP, false)) {
+        if (!active && sp.getBoolean(BinderService.K_PENDING_STOP, false)) {
             // 上次关闭请求可能在进程被杀/系统回收前没执行完；重新打开时补一次强制停止。
             BinderService.requestStop(this);
         }
@@ -240,6 +245,7 @@ public class BinderActivity extends Activity {
     @Override
     protected void onPause() {
         activityResumed = false;
+        Log.i("MonsterHalo", "BinderActivity.onPause active=" + active + " applyPending=" + applyPending + " running=" + BinderService.isRunning());
         uiThread.removeCallbacks(ticker);
         if (applyPending && active) {
             // 滑动后马上切到后台时，别把最后这次参数变更丢在 180ms 防抖里。
@@ -321,6 +327,12 @@ public class BinderActivity extends Activity {
 
     private void loadBuiltinOverrides() {
         for (int i = 0; i < builtinTpl.length; i++) {
+            if (BinderPresets.isReplacedStyle(i)) {
+                // 被替换的旧模板（含旧底层动作）不再沿用用户旧覆盖。
+                builtinNames[i] = "";
+                builtinTpl[i] = null;
+                continue;
+            }
             String n = sp.getString("builtin_style_" + i + "_name", "");
             builtinNames[i] = n == null ? "" : n;
             String spec = sp.getString("builtin_style_" + i + "_spec", "");
@@ -958,6 +970,31 @@ public class BinderActivity extends Activity {
         return Build.VERSION.SDK_INT < 33
                 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                 == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** 系统会冻结后台进程；Binder 的前台服务被冻结后续播和唤醒锁都会被停。 */
+    private void askBatteryOptimizationOnce() {
+        if (Build.VERSION.SDK_INT < 23) return;
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        if (pm == null || pm.isIgnoringBatteryOptimizations(getPackageName())) return;
+        if (sp.getBoolean("battery_asked_done", false)) return;
+        sp.edit().putBoolean("battery_asked_done", true).apply();
+        new AlertDialog.Builder(this)
+                .setTitle(Lang.tr("建议开启电池白名单"))
+                .setMessage(Lang.tr("Binder 的多段切换和固定次数需要后台继续运行，建议允许「忽略电池优化」。不开启也可以，单段持续循环可能仍能自己亮；之后可在 设置 → 后台运行 里再开启。"))
+                .setPositiveButton(Lang.tr("去设置"), (d, w) -> {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                Uri.parse("package:" + getPackageName())));
+                    } catch (Throwable t) {
+                        try {
+                            startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                })
+                .setNegativeButton(Lang.tr("暂不开启"), null)
+                .show();
     }
 
     // ---------------- 界面 ----------------

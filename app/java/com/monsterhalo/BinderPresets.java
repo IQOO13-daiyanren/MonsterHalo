@@ -9,40 +9,27 @@ package com.monsterhalo;
 final class BinderPresets {
 
     static final String[] NAMES = {
-            "频闪", "追逐", "双闪", "呼吸",
-            "方波", "彗星", "交替",
-            "霓虹", "落日", "冰川", "森语", "樱粉",
-            "紫夜", "熔金", "薄荷", "赛博", "星云",
-            "晨雾", "晚霞", "流萤", "星轨", "极昼", "夜航",
-            "雨幕", "雾海", "折光", "游丝", "旋羽", "轻羽",
-            "浮光", "月影", "露珠", "春汐", "碎星", "青岚", "绯雾",
-            "星河", "夜雨", "霜月", "赤焰", "蓝鲸", "紫电",
-            "金鳞", "青羽", "白露", "暗涌", "桃夭", "归潮",
-            "长夜", "缓潮", "迟光", "沉雾"
+            "流光", "追逐", "双闪", "呼吸", "方波", "彗星", "交替", "星澜",
+            "落日", "月汐", "森语", "樱粉", "云岫", "熔金", "薄荷", "赛博",
+            "岚影", "晨雾", "溪光", "流萤", "霁月", "极昼", "微澜", "雨幕",
+            "清辉", "疏影", "游丝", "旋羽", "轻羽", "流霞", "漫雪", "露珠",
+            "春汐", "碎星", "幽澜", "绯雾", "辰光", "夜雨", "霜月", "柔波",
+            "蓝鲸", "浅川", "金鳞", "凝露", "白露", "暖沙", "桃夭", "归潮",
+            "长夜", "缓潮", "静汐", "沉雾"
     };
 
     static final String[] HINTS = {
-            "短周期流动 · 非 FLASH", "四灯依次追光", "两两交替",
-            "四灯柔和明暗", "全亮全灭", "短闪长尾",
-            "两组颜色轮换",
-            "紫青黄撞色", "橙红金渐变", "冰蓝青白", "绿青柠黄", "粉白玫红",
-            "深紫电光", "金橙红", "薄荷白青", "青洋红紫", "蓝紫粉青",
-            "柔光追逐 · 短停", "橙紫回转 · 短停", "黄绿呼吸 · 连续",
-            "蓝白追逐 · 短停", "白青呼吸 · 连续", "深蓝双闪 · 短停",
-            "冰蓝追逐 · 短停", "青紫双闪 · 短停", "三色交替 · 短停",
-            "粉紫追逐 · 短停", "蓝紫双闪 · 短停", "粉白呼吸 · 连续",
-            "青绿呼吸 · 连续", "银蓝交替 · 短停", "绿白呼吸 · 连续",
-            "青绿追逐 · 短停", "紫粉双闪 · 短停", "青绿交替 · 短停",
-            "红紫呼吸 · 连续",
-            "星河追逐 · 慢过渡", "夜雨呼吸 · 短双闪", "霜月双灯",
-            "赤焰交替 · 快追逐", "蓝鲸长呼吸", "紫电双闪 · 三段",
-            "金鳞追逐 · 双闪", "青羽交替", "白露呼吸 · 追逐",
-            "暗涌双闪 · 三段", "桃夭慢呼吸", "归潮追逐 · 三段",
-            "长呼吸 · 慢", "慢追逐 · 呼吸", "慢双闪 · 交替", "慢呼吸 · 交替"
+            "短周期流动 · 非 FLASH", "四灯依次追光", "两两交替", "四灯柔和明暗", "全亮全灭", "短闪长尾", "两组颜色轮换", "柔光追逐 · 星海起伏",
+            "橙红金渐变", "四灯慢呼吸 · 潮汐", "绿青柠黄", "粉白玫红", "双灯轮闪 · 云雾", "金橙红", "薄荷白青", "青洋红紫",
+            "追逐接呼吸 · 山岚", "柔光追逐 · 短停", "流光接追逐 · 清辉", "黄绿呼吸 · 连续", "双闪接追逐 · 疏影", "白青呼吸 · 连续", "呼吸转双闪 · 霞光", "冰蓝追逐 · 短停",
+            "追逐接呼吸 · 雪落", "双闪接呼吸 · 深水", "粉紫追逐 · 短停", "蓝紫双闪 · 短停", "粉白呼吸 · 连续", "流光接双闪 · 晨曦", "呼吸接追逐转双闪 · 柔波", "绿白呼吸 · 连续",
+            "青绿追逐 · 短停", "紫粉双闪 · 短停", "双闪接流光 · 浅川", "红紫呼吸 · 连续", "追逐接呼吸 · 露华", "夜雨呼吸 · 短双闪", "霜月双灯", "呼吸接双闪 · 暖沙",
+            "蓝鲸长呼吸", "双闪接追逐 · 静汐", "金鳞追逐 · 双闪", "追逐转双闪接呼吸 · 绯云", "白露呼吸 · 追逐", "呼吸接流光接追逐 · 碧落", "桃夭慢呼吸", "归潮追逐 · 三段",
+            "长呼吸 · 慢", "慢追逐 · 呼吸", "双闪接追逐接呼吸 · 澄雾", "慢呼吸 · 追逐"
     };
 
     static final int[] PREVIEW_MODES = {
-            4, 5, 2, 1, 4, 5, 6,
+            5, 5, 2, 1, 4, 5, 6,
             6, 1, 5, 5, 1, 4, 4, 2, 4, 6,
             5, 6, 1, 5, 1, 2, 5, 1, 6, 5, 2, 1, 5, 6, 1, 5, 2, 6, 1,
             5, 1, 2, 6, 1, 2, 5, 6, 1, 2, 1, 5,
@@ -104,7 +91,7 @@ final class BinderPresets {
             {0xFF00695C, 0xFF26A69A, 0xFF80CBC4, 0xFFB2DFDB}  // 沉雾
     };
 
-    /** 35 个新增内置模块的默认模板：只用追逐/双闪/呼吸/交替，不含方波与彗星。 */
+    /** 35 个新增内置模块的默认模板：只用流光/追逐/双闪/呼吸，不含方波/彗星/交替。 */
     /** 前 7 个基础光效的固定代表渐变色；不随用户四灯颜色改变，方便一眼区分模块。 */
     private static final int[][] BASE_GRADIENTS = {
             {0xFFFF1744, 0xFFFF8A00, 0xFFFFD600},
@@ -114,6 +101,34 @@ final class BinderPresets {
             {0xFFFFEA00, 0xFFFF6D00, 0xFFFF1744},
             {0xFF304FFE, 0xFF00B0FF, 0xFF00E5FF},
             {0xFFFF4081, 0xFF7C4DFF, 0xFF00E5FF}
+    };
+
+    /*
+     * 第 8 个以后组合模板中，以“方波/彗星/交替”作底层的条目统一换成只使用前四种动作的新模板。前 7 个原始引擎保留。
+     * 每个条目：{kind, periodMs, count, colorShift(保留字段), brightness}；kind 只用 0..3；新模板逐段使用同一套配色顺序。
+     */
+    private static final int[][][] SMOOTH_PATTERNS = {
+            {{1, 1700, 12, 0, 90}, {3, 2300, 8, 0, 86}},
+            {{3, 2200, 10, 0, 88}},
+            {{2, 1500, 14, 1, 88}},
+            {{1, 1200, 13, 0, 90}, {3, 2300, 8, 2, 84}},
+            {{2, 2200, 16, 1, 88}, {1, 1500, 14, 1, 86}},
+            {{3, 2800, 9, 0, 90}, {1, 1600, 14, 2, 84}},
+            {{1, 900, 14, 0, 90}, {2, 1200, 16, 2, 86}},
+            {{0, 2400, 12, 0, 88}, {1, 1500, 14, 1, 86}},
+            {{2, 1600, 16, 0, 90}, {1, 1600, 14, 0, 86}, {3, 2100, 9, 0, 84}},
+            {{3, 3000, 9, 0, 90}, {2, 1300, 16, 1, 86}},
+            {{1, 1000, 14, 0, 90}, {3, 2300, 8, 2, 85}},
+            {{2, 1800, 16, 1, 88}, {3, 2200, 10, 1, 84}},
+            {{0, 2600, 13, 1, 88}, {2, 1400, 16, 1, 86}},
+            {{3, 1300, 8, 0, 90}, {1, 1600, 14, 0, 86}, {2, 1200, 16, 0, 84}},
+            {{2, 2000, 16, 0, 90}, {0, 1800, 12, 0, 86}},
+            {{1, 800, 13, 0, 88}, {3, 2300, 8, 0, 86}, {2, 1200, 16, 0, 84}},
+            {{3, 2700, 9, 0, 90}, {2, 1400, 16, 1, 86}},
+            {{2, 1100, 16, 0, 90}, {1, 1600, 14, 1, 86}, {3, 2200, 9, 2, 84}},
+            {{1, 1900, 14, 0, 90}, {2, 1200, 16, 1, 86}, {3, 2100, 9, 1, 84}},
+            {{3, 2300, 9, 0, 90}, {0, 1800, 12, 0, 86}, {1, 1500, 14, 0, 84}},
+            {{2, 1500, 16, 0, 90}, {1, 1600, 14, 0, 86}, {3, 2200, 9, 1, 84}}
     };
 
     static int[] gradientForStyle(int style) {
@@ -170,12 +185,17 @@ final class BinderPresets {
         a[29] = tpl(46, seg(3, 1300, 14, 88, 39, 0));
         a[30] = tpl(47, seg(1, 700, 30, 86, 40, 0), seg(3, 1000, 20, 84, 40, 1),
                 seg(2, 450, 35, 82, 40, 2));
-        // 4 个慢速模块：长周期、低次数，不含方波/彗星。
+        // 4 个慢速模块：长周期、低次数，只用前四种动作。
         a[31] = tpl(48, seg(3, 2600, 9, 88, 41, 0));
         a[32] = tpl(49, seg(1, 2000, 12, 84, 42, 0), seg(3, 2800, 7, 86, 42, 2));
         a[33] = tpl(50, seg(2, 1800, 12, 84, 43, 0), seg(6, 2400, 10, 82, 43, 1),
                 seg(3, 3000, 8, 86, 43, 2));
         a[34] = tpl(51, seg(3, 3000, 8, 90, 44, 0), seg(1, 2000, 10, 80, 44, 1));
+        for (int i = 0; i < a.length; i++) {
+            if (smoothVariant(NEW_START + i) >= 0) {
+                a[i] = smoothTemplate(NEW_START + i, null);
+            }
+        }
         return a;
     }
 
@@ -223,7 +243,7 @@ final class BinderPresets {
 
     /**
      * v26.0-beta1 的 0 号是伪“常亮”（60 秒 strobe），已删除。
-     * 旧索引整体前移一位；旧的 0/1 都落到新的 0（频闪）。
+     * 旧索引整体前移一位；旧的 0/1 都落到新的 0（流光）。
      */
     static int migrateV1Style(int oldStyle) {
         if (oldStyle <= 0) return 0;
@@ -247,8 +267,13 @@ final class BinderPresets {
         int s = clampStyle(styleIndex);
         if (s >= NEW_START && s < NAMES.length) {
             BinderCustom.Template t = NEW_TEMPLATES[s - NEW_START].copy();
-            int b = Math.max(1, Math.min(100, brightness));
-            for (BinderCustom.Segment seg : t.segs) seg.brightness = b;
+            applyTuning(t, brightness, periodMs, count);
+            return t;
+        }
+        int smooth = smoothVariant(s);
+        if (smooth >= 0) {
+            BinderCustom.Template t = smoothTemplate(s, userColors);
+            applyTuning(t, brightness, periodMs, count);
             return t;
         }
         BinderCustom.Template t = new BinderCustom.Template();
@@ -271,11 +296,15 @@ final class BinderPresets {
         int period = Math.max(100, Math.min(3000, periodMs));
         int n = Math.max(1, Math.min(50, count));
         int[] c = colorsForStyle(style, colors);
+        if (style < NEW_START && smoothVariant(style) >= 0) {
+            BinderCustom.Template t = smoothTemplate(style, colors);
+            applyTuning(t, brightness, period, n);
+            return BinderCustom.build(t.name, t.segs);
+        }
         if (style >= NEW_START && style < NAMES.length) {
-            BinderCustom.Template t = NEW_TEMPLATES[style - NEW_START];
+            BinderCustom.Template t = NEW_TEMPLATES[style - NEW_START].copy();
+            applyTuning(t, brightness, periodMs, count);
             BinderEffect e = BinderCustom.build(t.name, t.segs);
-            int b = Math.max(1, Math.min(100, brightness));
-            for (BinderEffect.Seg seg : e.segs) seg.brightness = b;
             return e;
         }
         BinderEffect e;
@@ -359,5 +388,82 @@ final class BinderPresets {
             s.brightness = BinderEffect.clamp(brightness, 1, 100);
         }
         return e;
+    }
+
+    /** 第 8 个以后组合模板的替换位置；-1 表示保留（前 7 个原始引擎也保留）。 */
+    static boolean isReplacedStyle(int style) {
+        return smoothVariant(style) >= 0;
+    }
+
+    private static int smoothVariant(int style) {
+        switch (style) {
+            case 7: return 3;
+            case 9: return 4;
+            case 12: return 5;
+            case 16: return 6;
+            case 18: return 7;
+            case 20: return 8;
+            case 22: return 9;
+            case 24: return 10;
+            case 25: return 11;
+            case 29: return 12;
+            case 30: return 13;
+            case 34: return 14;
+            case 36: return 15;
+            case 39: return 16;
+            case 41: return 17;
+            case 43: return 18;
+            case 45: return 19;
+            case 50: return 20;
+            default: return -1;
+        }
+    }
+
+    private static BinderCustom.Template smoothTemplate(int style, int[] userColors) {
+        int v = smoothVariant(style);
+        if (v < 0) return null;
+        BinderCustom.Template t = new BinderCustom.Template();
+        t.name = Lang.tr(NAMES[clampStyle(style)]);
+        int[] base = colorsForStyle(style, userColors);
+        for (int[] p : SMOOTH_PATTERNS[v]) {
+            BinderCustom.Segment seg = new BinderCustom.Segment();
+            seg.kind = p[0];
+            seg.periodMs = p[1];
+            seg.count = p[2];
+            seg.brightness = p[4];
+            seg.colors = rotateColors(base, 0);
+            t.segs.add(seg);
+        }
+        return t;
+    }
+
+    private static int[] rotateColors(int[] base, int shift) {
+        int[] out = new int[4];
+        for (int i = 0; i < 4; i++) out[i] = base[(i + shift) & 3];
+        return out;
+    }
+
+    /**
+     * 新模板的段自带不同周期/次数；以第一段为基准等比缩放，
+     * 让速度和次数滑杆生效，同时保留段间节奏比例。
+     */
+    private static void applyTuning(BinderCustom.Template t, int brightness,
+                                    int periodMs, int count) {
+        if (t == null || t.segs.isEmpty()) return;
+        int b = Math.max(1, Math.min(100, brightness));
+        int baseCount = t.segs.get(0).count;
+        int targetPeriod = Math.max(100, Math.min(3000, periodMs));
+        int targetCount = Math.max(1, Math.min(50, count));
+        for (BinderCustom.Segment seg : t.segs) {
+            seg.brightness = b;
+            if (seg.periodMs > 0) {
+                seg.periodMs = (int) Math.max(100, Math.min(3000,
+                        (long) seg.periodMs * targetPeriod / 2000));
+            }
+            if (baseCount > 0) {
+                seg.count = (int) Math.max(1, Math.min(50,
+                        (long) seg.count * targetCount / baseCount));
+            }
+        }
     }
 }

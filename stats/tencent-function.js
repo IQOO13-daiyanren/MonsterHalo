@@ -4,6 +4,10 @@ const PATH = 'stats/installs.json';
 const BRANCH = 'main';
 const TOKEN = process.env.GITEE_TOKEN;
 const API = `https://gitee.com/api/v5/repos/${REPO}/contents/${PATH}`;
+// 单实例内存限流；云函数扩容后不是全局上限，但能挡住同实例上的直接刷写。
+const RATE = new Map();
+const RATE_WINDOW_MS = 60 * 1000;
+const RATE_MAX = 20;
 
 function resp(code, obj) {
   return { statusCode: code, headers: { 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify(obj) };
@@ -42,9 +46,32 @@ async function putState(state, sha) {
     throw err;
   }
 }
+function clientIp(event) {
+  const ctx = event && event.requestContext;
+  if (ctx && ctx.sourceIp) return String(ctx.sourceIp);
+  const h = (event && event.headers) || {};
+  const raw = h['x-forwarded-for'] || h['X-Forwarded-For'] || h['x-real-ip'];
+  return raw ? String(raw).split(',')[0].trim() : 'unknown';
+}
+function allow(ip) {
+  const now = Date.now();
+  let item = RATE.get(ip);
+  if (!item || now - item.start >= RATE_WINDOW_MS) {
+    item = { start: now, count: 0 };
+    RATE.set(ip, item);
+  }
+  item.count++;
+  if (RATE.size > 5000) {
+    for (const [key, value] of RATE) {
+      if (now - value.start >= RATE_WINDOW_MS) RATE.delete(key);
+    }
+  }
+  return item.count <= RATE_MAX;
+}
 exports.main_handler = async (event) => {
   try {
     if (event.httpMethod !== 'POST') return resp(405, { ok: false, error: 'POST only' });
+    if (!allow(clientIp(event))) return resp(429, { ok: false, error: 'rate limited' });
     let body = event.body || '';
     if (event.isBase64Encoded) body = Buffer.from(body, 'base64').toString('utf8');
     if (body.length > 4096) return resp(413, { ok: false, error: 'body too large' });

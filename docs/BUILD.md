@@ -1,6 +1,6 @@
 # 构建与测试
 
-当前版本 **V27.5**（versionCode 323），内置执行器 **26.0**（本次执行器未变）。V26.0 起 App 有 Root 完整模式与免 root（Binder）模式两条路线；构建产物仍是同一个 APK 与同一个 root 执行器。
+当前版本 **V28.0**（versionCode 333），内置执行器 **26.1**。V26.0 起 App 有 Root 完整模式与免 root（Binder）模式两条路线；构建产物仍是同一个 APK 与同一个 root 执行器。
 
 ## 1. 环境要求
 
@@ -38,7 +38,7 @@ export KEY_ALIAS=halo
 
 产物：`HaloControlPub.apk`。两个二进制的 SHA-256 见根目录 `SHA256SUMS`；执行器哈希见 `src/halo_hook_pub.sha256`；APK 内置执行器版本见 `app/assets/halo_hook_pub.version`（由 `build-hook.sh` 从 C 源码 `HALO_VERSION` 生成）。
 
-`build-pub.sh` 校验执行器架构/路径/哈希、证书指纹、v2/v3 签名、zipalign、包名版本与 APK 内执行器哈希，全部通过后才替换正式 APK。默认版本由脚本常量给出：v27.5 对应 `VERSION_CODE=323`、`VERSION_NAME=27.5`，可用环境变量覆盖。
+`build-pub.sh` 校验执行器架构/路径/哈希、证书指纹、v2/v3 签名、zipalign、包名版本与 APK 内执行器哈希，全部通过后才替换正式 APK。默认版本由脚本常量给出：v28.0 对应 `VERSION_CODE=333`、`VERSION_NAME=28.0`，可用环境变量覆盖。
 
 可选环境变量：`BT_DIR`、`ANDROID_JAR`、`D8_JAR`、`APKSIGNER_JAR`、`HOOK_HASH_FILE`、`KEY_PASS`、`VERSION_CODE`、`VERSION_NAME`、`SOURCE_DATE_EPOCH`。
 
@@ -52,7 +52,7 @@ DE:B3:09:4B:79:77:8A:51:24:31:89:C7:9C:D2:13:18:7B:9E:3E:7E:AE:15:74:11:46:87:78
 
 keystore alias 为 `halo`。`build-pub.sh` 默认固定校验该指纹，不匹配时不产出新 APK。v21.17 更换包名与签名证书，旧版 APK 无法覆盖升级。
 
-`--target-sdk-version 37`。App 申请 `VIBRATE`、`WAKE_LOCK`、`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`；没有 `INTERNET`、没有存储权限。状态文件写在 App 自己的外部私有目录。Android 15+ 的强制 edge-to-edge 已通过 `WindowInsets` 给状态栏/导航栏留出间距。Binder 路线使用前台服务、常驻通知和 WakeLock；Root 执行器仍保持 root-only 部署。V26.2 的“检查更新”通过 `Intent.ACTION_VIEW` 打开浏览器，不新增网络权限。
+`--target-sdk-version 37`。App 申请 `VIBRATE`、`WAKE_LOCK`、`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`、`INTERNET`、`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`；没有存储权限。`INTERNET` 仅用于首次匿名安装计数与手动查看，不做后台轮询。状态文件写在 App 自己的外部私有目录。Android 15+ 的强制 edge-to-edge 已通过 `WindowInsets` 给状态栏/导航栏留出间距。Binder 路线使用前台服务、常驻通知和 WakeLock；Root 执行器仍保持 root-only 部署。V26.2 的“检查更新”通过 `Intent.ACTION_VIEW` 打开浏览器，不新增网络权限。
 
 ## 4. 构建执行器
 
@@ -114,7 +114,7 @@ GitHub Actions 工作流（`.github/workflows/ci.yml`）在 push / pull_request 
 - 校验 `src/halo_hook_pub.sha256` 与 `app/assets/halo_hook_pub` 一致；
 - 校验 `app/assets/halo_hook_pub.version` 与 `src/halo_hook_pub.c` 的 `HALO_VERSION` 一致，执行器内嵌源码 SHA 与当前源码一致，且为 AArch64 静态 PIE（无 `INTERP`/`NEEDED`）；
 - 校验 `SHA256SUMS` **精确**覆盖 `app/assets/halo_hook_pub` 与 `HaloControlPub.apk` 两项并逐项校验；
-- 校验 `HaloControlPub.apk` 的固定证书指纹、单签名者、v2/v3 签名、包名、版本号（与 `build-pub.sh` 默认值一致）、五个声明权限（`VIBRATE` / `WAKE_LOCK` / `POST_NOTIFICATIONS` / `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE`）、无 `INTERNET`、包内执行器与仓库资产一致；
+- 校验 `HaloControlPub.apk` 的固定证书指纹、单签名者、v2/v3 签名、包名、版本号（与 `build-pub.sh` 默认值一致）、七个声明权限（`VIBRATE` / `WAKE_LOCK` / `POST_NOTIFICATIONS` / `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE` / `INTERNET` / `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`）、包内执行器与仓库资产一致；
 - 不配置签名密钥、token 或 secret；不发布产物；不接触用户设备。
 
 ## 7. 仓库结构

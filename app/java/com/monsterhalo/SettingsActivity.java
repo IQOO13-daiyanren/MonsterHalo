@@ -15,6 +15,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.text.method.LinkMovementMethod;
 import android.text.util.Linkify;
@@ -43,12 +44,14 @@ public class SettingsActivity extends Activity {
     private String appVersionLabel;
     private boolean activityResumed;
     private boolean switchingToBinder;
+    private boolean switchingToRoot;
     private boolean switchRequireStop;
     private AlertDialog switchingDialog;
     private String languageAtCreate;
 
     private TextView notifState;
     private TextView notifAction;
+    private TextView batteryState;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -72,6 +75,7 @@ public class SettingsActivity extends Activity {
         }
         activityResumed = true;
         refreshNotificationUi();
+        refreshBatteryUi();
         // 切换过程中，Root 停止回调可能发生在页面退到后台之后；回来时按已落盘的模式跳转。
         if (!switchingToBinder) {
             String saved = ModeStore.getMode(this);
@@ -295,8 +299,61 @@ public class SettingsActivity extends Activity {
         notifRow.addView(notifAction);
         card.addView(notifRow, ui.lp(-1, ui.dp(50), 12, 0));
 
+        LinearLayout batteryRow = new LinearLayout(this);
+        batteryRow.setOrientation(LinearLayout.HORIZONTAL);
+        batteryRow.setGravity(Gravity.CENTER_VERTICAL);
+        batteryRow.setPadding(ui.dp(12), ui.dp(8), ui.dp(8), ui.dp(8));
+        batteryRow.setBackground(ui.round(Ui.INSET, 16));
+        batteryState = ui.text(Lang.tr("电池白名单"), 12.5f, Ui.TEXT);
+        batteryRow.addView(batteryState, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView batteryAction = ui.text(Lang.tr("去设置"), 12f, Ui.PINK);
+        batteryAction.setTypeface(Ui.MEDIUM);
+        batteryAction.setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8));
+        batteryAction.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                openBatteryWhitelist();
+            }
+        });
+        Fx.pressable(batteryAction, Haptics.LIGHT);
+        batteryRow.addView(batteryAction);
+        card.addView(batteryRow, ui.lp(-1, ui.dp(46), 12, 8));
+
         refreshNotificationUi();
+        refreshBatteryUi();
         return card;
+    }
+
+    private boolean batteryWhitelisted() {
+        if (Build.VERSION.SDK_INT < 23) return true;
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        return pm == null || pm.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    private void refreshBatteryUi() {
+        if (batteryState == null) return;
+        batteryState.setText(Lang.t(
+                batteryWhitelisted() ? "电池白名单：已开启" : "电池白名单：未开启，建议开启",
+                batteryWhitelisted() ? "Battery whitelist: on" : "Battery whitelist: off, recommended"));
+    }
+
+    private void openBatteryWhitelist() {
+        if (batteryWhitelisted()) {
+            try {
+                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                return;
+            } catch (Throwable ignored) {
+            }
+        }
+        try {
+            startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Throwable t) {
+            try {
+                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (Throwable ignored) {
+                Toast.makeText(this, Lang.tr("无法打开系统电池设置"), Toast.LENGTH_SHORT).show();
+            }
+        }
     }
 
     private View executorCard() {
@@ -403,7 +460,7 @@ public class SettingsActivity extends Activity {
     }
 
     private void changeMode(final String target) {
-        if (switchingToBinder) return;
+        if (switchingToBinder || switchingToRoot) return;
         if (target == null || target.equals(mode)) return;
 
         if (ModeStore.BINDER.equals(target)) {
@@ -416,7 +473,7 @@ public class SettingsActivity extends Activity {
             switchRequireStop = RootHook.executorLooksRunning(this);
             // 不能在主线程等 su（授权提示/卡住会 ANR）；停止和确认统一放后台线程。
             switchingToBinder = true;
-            showSwitchingDialog();
+            showSwitchingDialog(true);
             final Context app = getApplicationContext();
             new Thread(new Runnable() {
                 @Override public void run() {
@@ -433,17 +490,56 @@ public class SettingsActivity extends Activity {
 
         if (ModeStore.ROOT.equals(target)) {
             BinderService.stopForRouteSwitch(this);
-            ModeStore.setMode(this, ModeStore.ROOT);
-            ModeStore.restoreRootAfterBinder(this);
-            ModeStore.open(this, ModeStore.ROOT);
+            switchingToRoot = true;
+            showSwitchingDialog(false);
+            final Context app = getApplicationContext();
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    BinderService.stopForRouteSwitch(app);
+                    boolean ok = false;
+                    long end = System.currentTimeMillis() + 8000L;
+                    while (System.currentTimeMillis() < end) {
+                        if (!BinderService.isRunning() && !BinderService.hasPendingStop(app)) {
+                            ok = true;
+                            break;
+                        }
+                        try { Thread.sleep(50L); }
+                        catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            break;
+                        }
+                    }
+                    final boolean success = ok;
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            finishSwitchToRoot(success);
+                        }
+                    });
+                }
+            }, "halo-switch-root").start();
+            return;
         }
     }
 
-    private void showSwitchingDialog() {
+    private void finishSwitchToRoot(boolean ok) {
+        dismissSwitchingDialog();
+        switchingToRoot = false;
+        if (!ok) {
+            Toast.makeText(this, Lang.tr("Binder 尚未确认熄灭，未切换；请再试一次"), Toast.LENGTH_LONG).show();
+            return;
+        }
+        ModeStore.setMode(this, ModeStore.ROOT);
+        ModeStore.restoreRootAfterBinder(this);
+        ModeStore.open(this, ModeStore.ROOT);
+    }
+
+    private void showSwitchingDialog(boolean toBinder) {
         dismissSwitchingDialog();
         switchingDialog = new AlertDialog.Builder(this)
-                .setTitle(Lang.tr("正在切换到免 root"))
-                .setMessage(Lang.tr("正在停止 Root 执行器，并把灯光交给系统 Binder 服务…"))
+                .setTitle(Lang.tr(toBinder ? "正在切换到免 root" : "正在切换到 Root"))
+                .setMessage(Lang.tr(toBinder
+                        ? "正在停止 Root 执行器，并把灯光交给系统 Binder 服务…"
+                        : "正在停止 Binder 服务并确认灯已熄灭，再把控制权交给 Root…"))
                 .setCancelable(false)
                 .create();
         Window w = switchingDialog.getWindow();

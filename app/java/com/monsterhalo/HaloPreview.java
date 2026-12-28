@@ -383,8 +383,8 @@ public class HaloPreview extends View {
         float[] a = ampBuf;
         float ph = (float) phase;
 
-        // 只做示意：1-4 是 type 3 渐变（Binder 路线预览也复用），5/6 是 type 5 流光；
-        // 12/14/16 与 1（官方同款）走脉冲示意，13/17/18 走流动示意，
+        // 只做示意：1-4 是 type 3 渐变（Binder 路线预览也复用），5/6/12 是 type 5/6 流光；
+        // 14/16 与 1（官方同款）走脉冲示意，13/17/18 走流动示意，
         // 20/21 与 22–30 是自研图案的近似预览；32–39 使用用户自制光效参数。
         // Ultra 的 T1/T2 硬件只读第 1 颗灯，预览也只亮第 1 颗；其余按四灯包络示意。
         if (mode >= 40 && mode < 48 && rawTl != null) {
@@ -431,7 +431,6 @@ public class HaloPreview extends View {
             case 2:
             case 3:
             case 4:
-            case 12:
             case 14:
             case 16: {
                 float v = 0.5f - 0.5f * (float) Math.cos(ph * 2 * Math.PI);
@@ -440,6 +439,7 @@ public class HaloPreview extends View {
             }
             case 5:
             case 6:
+            case 12:
             case 13:
             case 17:
             case 18:

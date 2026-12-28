@@ -1,6 +1,6 @@
 # FAQ
 
-当前版本 **V27.5**（versionCode 323），内置执行器 **26.0**。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，操作细节见 [USAGE.md](USAGE.md)。
+当前版本 **V28.0**（versionCode 333），内置执行器 **26.1**。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，操作细节见 [USAGE.md](USAGE.md)。
 
 ### 安全里的“移除执行器”会做什么？
 
@@ -29,7 +29,7 @@ Binder 基础 7 个光效恢复默认四色；固定配色（霓虹、星云等�
 ### V26.2 怎么切英文？检查更新要联网吗？
 
 - 设置 → 「语言 / Language」里点「English」即可，立即生效并记住；默认跟随系统语言。主界面、Binder 界面、设置页和 Binder 通知都会切到英文。
-- 设置 → 关于 → 「检查更新」只是用浏览器打开 GitHub 最新 Release；App 仍然没有 `INTERNET` 权限，不会自动联网、不会后台上传，也不会自动比对版本。点击后由浏览器访问。
+- 设置 → 关于 → 「检查更新」用浏览器打开发布页；App 的 `INTERNET` 权限只用于首次匿名安装计数和手动查看安装数，不做后台轮询，也不会上传设备型号、系统版本、账号或位置。
 - 联系作者：抖音 `69499082970`，Telegram `@fadelQ13`（`t.me/fadelQ13`）；有问题、建议、想骂都可以联系。
 
 ### V26.1 为什么有「单色呼吸」又有「呼吸」？
@@ -64,7 +64,7 @@ pm install -r -t /data/local/tmp/h.apk
 - 同包名（`com.monsterhalo.pub`）的后续版本可直接覆盖安装。模块、多段与设置保存在 SharedPreferences 中，覆盖安装不丢失。
 - v21.17 起包名与签名证书更换。v21.16 及更早版本不能直接覆盖到新包，需安装新包；旧包中的模块与配置不迁移。
 - Root 路线升级前先关闭光环并等灯灭（若开启充电灯效，同时拔掉充电器）；升级 App 后启动会弹「重装执行器」提示，也可在 设置 → 执行器 里处理。Binder 路线升级后重新进入 App 即可，不需要 root 执行器。
-- 当前版本 V27.5，versionCode 323，内置执行器 26.0。APK 哈希与仓库根目录 `SHA256SUMS` 对照。
+- 当前版本 V28.0，versionCode 333，内置执行器 26.1。APK 哈希与仓库根目录 `SHA256SUMS` 对照。
 
 ## 执行器与系统控制
 
@@ -106,7 +106,7 @@ pm install -r -t /data/local/tmp/h.apk
 ### 充电灯效需要执行器吗？为什么插电还是官方灯效？
 
 - 需要。充电灯效由 root 执行器读取电池节点、拦截官方充电命令并驱动后盖；App 只保存设置。划掉 App、锁屏、系统清后台不会停止执行器；手机重启、手动停止执行器、卸载 App 或清空 App 数据后才会失效。
-- 执行器必须在运行且版本足够新（当前 26.0）。开启充电卡片开关后不用再开主「光环」；如果插电仍是官方灯效，先检查执行器状态/版本和充电卡片开关。
+- 执行器必须在运行且版本足够新（当前 26.1）。开启充电卡片开关后不用再开主「光环」；如果插电仍是官方灯效，先检查执行器状态/版本和充电卡片开关。
 - 电量档位不能重叠。保存时会拒绝重叠，加载和执行器解析时也会丢弃重叠档位，不会把重叠配置送进状态机。
 
 ### 重启手机后不工作
@@ -190,7 +190,7 @@ v22.9 起，在「安全」底部点「生成本地体检包」。生成文本�
 
 ### App 的联网与权限
 
-App 申请 `VIBRATE`、`WAKE_LOCK`、`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE` 权限，**没有 `INTERNET`、没有存储权限**。Binder 路线的前台服务用常驻通知保持灯效；Android 13+ 未授予通知权限时灯效仍可用，但常驻通知可能不显示。状态文件写在 App 自己的外部私有目录；体检包只在本机生成，由用户手动分享。Root 执行器不联网、不上传数据。
+App 申请 `VIBRATE`、`WAKE_LOCK`、`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`、`INTERNET`、`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` 权限，**没有存储权限**。`INTERNET` 只用于首次匿名安装计数和手动查看安装数。Binder 路线的前台服务用常驻通知保持灯效；Android 13+ 未授予通知权限时灯效仍可用，但常驻通知可能不显示。状态文件写在 App 自己的外部私有目录；体检包只在本机生成，由用户手动分享。Root 执行器不联网、不上传数据。
 
 ### APK 完整性校验
 

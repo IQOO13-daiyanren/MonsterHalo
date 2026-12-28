@@ -74,7 +74,7 @@ static void on_sig(int s) { (void)s; g_stop = 1; }
 #define CMD_SET_V6 0xc1307612UL   /* Android 15/16 / OriginOS 5/6：304 字节包 */
 #define CMD_STOP   0x0000760fUL
 #define SZ 312
-#define HALO_VERSION "26.0"
+#define HALO_VERSION "26.1"
 #ifndef HALO_SOURCE_SHA
 #define HALO_SOURCE_SHA "unknown"
 #endif
@@ -394,11 +394,8 @@ static long long now_ms(void) {
 static int effective_mode_snapshot(void) {
     pthread_mutex_lock(&g_lock);
     int m = mode_code;
-    // 充电自定义正在接管时，它有自己的开关，不再受主“光环”开关影响。
-    // 主光环关闭时用 0 表示“有自定义灯效在接管”，避免 ptrace 按关闭态
-    // 放行官方 STOP；否则官方会立刻把充电效果抢回去。
+    // 主“光环”关闭（mode=11）优先于充电效果；否则关掉主开关后插电仍会亮。
     if (atomic_load(&g_charge_active)) {
-        if (m == 11) m = 0;
         pthread_mutex_unlock(&g_lock);
         return m;
     }
@@ -1390,7 +1387,7 @@ static void prepare_effect(const effect_cfg *cfg, effect_packet *out) {
                 case 17: sub = 4; break;
                 case 18: sub = 5; break;
                 case 20: sub = 2; break;
-                default: sub = 4; break; // 21
+                default: sub = 0; break; // 21 星火：自研组合不再用彗星
             }
             marquee_shape(sub, p, tzl, tzl_off);
             if (mode == 20 || mode == 21) {
@@ -1439,7 +1436,7 @@ static int apply_light(const effect_cfg *cfg, int *last_type) {
         int tl[4][4] = {{0}};
         int ul[4] = { 0, 0, 0, 0 };
         *last_type = 0;
-        int r = send_packet(0, z, 0, tl, ul, 0, -1);
+        (void)send_packet(0, z, 0, tl, ul, 0, -1);
         int s = -1;
         if (g_fd >= 0) {
             s = ioctl(g_fd, CMD_STOP, NULL);
@@ -1452,7 +1449,9 @@ static int apply_light(const effect_cfg *cfg, int *last_type) {
                 errno = e;
             }
         }
-        if (r == 0 || s == 0) return 0;
+        // 关闭态必须确认 STOP 成功；只发黑帧但 STOP 失败时保留 owned 标记，
+        // 让 watcher/下次停止继续补发 STOP，不能假装已经归还系统。
+        if (s == 0) return 0;
         return -1;
     }
     effect_packet pkt;
@@ -1516,7 +1515,7 @@ static void apply_effective(const char *why) {
         memcpy(cfg.work_timing, work_timing, sizeof(cfg.work_timing));
     }
     // 充电自定义效果：生效时完全替换普通效果，普通多段/底层类型都不再参与。
-    int charge_slot = atomic_load(&g_charge_active) ? g_charge_effect : -1;
+    int charge_slot = (cfg.mode != 11 && atomic_load(&g_charge_active)) ? g_charge_effect : -1;
     const charge_effect *ce = charge_slot >= 0
             ? charge_slot_effect_locked(charge_slot) : NULL;
     if (ce) {
@@ -2847,19 +2846,39 @@ static int halo_model_strict_312(halo_model_kind kind) {
 
 // 正常停止/重装/异常退出前的统一收尾；测试也直接调用这一路径。
 static void shutdown_release_light(void) {
-    pthread_mutex_lock(&g_apply_lock);
     int owned = atomic_load(&g_may_own_light);
-    if (owned) {
-        pthread_mutex_lock(&g_lock);
-        mode_code = 11;
-        charge_disable_locked();
-        pthread_mutex_unlock(&g_lock);
-    }
+    if (!owned) return;
+    pthread_mutex_lock(&g_apply_lock);
+    pthread_mutex_lock(&g_lock);
+    mode_code = 11;
+    charge_disable_locked();
+    pthread_mutex_unlock(&g_lock);
     pthread_mutex_unlock(&g_apply_lock);
-    if (owned) apply_effective("shutdown");
+    // STOP 失败时保留 owned 标记，并做少量有界重试；不能向外宣布已释放。
+    for (int i = 0; i < 3 && atomic_load(&g_may_own_light); i++) {
+        g_force_reapply = 1;
+        apply_effective("shutdown");
+        if (atomic_load(&g_may_own_light)) usleep(50000);
+    }
 }
 
 int main(int argc, char **argv) {
+    if (argc >= 2 && strcmp(argv[1], "--stop") == 0) {
+        int fd = open("/dev/vlight", O_RDWR | O_CLOEXEC);
+        if (fd < 0) {
+            fprintf(stderr, "[stop] open /dev/vlight failed errno=%d (%s)\n", errno, strerror(errno));
+            return 2;
+        }
+        int r = ioctl(fd, CMD_STOP, NULL);
+        int e = errno;
+        close(fd);
+        if (r != 0) {
+            fprintf(stderr, "[stop] CMD_STOP failed errno=%d (%s)\n", e, strerror(e));
+            return 3;
+        }
+        owned_marker_set(0);
+        return 0;
+    }
     if (argc >= 2 && strcmp(argv[1], "--check-device") == 0) {
         char m[64] = "";
         char sdk[16] = "";

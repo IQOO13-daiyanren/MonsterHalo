@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS installs (
+  id_hash TEXT PRIMARY KEY,
+  first_seen INTEGER NOT NULL
+);
