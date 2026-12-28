@@ -1,3 +1,5 @@
+玩机小白，有漏洞勿喷 😢
+
 # Monster Halo
 
 iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。**V26.0 起有两条正式路线**：
