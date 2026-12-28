@@ -2,6 +2,10 @@
 
 当前版本 **V27.2.1**（versionCode 314），内置执行器 **26.0**。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，操作细节见 [USAGE.md](USAGE.md)。
 
+### Binder 路线对 iQOO 13 / 15 的系统版本有限制吗？
+
+Binder 代码不按 `Build.MODEL` 或 Android 版本设门槛，只依赖系统 `vivo_light_service`。iQOO 13 和 iQOO 15 中只要该服务存在且接口兼容即可调用；iQOO 15 已有真机可点亮数据。`BinderBridge` 使用的是 vivo 内部 AIDL（固定服务名与事务码），系统更新或其它 iQOO/vivo 机型可能改变接口；跨版本、跨机型未逐项验证。
+
 ### V27.2 的 iQOO 15 支持吗？Binder 模块能拖动/改名/改参数？
 
 - **iQOO 15（V2505A）免 root Binder**：已有抖音朋友的真机可点亮数据；Root 路线仍只有静态反推、未在真机 Root 环境验证。App 会自动把 `V2505*` 显示成 iQOO 15。

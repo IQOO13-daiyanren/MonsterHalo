@@ -47,6 +47,7 @@ Android App（普通 UID）
 ```
 
 - 不申请 root，不需要 Shizuku；不运行 `halo_hook_pub`，不 ptrace 官方服务。iQOO 15（V2505A）的 Binder 路线已由抖音朋友真机实测可点亮。
+- Binder 代码不按 `Build.MODEL` 或 Android 版本设置门槛；iQOO 13 / iQOO 15 中只要系统提供 `vivo_light_service` 即可调用。实际可用性仍取决于系统内部 AIDL 的兼容性。
 - 17 个内置光效：7 个基础（频闪、追逐、双闪、呼吸、方波、彗星、交替）+ 10 个固定配色（霓虹、落日、冰川、森语、樱粉、紫夜、熔金、薄荷、赛博、星云）。固定配色不跟随四灯颜色。
 - Binder 的「呼吸」是 **marquee/pulse 四色实现**（不是官方 `breathing` 类型）；Binder 自制模板中的呼吸段同理。
 - 自制光效模板：最多 8 个槽位，每个 1–8 段；每段可选 strobe / marquee 基础动作（频闪、追逐、双闪、呼吸、方波、彗星、交替）、四灯独立颜色、周期 100–3000ms、次数 1–50、亮度 1–100。

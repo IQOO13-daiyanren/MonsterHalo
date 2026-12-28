@@ -11,7 +11,7 @@ iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。iQOO 15（V2505A）�
 ### 两条路线
 
 - **Root 完整模式**：通过 root 执行器控制 `/dev/vlight`。需要 root 权限；iQOO 13 为已真机验证环境；iQOO 15 的 Root 路线未在真机 Root 环境验证。
-- **免 root（Binder）模式**：不申请 root，不使用 Shizuku，通过系统 `vivo_light_service` 的 `startLightJson` 接口控制灯光。支持 iQOO 13 与 iQOO 15；iQOO 15 的该路线已有真机可点亮数据。
+- **免 root（Binder）模式**：不申请 root，不使用 Shizuku，通过系统 `vivo_light_service` 的 `startLightJson` 接口控制灯光。代码不设置机型或 Android 版本门槛；iQOO 13 与 iQOO 15 中只要系统提供该服务即可调用。iQOO 15 的该路线已有真机可点亮数据。
 - 首次启动选择路线，之后可在设置中切换。切换时先关闭当前路线的灯光。
 
 ### Root 路线
@@ -79,7 +79,7 @@ iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。iQOO 15（V2505A）�
 | iQOO 15（V2505A）· 海外 OOS6 `PD2505F_A_16.0.22.3.W20` | 免 root Binder 已有真机可点亮数据；Root 仅全量包静态反推，未在真机 Root 环境验证 |
 | 其它机型、系统版本、修改过的系统 | 未验证 |
 
-Root 路线当前验证环境为 KernelSU 临时内核 root（重启后失效）。Binder 路线依赖设备提供的 `vivo_light_service`；系统更新或设备差异可能导致调用失败，App 会显示错误信息。
+Root 路线当前验证环境为 KernelSU 临时内核 root（重启后失效）。Binder 路线在代码中不设机型或系统版本门槛，依赖设备提供的 `vivo_light_service`；系统更新或设备差异可能导致调用失败，App 会显示错误信息。其它 iQOO / vivo 机型和系统版本未逐项验证。
 
 ## 安装与升级
 
@@ -126,6 +126,7 @@ Root 执行器不访问 `/dev/block/*`、分区、`/system`、`/sys/class/leds/a
 
 - 底层 Type 7–10（官方 WorkMode 的 FLASH、FLASH_CYCLE、LASER、LASER_CYCLE）在当前控制链路中不可用；Ultra 类型为常亮 / 单色呼吸 / 跑马 / 流光。
 - Binder 路线只使用官方 JSON 能表达的 strobe / marquee（四色呼吸使用 marquee/pulse）与四灯颜色/参数；不支持 Root 的 4 套引擎、充电档位、逐灯关闭等 Root 功能。
+- Binder 路线不按 `Build.MODEL` 或 Android 版本拒绝；实际可用性取决于设备是否注册了 `vivo_light_service` 及该内部 AIDL 是否保持兼容。系统更新可能改变该服务接口；当前无 root 实现不做机型或系统版本白名单。
 - iQOO 15（V2505A）的 Binder 路线已有真机可点亮数据；Root 路线仍只有海外 OOS6 全量包静态反推，未在 iQOO 15 真机 Root 环境验证；Root 路线保留该机型 312 字节静态档位，并在启动时提示未验证。
 - 光环预览为界面示意，不读取硬件状态。四灯相邻区域存在硬件导光漏光混色，软件无法完全压黑。
 - 独立「实时动画」功能自 v24.0 起移除；逐帧下发会触发 `led_init` 频闪。普通灯效与预览保留。

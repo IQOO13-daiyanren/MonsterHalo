@@ -59,7 +59,7 @@ Root 路线只使用 Type 0–6；官方 WorkMode 的 FLASH、FLASH_CYCLE、LASE
 ## 适用范围
 
 - **Root 完整模式**：需要 root 权限，仅限自有设备；当前验证环境为 KernelSU 临时内核 root，重启后失效。使用前核对机型与系统版本是否在支持矩阵内。
-- **免 root（Binder）模式**：不需要 root，也不需要 Shizuku；依赖系统 `vivo_light_service` 和前台服务权限。系统没有该服务、服务被系统更新改变或拒绝调用时会明确报错。
+- **免 root（Binder）模式**：不需要 root，也不需要 Shizuku；依赖系统 `vivo_light_service` 和前台服务权限。代码不按 `Build.MODEL` 或 Android 版本设门槛；iQOO 13 / iQOO 15 中只要系统提供并兼容该服务即可调用。系统没有该服务、服务被系统更新改变或拒绝调用时会明确报错；其它 iQOO/vivo 机型未逐项验证。
 - **iQOO 15（V2505A）**：Binder 路线已有真机可点亮数据；Root 路线只能在海外 OOS6 全量包上静态反推，未在真机 Root 环境验证，不构成真机保证。
 - 其它机型、系统版本与修改过的系统未验证。Android 15 / OOS5 只有全量包静态核对。
 
