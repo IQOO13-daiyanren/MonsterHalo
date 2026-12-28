@@ -2,7 +2,7 @@
 
 # Monster Halo
 
-iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。**V26.0 起有两条正式路线**：
+iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。**有无 root 均可**，V26.0 起有两条正式路线：
 
 - **Root 完整模式**：root 执行器直接控制 `/dev/vlight`，支持底层 Type、逐灯时序、多段编排、充电灯效、自定义 Plus 和开发者模式「自定义 Ultra！」。
 - **免 root（Binder）模式**：不申请 root，不需要 Shizuku，直接调用系统 `vivo_light_service`，支持 17 个内置光效、1–8 段自制光效模板、四灯颜色、亮度、速度和循环次数 / 持续循环。
