@@ -4,7 +4,7 @@
 
 > 更新于 2026-12-19 · 文档主体对应 versionName 22.7 / versionCode 232（历史基线）
 > 配套执行器：halo_hook_pub（v22.5，312/304 字节双协议）
-> 当前版本 **V26.0**（versionCode 286）/ 执行器 **26.0**。**V26.0 起 App 新增免 root（Binder）路线、Root 24 项预设、自定义 Plus、自定义 Ultra！、Type 语义修正与 Binder 持续循环；本文主体仍是 v22.7 的 Root 执行器技术基线，含 Manifest/权限、Type 名称和 UI 的旧描述，这些内容以 [README](../README.md)、[USAGE.md](USAGE.md) 和 [CHANGELOG.md](../CHANGELOG.md) 为准。** 后续版本变更（含 v25.0 充电灯效、v24.0 移除「实时动画」、深浅色跟随系统、v24.3–v25.1 的稳定性与 RGB 通道修正等）见上述文档。
+> 当前版本 **V26.1**（versionCode 287）/ 执行器 **26.0**。**V26.0 起 App 新增免 root（Binder）路线、Root 24 项预设、自定义 Plus、自定义 Ultra！、Type 语义修正与 Binder 持续循环；V26.1 把底层 Type 1/2 的选项改名为「单色呼吸」，并说明四色呼吸走跑马（marquee）引擎。本文主体仍是 v22.7 的 Root 执行器技术基线，含 Manifest/权限、Type 名称和 UI 的旧描述，这些内容以 [README](../README.md)、[USAGE.md](USAGE.md) 和 [CHANGELOG.md](../CHANGELOG.md) 为准。** 后续版本变更（含 v25.0 充电灯效、v24.0 移除「实时动画」、深浅色跟随系统、v24.3–v25.1 的稳定性与 RGB 通道修正等）见上述文档。
 > Android 15 / OriginOS 5：全量包静态核对 304 字节路径，尚未真机实测
 > 设备：iQOO 13（V2408A）
 > 驱动/HAL 静态核对记录：docs/OriginOS6-OOS7-vlight驱动逆向.md

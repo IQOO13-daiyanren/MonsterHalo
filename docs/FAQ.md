@@ -1,6 +1,11 @@
 # FAQ
 
-当前版本 **V26.0**（versionCode 286），内置执行器 **26.0**。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，操作细节见 [USAGE.md](USAGE.md)。
+当前版本 **V26.1**（versionCode 287），内置执行器 **26.0**。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，操作细节见 [USAGE.md](USAGE.md)。
+
+### V26.1 为什么有「单色呼吸」又有「呼吸」？
+
+- **单色呼吸**：Root 底层 Type 1/2 的真呼吸引擎，只读第一颗灯颜色，只支持单色；V26.1 起在 Ultra/官方 Type 列表按这个名字显示。
+- **呼吸**：主界面预设、自定义 Plus 四色呼吸、Binder 的「呼吸」和 Binder 自制模板的呼吸段，都是 **marquee/pulse 四色实现**；四色呼吸和其他多色自定义需要使用跑马引擎。Binder 当前没有调用官方 `breathing` 类型。
 
 ### V26.0 还需要 root 吗？
 
@@ -29,7 +34,7 @@ pm install -r -t /data/local/tmp/h.apk
 - 同包名（`com.monsterhalo.pub`）的后续版本可直接覆盖安装。模块、多段与设置保存在 SharedPreferences 中，覆盖安装不丢失。
 - v21.17 起包名与签名证书更换。v21.16 及更早版本不能直接覆盖到新包，需安装新包；旧包中的模块与配置不迁移。
 - Root 路线升级前先关闭光环并等灯灭（若开启充电灯效，同时拔掉充电器）；升级 App 后点一次「重装 / 重启执行器」。Binder 路线升级后重新进入 App 即可，不需要 root 执行器。
-- 当前版本 V26.0，versionCode 286，内置执行器 26.0。APK 哈希与仓库根目录 `SHA256SUMS` 对照。
+- 当前版本 V26.1，versionCode 287，内置执行器 26.0。APK 哈希与仓库根目录 `SHA256SUMS` 对照。
 
 ## 执行器与系统控制
 
@@ -102,7 +107,7 @@ Root 完整模式依赖 root。当前验证环境为 KernelSU 临时内核 root�
 
 当前 Root 控制方式未接入 Type 7–10（官方 WorkMode 的 FLASH / FLASH_CYCLE / LASER / LASER_CYCLE）。界面置灰，不能选择；旧版本保存的 Type 7–10 模块不再显示，旧分段中使用 7–10 的官方段在打开 App 时清理。
 
-V26.0 按驱动反汇编修正了 Type 0–6 的语义：T0 常亮；T1/T2 同一呼吸引擎（只用第一颗灯）；T3/T4 同一 marquee 引擎；T5/T6 同一 flowing 引擎；T7/T8 是驱动空操作。Type 1/2、3/4、5/6 不是六种独立效果；自定义 Ultra 的选择已合并为常亮/呼吸/跑马/流光。官方 WorkMode 是另一套编号，编号对照见 [USAGE.md](USAGE.md)。
+按驱动反汇编确认的 Type 0–6 语义：T0 常亮；T1/T2 同一**单色呼吸引擎**（只用第一颗灯）；T3/T4 同一 marquee 引擎（四色呼吸/多色自定义也用它）；T5/T6 同一 flowing 引擎；T7/T8 是驱动空操作。Type 1/2、3/4、5/6 不是六种独立效果；V26.1 起自定义 Ultra 的选择叫常亮/单色呼吸/跑马/流光。官方 WorkMode 是另一套编号，编号对照见 [USAGE.md](USAGE.md)。
 
 本机 OOS7 的 HAL 与驱动没有可用的官方 FLASH / LASER 路径：HAL 拒绝 WorkMode 0/3；WorkMode 9/10 被映射成 312 字节包的底层 type 7/8，而 `leds-aw22xxx.ko` 只处理 type 0–6。官方 `startLightJson` 也不能表达 0/3/9/10。激光等官方灯效当前使用系统自带灯光控制。详见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md) 第 3 条。
 
@@ -123,7 +128,7 @@ v23.0 引入的独立「实时动画」功能已在 v24.0 彻底移除：约 30f
 ### 四颗灯颜色或快慢不生效
 
 - Type 0（常亮）：四颗灯颜色分别生效，快慢不生效。
-- Type 1、2（呼吸类）：只用第一颗灯的颜色与快慢。
+- Type 1、2（单色呼吸类）：只用第一颗灯的颜色与快慢。
 - Type 3–6（跑马/流光及循环）：四颗灯颜色与快慢分别生效。
 
 不适用当前灯效的项目置灰并在界面写明。选中自定义模块时，速度滑杆与全局 `u18` 不参与下发，时间参数来自每颗灯的快慢；调整快慢进模块编辑或使用多段编排。详见 [USAGE.md](USAGE.md)。

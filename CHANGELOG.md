@@ -1,5 +1,16 @@
 # 版本记录
 
+### v26.1（versionCode 287）- 2026-12-28
+
+**App 26.1 / 内置执行器 26.0（执行器未变）。命名修正：底层 Type 1/2 改叫「单色呼吸」，四色呼吸明确归到 marquee（跑马）引擎。**
+
+- Ultra 的底层类型选项和官方 Type 列表：Type 1/2 的名称从「呼吸」改为「单色呼吸」；Type 4 的提示补充“四色呼吸与多色自定义波形也由这个引擎实现”。
+- 文字说明写清引擎边界：**Root 底层 Type 1/2 呼吸引擎只读第一颗灯颜色，本身只支持单色**；四色呼吸和其他多色自定义需要通过跑马（marquee）引擎实现。
+- 继续叫「呼吸」的地方是 marquee 四色实现：主界面「呼吸」预设、自定义 Plus 的四色呼吸模板、Binder 的「呼吸」、Binder 自制模板的呼吸段；Binder 代码没有调用官方 `breathing` 类型，四色呼吸用 `marquee/pulse`。
+- Binder 界面的提示同步为“四色呼吸走 marquee/pulse 参数，不是底层 Type 1 单色呼吸引擎”。
+- README、USAGE、FAQ、COMPATIBILITY、KNOWN-ISSUES、BUILD、文档索引同步到 V26.1 / versionCode 287；执行器仍为 26.0。
+- 测试：`prefs + interface tests: OK`、`runtime: off / retry / recovery OK`、`halo logic tests: OK (681 checks)`、`binder logic tests: OK (165 checks)`。
+
 ### v26.0（versionCode 286）- 2026-12-28
 
 **App 26.0 / 内置执行器 26.0。Root 不再是唯一答案：Root 完整模式与免 root Binder 模式正式并行。**

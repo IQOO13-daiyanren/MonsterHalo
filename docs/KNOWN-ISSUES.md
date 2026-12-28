@@ -1,10 +1,11 @@
 # 已知问题与限制
 
-当前版本 **V26.0**（versionCode 286），内置执行器 **26.0**。V26.0 起有 Root 完整模式与免 root（Binder）模式两条路线。
+当前版本 **V26.1**（versionCode 287），内置执行器 **26.0**。V26.0 起有 Root 完整模式与免 root（Binder）模式两条路线；V26.1 只改 App 文案/命名与文档，执行器逻辑未变。
 
-## 1. V26.0 的验证范围
+## 1. V26.1 的验证范围
 
-- 已通过的本地验证：`prefs + interface tests: OK`、`runtime: off / retry / recovery OK`、`halo logic tests: OK (678 checks)`、`binder logic tests: OK (165 checks)`、Android 源码全量编译、AArch64 执行器构建、签名 APK 与资产/证书校验。
+- 已通过的本地验证：`prefs + interface tests: OK`、`runtime: off / retry / recovery OK`、`halo logic tests: OK (681 checks)`、`binder logic tests: OK (165 checks)`、Android 源码全量编译、签名 APK 与资产/证书校验。
+- V26.1 仅把单色呼吸引擎选项改名为「单色呼吸」并同步说明，不改变执行器、灯光时序或颜色；执行器仍为 26.0。
 - v25.1 及以前的 Root 能力（312/304 协议、充电灯效、逐灯关闭、模式选择、浅色/预览等）已有 iQOO 13 真机使用/验证记录。
 - V26.0 新增的双路线、Binder 路线、自制光效模板、Ultra 类型/控制值调整和按钮裁切修复尚未由用户在 V26.0 正式版上完成全量真机验收；最终以实际机型使用反馈为准。
 - 双路线切换、Binder 自定义模板和持续循环的真实后台表现，建议按 [FAQ.md](FAQ.md) 与 [USAGE.md](USAGE.md) 验证后反馈。
@@ -19,13 +20,13 @@
 ## 3. Type 7–10 与底层 Type 语义
 
 - Root 路线当前不接入 Type 7–10（官方 WorkMode 的 FLASH / FLASH_CYCLE / LASER / LASER_CYCLE）。界面置灰或不提供；旧版本保存的 Type 7–10 自定义模块不显示，旧分段中使用 7–10 的官方段在打开 App 时清理。
-- 按驱动反汇编，Type 0–6 不是七种独立引擎：T0 常亮；T1/T2 同一呼吸（只用第一颗灯）；T3/T4 同一 marquee；T5/T6 同一 flowing；T7/T8 是空操作、不写寄存器。Type 2/3/5 在自定义 Ultra 数据里迁移到 1/4/6；新 UI 的 Ultra 类型合并为常亮/呼吸/跑马/流光。
-- 官方 WorkMode 是另一套编号；官方 `startLightJson` 只表达 strobe / marquee / breathing，不能表达 Type 7–10 或官方 FLASH / LASER 路径。
+- 按驱动反汇编，Type 0–6 不是七种独立引擎：T0 常亮；T1/T2 同一**单色呼吸引擎**（只用第一颗灯）；T3/T4 同一 marquee（四色呼吸/多色自定义也用它）；T5/T6 同一 flowing；T7/T8 是空操作、不写寄存器。Type 2/3/5 在自定义 Ultra 数据里迁移到 1/4/6；新 UI 的 Ultra 类型合并为常亮/单色呼吸/跑马/流光。
+- 官方 WorkMode 是另一套编号；官方 `startLightJson` 提供 strobe / marquee / breathing 接口，本项目 Binder 路线实际使用 strobe / marquee（四色呼吸用 marquee/pulse，未调用 breathing），不能表达 Type 7–10 或官方 FLASH / LASER 路径。
 - 312 包 +292 是 fallback 配置 id，不是循环次数；执行器固定发 `-1`。V26.0 的 Ultra 控制值只收 0–255，0=持续、1–255=有限；旧大数按迁移规则折算。
 
 ## 4. 免 root（Binder）路线的限制
 
-- 只支持官方 JSON 能表达的 strobe / marquee / breathing、四灯颜色、亮度、速度、循环次数和自制 1–8 段模板；不支持 Root 的 Type 0–6、充电档位、逐灯关闭、多段编排（Root 版）和体检包。
+- 只支持官方 JSON 的 strobe / marquee（四色呼吸用 marquee/pulse）、四灯颜色、亮度、速度、循环次数和自制 1–8 段模板；不支持 Root 的 Type 0–6、充电档位、逐灯关闭、多段编排（Root 版）和体检包。
 - 灯效依赖前台服务、常驻通知和 WakeLock。Android 13+ 未授予通知权限时灯效仍可用，但常驻通知可能不显示；系统清理后台/强制停止 App 会停止灯效。
 - 循环默认开启「持续循环」，由 App 的 `BinderService` 按段续播；关闭后按选定次数播完一轮自动停止并结束前台服务。它不是芯片级永久标志，而是 App 侧续播。
 - 设备没有 `vivo_light_service`、服务调用失败或系统更新改变接口时会明确报错。免 root 模式不运行 root 执行器，不支持模式选择/官方 STOP 拦截。

@@ -2598,7 +2598,7 @@ public class MainActivity extends Activity {
         nameInput.setBackground(ui.round(Ui.INSET, 10));
         box.addView(nameInput, ui.lp(-1, -2, 6, 4));
 
-        // 底层类型：旧 Type 1/2 → 呼吸，3/4 → 跑马，5/6 → 流光，界面只留 4 个。
+        // 底层类型：旧 Type 1/2 → 单色呼吸，3/4 → 跑马，5/6 → 流光，界面只留 4 个。
         final int[] typeChoices = {0, 1, 4, 6};
         final TextView typeHint = ui.text("", 10.5f, Ui.SUB);
         typeHint.setLineSpacing(0, 1.15f);
@@ -2913,8 +2913,8 @@ public class MainActivity extends Activity {
         box.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(6));
 
         TextView notice = ui.text(
-                "底层实际只有 4 套引擎：T0 常亮；T1/T2 呼吸（同一引擎，只用第 1 颗灯）；"
-                        + "T3/T4 跑马（同一引擎）；T5/T6 流光（同一引擎）。\n"
+                "底层实际只有 4 套引擎：T0 常亮；T1/T2 单色呼吸（同一引擎，只用第 1 颗灯）；"
+                        + "T3/T4 跑马（同一引擎，四色呼吸/多色自定义也用它）；T5/T6 流光（同一引擎）。\n"
                         + "T4/T6 的控制值 >0 时才生效；T7/T8 驱动不产生效果，7–10 都置灰不可选。\n"
                         + "点一个可用类型，设置名字和每颗灯的快慢，最后点保存生成模块。",
                 11.5f, Ui.SUB);

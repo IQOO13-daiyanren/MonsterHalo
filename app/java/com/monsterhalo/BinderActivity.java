@@ -1144,7 +1144,7 @@ public class BinderActivity extends Activity {
         card.addView(bs, ui.lp(-1, -2, 8, 0));
 
         TextView note = ui.text("免 root 走官方 startLightJson（strobe / marquee）；"
-                + "呼吸走官方 marquee 参数，不是底层 Type 0–6。"
+                + "四色呼吸走 marquee/pulse 参数，不是底层 Type 1 单色呼吸引擎。"
                 + "后 10 个固定配色不跟随四灯；自制光效使用模板内的四色。", 10.5f, Ui.FAINT);
         note.setLineSpacing(ui.dp(1.2f), 1f);
         card.addView(note, ui.lp(-1, -2, 12, 0));

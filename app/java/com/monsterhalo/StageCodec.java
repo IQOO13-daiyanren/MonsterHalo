@@ -30,8 +30,8 @@ public final class StageCodec {
     public static final int WORK_TYPE_MAX = 6;
     private static final String[] WORK_TYPE_EFFECT_NAME = {
             "常亮",
-            "呼吸",
-            "呼吸",
+            "单色呼吸",
+            "单色呼吸",
             "跑马",
             "跑马",
             "流光",
@@ -102,10 +102,10 @@ public final class StageCodec {
                 return "常亮：不需要控制值。";
             case 1:
             case 2:
-                return "呼吸：0 = 持续循环；1–255 = 有限。";
+                return "单色呼吸：0 = 持续循环；1–255 = 有限。\n只用第一颗灯；四色呼吸请改用跑马引擎。";
             case 3:
             case 4:
-                return "跑马：0 = 持续循环；1–255 = 有限。";
+                return "跑马：0 = 持续循环；1–255 = 有限。\n四色呼吸与多色自定义波形也由这个引擎实现。";
             case 5:
             case 6:
                 return "流光：0 = 持续循环；1–255 = 有限。";

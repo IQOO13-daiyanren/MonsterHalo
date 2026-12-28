@@ -1,6 +1,6 @@
 # 兼容性
 
-当前版本 **V26.0**（versionCode 286），内置执行器 **26.0**。V26.0 起提供 **Root 完整模式**与**免 root（Binder）模式**两条路线；Root 完整模式公开验证以 iQOO 13（V2408A）为主，Binder 路线依赖设备提供的 `vivo_light_service`。
+当前版本 **V26.1**（versionCode 287），内置执行器 **26.0**。V26.0 起提供 **Root 完整模式**与**免 root（Binder）模式**两条路线；Root 完整模式公开验证以 iQOO 13（V2408A）为主，Binder 路线依赖设备提供的 `vivo_light_service`。V26.1 仅改 App 文案/命名与文档，执行器仍为 26.0。
 
 ## 支持矩阵
 
@@ -48,13 +48,13 @@ App 的 Type 为 `/dev/vlight` 直接接收的底层灯效类型，编号与官�
 | Type | 真实情况 |
 |---|---|
 | 0 | 常亮 |
-| 1 / 2 | 同一呼吸引擎，只用第一颗灯 |
+| 1 / 2 | 同一单色呼吸引擎，只用第一颗灯 |
 | 3 / 4 | 同一 marquee 引擎 |
 | 5 / 6 | 同一 flowing 引擎 |
 | 7 / 8 | 驱动默认空操作，不写寄存器 |
 | 9 / 10 | 未接入 |
 
-Root 路线只使用 Type 0–6；官方 WorkMode 的 FLASH、FLASH_CYCLE、LASER、LASER_CYCLE 没有可用路径：本机 OOS7 的 HAL 拒绝 0/3，9/10 被映射成驱动不处理的 312 type 7/8。官方 `startLightJson` 表达的 breathing / strobe / marquee 是 Binder 路线使用的另一套接口。Type 说明见 [USAGE.md](USAGE.md)，取证见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md) 第 3 条。
+Root 路线只使用 Type 0–6；官方 WorkMode 的 FLASH、FLASH_CYCLE、LASER、LASER_CYCLE 没有可用路径：本机 OOS7 的 HAL 拒绝 0/3，9/10 被映射成驱动不处理的 312 type 7/8。官方 `startLightJson` 提供 strobe / marquee / breathing 接口；本项目 Binder 路线实际使用 strobe 和 marquee（四色呼吸用 marquee/pulse，未调用 breathing）。四色呼吸/其他多色自定义由跑马（marquee）引擎实现，Root Type 1/2 呼吸引擎只支持单色。Type 说明见 [USAGE.md](USAGE.md)，取证见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md) 第 3 条。
 
 ## 适用范围
 
@@ -67,7 +67,7 @@ Root 路线只使用 Type 0–6；官方 WorkMode 的 FLASH、FLASH_CYCLE、LASE
 
 - Type 7–10 当前不可用；官方 FLASH / LASER 在本机 OOS7 固件上也没有可用路径。
 - iQOO 15（V2505A）仅理论适配，未真机验证；Android 15 / OOS5 仅静态核对。
-- 免 root 路线只使用官方 JSON 能表达的 strobe / marquee / breathing、四灯颜色和参数；不支持 Root 的 Type 0–6、充电档位、逐灯关闭、多段编排等能力。
+- 免 root 路线只使用官方 JSON 的 strobe / marquee（四色呼吸用 marquee/pulse）与四灯颜色/参数；不支持 Root 的 Type 0–6、充电档位、逐灯关闭、多段编排等能力。
 - 独立的「实时动画」功能/入口已在 v24.0 彻底移除（普通灯效与后盖预览不受影响）；v24.0 的浅色模式、预览机身与系统切换自动重建界面已由用户真机验收。
 - App 预览（`HaloPreview`）为界面示意，不读取硬件状态。
 - Root 路线升级 App 后执行器不自动替换，需在 App 中重装 / 重启执行器。

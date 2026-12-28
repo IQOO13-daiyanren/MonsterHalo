@@ -834,8 +834,8 @@ public final class HaloLogicTest {
     private static void testWorkTypeSemantics() {
         eq(StageCodec.WORK_TYPE_MAX, 6, "可用 Type 只到 6");
         eq(StageCodec.workTypeEffectName(0), "常亮", "T0 效果名");
-        eq(StageCodec.workTypeEffectName(1), "呼吸", "T1 效果名");
-        eq(StageCodec.workTypeEffectName(2), "呼吸", "T2 与 T1 同引擎");
+        eq(StageCodec.workTypeEffectName(1), "单色呼吸", "T1 效果名");
+        eq(StageCodec.workTypeEffectName(2), "单色呼吸", "T2 与 T1 同引擎");
         eq(StageCodec.workTypeEffectName(3), "跑马", "T3 效果名");
         eq(StageCodec.workTypeEffectName(4), "跑马", "T4 与 T3 同引擎");
         eq(StageCodec.workTypeEffectName(5), "流光", "T5 效果名");
@@ -867,5 +867,8 @@ public final class HaloLogicTest {
         contains(StageCodec.workTypeDurationHint(2), "持续", "T2 提示持续 0");
         contains(StageCodec.workTypeDurationHint(4), "持续", "T4 提示持续 0");
         contains(StageCodec.workTypeDurationHint(6), "持续", "T6 提示持续 0");
+        contains(StageCodec.workTypeDurationHint(1), "单色呼吸", "T1 提示单色呼吸");
+        contains(StageCodec.workTypeDurationHint(1), "第一颗灯", "T1 提示只用第一颗灯");
+        contains(StageCodec.workTypeDurationHint(4), "四色呼吸", "T4 提示四色呼吸走跑马引擎");
     }
 }
