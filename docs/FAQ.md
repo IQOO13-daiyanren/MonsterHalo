@@ -1,6 +1,6 @@
 # FAQ
 
-当前版本 **V27.3**（versionCode 316），内置执行器 **26.0**。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，操作细节见 [USAGE.md](USAGE.md)。
+当前版本 **V27.4**（versionCode 318），内置执行器 **26.0**。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，操作细节见 [USAGE.md](USAGE.md)。
 
 ### 安全里的“移除执行器”会做什么？
 
@@ -10,9 +10,13 @@
 
 Binder 代码不按 `Build.MODEL` 或 Android 版本设门槛，只依赖系统 `vivo_light_service`。iQOO 13 和 iQOO 15 中只要该服务存在且接口兼容即可调用；iQOO 15 已有真机可点亮数据。`BinderBridge` 使用的是 vivo 内部 AIDL（固定服务名与事务码），系统更新或其它 iQOO/vivo 机型可能改变接口；跨版本、跨机型未逐项验证。
 
+### 颜色区的「重置颜色」会恢复成什么？
+
+Binder 基础 7 个光效恢复默认四色；固定配色（霓虹、星云等）恢复该光效的固定配色；改过的内置模块会把内置模板颜色恢复默认，其它参数保留；自制模板提示到「长按 → 编辑参数」里改色。Root 恢复默认四色。按钮位于「四灯同色」旁边。
+
 ### V27.2 的 iQOO 15 支持吗？Binder 模块能拖动/改名/改参数？
 
-- **iQOO 15（V2505A）免 root Binder**：已有抖音朋友的真机可点亮数据；Root 路线仍只有静态反推、未在真机 Root 环境验证。App 会自动把 `V2505*` 显示成 iQOO 15。
+- **iQOO 15（V2505A）**：免 root Binder 已有真机可点亮数据；Root 路线在 OriginOS 7 已真机验证，OriginOS 6 / 5 理论支持。App 会自动把 `V2505*` 显示成 iQOO 15；启动 Root 不再弹 iQOO 15 专属提示。
 - **Binder 模块管理**：长按模块拖动排序；长按不拖动出“重命名 / 编辑参数 / 删除 / 恢复此模块默认”；拖到屏幕底部红色垃圾桶即可删除；自制模块打开原编辑器；17 个内置模块也能改参数并就地覆盖，后台播放使用修改后的模板；「自制光效」管理器底部可恢复默认模块。
 
 ### V27.1 的执行器入口在哪里？
@@ -60,7 +64,7 @@ pm install -r -t /data/local/tmp/h.apk
 - 同包名（`com.monsterhalo.pub`）的后续版本可直接覆盖安装。模块、多段与设置保存在 SharedPreferences 中，覆盖安装不丢失。
 - v21.17 起包名与签名证书更换。v21.16 及更早版本不能直接覆盖到新包，需安装新包；旧包中的模块与配置不迁移。
 - Root 路线升级前先关闭光环并等灯灭（若开启充电灯效，同时拔掉充电器）；升级 App 后启动会弹「重装执行器」提示，也可在 设置 → 执行器 里处理。Binder 路线升级后重新进入 App 即可，不需要 root 执行器。
-- 当前版本 V27.3，versionCode 316，内置执行器 26.0。APK 哈希与仓库根目录 `SHA256SUMS` 对照。
+- 当前版本 V27.4，versionCode 318，内置执行器 26.0。APK 哈希与仓库根目录 `SHA256SUMS` 对照。
 
 ## 执行器与系统控制
 
@@ -196,13 +200,13 @@ App 申请 `VIBRATE`、`WAKE_LOCK`、`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`
 
 ### 支持机型与固件提示
 
-公开验证以 iQOO 13（V2408A）为主：OriginOS 7 / Android 17 为主测试环境，OriginOS 6 / Android 16 有真机验证记录；OriginOS 5 / Android 15 仅静态核对。iQOO 15（V2505A）的**免 root Binder 路线已有真机可点亮数据**；**Root 路线仍只在海外 OOS6 全量包上静态反推，理论可行、未经真机、不构成保证**；其它机型与系统版本未验证；免 root 路线还取决于设备是否能提供 `vivo_light_service`。完整矩阵见 [COMPATIBILITY.md](COMPATIBILITY.md)。
+公开验证以 iQOO 13（V2408A）为主：OriginOS 7 / Android 17 为主测试环境，OriginOS 6 / Android 16 有真机验证记录；OriginOS 5 / Android 15 仅静态核对。iQOO 15（V2505A）的**免 root Binder 路线已有真机可点亮数据**；**Root 路线在 OriginOS 7 已真机验证，OriginOS 6 / 5 理论支持**；其它机型与系统版本未验证；免 root 路线还取决于设备是否能提供 `vivo_light_service`。完整矩阵见 [COMPATIBILITY.md](COMPATIBILITY.md)。
 
 App 启动固件矩阵本版不做：启动时不扫描固件版本，也不弹固件提示。系统构建号按兼容性表核对。
 
 ### 启动时的机型与系统检查
 
-- Root 路线读取 `Build.MODEL` 并走内置机型校验；公开验证以 iQOO 13（V2408A）为主，其它机型未验证。`V2505A`（iQOO 15）的 Binder 路线已有真机可点亮数据；但每次启动 **Root** 执行器前仍会提示「Root 路线仅海外 OOS6 全量包静态反推、理论可行、未经真机、不构成保证」，取消则不启动；它只在 Root 机型白名单里，不代表 Root 已支持。
+- Root 路线读取 `Build.MODEL` 并走内置机型校验；当前支持 iQOO 13（V2408A）与 iQOO 15（V2505A）。iQOO 15 的 Root 路线在 OriginOS 7 已真机验证，OriginOS 6 / 5 理论支持；启动 Root 执行器不再弹出 iQOO 15 专属提示。
 - 免 root 路线不启动 root 执行器；只要系统提供 `vivo_light_service` 并能成功调用，就可以尝试使用。
 - Android 15、16、17 放行；其它 Android 版本显示「未验证」提示，确认后可继续。
 

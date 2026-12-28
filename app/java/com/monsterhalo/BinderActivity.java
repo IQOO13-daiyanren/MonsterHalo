@@ -380,6 +380,10 @@ public class BinderActivity extends Activity {
         styleOrder.remove(Integer.valueOf(idx));
     }
 
+    private boolean isBuiltinStyle(int idx) {
+        return idx >= 0 && idx < BinderPresets.NAMES.length;
+    }
+
     private boolean hasTemplate(int idx) {
         if (idx >= 0 && idx < BinderPresets.NAMES.length) return builtinTpl[idx] != null;
         return isCustomStyle(idx);
@@ -1409,6 +1413,8 @@ public class BinderActivity extends Activity {
         card.addView(lampRow, ui.lp(-1, -2, 14, 0));
         buildLamps();
 
+        LinearLayout colorActions = new LinearLayout(this);
+        colorActions.setOrientation(LinearLayout.HORIZONTAL);
         TextView same = ui.chip(Lang.tr("四灯同色"), false);
         same.setTextSize(12.5f);
         same.setOnClickListener(new View.OnClickListener() {
@@ -1433,10 +1439,21 @@ public class BinderActivity extends Activity {
                 scheduleApply();
             }
         });
-        LinearLayout.LayoutParams sameLp = new LinearLayout.LayoutParams(-2, ui.dp(38));
-        sameLp.topMargin = ui.dp(12);
         attachTap(same, Haptics.LIGHT);
-        card.addView(same, sameLp);
+        TextView reset = ui.chip(Lang.tr("重置颜色"), false);
+        reset.setTextSize(12.5f);
+        reset.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                resetColors();
+            }
+        });
+        attachTap(reset, Haptics.LIGHT);
+        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, ui.dp(38), 1f);
+        half.leftMargin = ui.dp(3);
+        half.rightMargin = ui.dp(3);
+        colorActions.addView(same, half);
+        colorActions.addView(reset, new LinearLayout.LayoutParams(0, ui.dp(38), 1f));
+        card.addView(colorActions, ui.lp(-1, -2, 12, 0));
 
         card.addView(ui.divider());
 
@@ -2075,6 +2092,36 @@ public class BinderActivity extends Activity {
             wrap.addView(label, ui.lp(-2, -2, 3, 0));
             lampRow.addView(wrap, new LinearLayout.LayoutParams(0, ui.dp(66), 1f));
         }
+    }
+
+    /** 重置到当前光效的默认四色；内置覆盖模板只恢复颜色，不改动其它参数。 */
+    private void resetColors() {
+        if (isBuiltinStyle(style) && builtinTpl[style] != null) {
+            int[] def = BinderPresets.colorsForStyle(style, DEFAULT_COLORS);
+            BinderCustom.Template t = builtinTpl[style];
+            for (BinderCustom.Segment seg : t.segs) seg.colors = def.clone();
+            sp.edit().putString("builtin_style_" + style + "_spec",
+                    BinderCustom.formatSpec(t.segs)).apply();
+            refreshLamps();
+            saveState();
+            refreshPreview();
+            scheduleApply();
+            Toast.makeText(this, Lang.tr("已恢复默认颜色"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (isCustomStyle(style)) {
+            Toast.makeText(this, Lang.tr("自定义模板的颜色在编辑参数里修改"),
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int[] def = style >= BinderPresets.FIXED_START
+                ? BinderPresets.colorsForStyle(style, DEFAULT_COLORS) : DEFAULT_COLORS;
+        System.arraycopy(def, 0, cols, 0, 4);
+        refreshLamps();
+        saveState();
+        refreshPreview();
+        scheduleApply();
+        Toast.makeText(this, Lang.tr("已恢复默认颜色"), Toast.LENGTH_SHORT).show();
     }
 
     private void pickColor(final int i) {

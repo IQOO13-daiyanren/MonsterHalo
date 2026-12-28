@@ -1,6 +1,7 @@
 /* 玩机小白，有漏洞勿喷。
- * 支持 iQOO 13（V2408A）；iQOO 15（V2505A）为理论适配：
- * 仅根据海外版 OOS6 全量包静态反推，未在任何 iQOO 15 真机上测试。
+ * 支持 iQOO 13（V2408A）与 iQOO 15（V2505A）：
+ * iQOO 15 的 Root 路线已在 OriginOS 7 真机确认；OriginOS 6 / 5 理论支持。
+ * iQOO 15 的静态基线与海外 OOS6 全量包取证见 docs/iQOO15-vlight-全量包取证与接口笔记.md。
  * iQOO 13：Android 17 / OriginOS 7 的 312 字节协议已实测；
  * Android 15 / OriginOS 5 / 6.6.57 的 304 字节路径按 15.0.26.6.W10 全量包静态核对，尚未真机实测；
  * Android 16 / OriginOS 6 / 6.6.89 的 304 字节协议由抖音 @抉择 实测并授权合入。
@@ -2880,7 +2881,7 @@ int main(int argc, char **argv) {
     if (getprop_value("ro.product.model", model, sizeof(model)) == 0) {
         kind = halo_model_kind_from(model);
         if (kind == HALO_MODEL_UNSUPPORTED) {
-            fprintf(stderr, "[hook] 不支持的机型 %s（只支持 iQOO 13 / V2408A，iQOO 15 / V2505A 理论适配），退出\n", model);
+            fprintf(stderr, "[hook] 不支持的机型 %s（支持 iQOO 13 / V2408A 与 iQOO 15 / V2505A；iQOO 15 Root 在 OriginOS 7 已真机确认），退出\n", model);
             return 2;
         }
     } else {

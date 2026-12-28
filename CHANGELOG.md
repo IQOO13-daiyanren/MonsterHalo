@@ -1,5 +1,19 @@
 # 版本记录
 
+### v27.4（versionCode 318）- 2026-12-28
+
+**App 27.4 / 内置执行器 26.0（协议逻辑未变，仅同步源码注释与构建指纹）。四灯颜色区加入重置颜色；iQOO 15 Root 在 OriginOS 7 明确支持，OriginOS 6 / 5 理论支持，移除启动提示。**
+
+- **重置颜色**：Root 与 Binder 的「四灯同色」旁边新增「重置颜色」。
+  - Binder 基础 7 个光效恢复默认四色；固定配色恢复该光效的固定配色；改过的内置模块恢复模板默认颜色，其它参数保留；自制模板提示到编辑参数里改色。
+  - Root 恢复默认四色。
+- **iQOO 15 Root**：OriginOS 7 已真机确认；OriginOS 6 / 5 理论支持；Root 执行器继续对 V2505A 固定 312 字节、不回退 304。
+- **启动提示**：移除 iQOO 15 的“仅有理论适配”确认框；启动 Root 时不再弹 iQOO 15 专属提示。未知 Android 版本的通用提示保留。
+- **机型提示**：不支持的机型提示改为当前支持 iQOO 13（V2408A）与 iQOO 15（V2505A）。
+- **说明**：Binder 路线仍依赖系统 `vivo_light_service`，官方场景可再次下发并覆盖 App 效果；本轮没有加入后台保活或息屏重发。
+- **版本**：App 27.4 / versionCode 318；内置执行器仍 26.0；权限保持 5 项，没有 `INTERNET`。
+- **测试**：`prefs + interface tests: OK`、`runtime: off / retry / recovery OK`、`halo logic tests: OK (688 checks)`、`binder logic tests: OK (165 checks)`；签名构建通过。
+
 ### v27.3（versionCode 316）- 2026-12-28
 
 **App 27.3 / 内置执行器 26.0（执行器未变）。安全面板增加移除执行器，移除确认弹窗改为简短提示。**

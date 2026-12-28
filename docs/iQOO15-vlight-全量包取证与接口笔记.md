@@ -2,7 +2,7 @@
 
 日期：2026-12-19。对象是 iQOO 15 海外全量包 `PD2505F_EX_A_16.0.22.3.W20`（Android 16 / OriginOS 6），以及国行增量包 `17.1.11.14.W10`。本文结论来自静态取证，未做真机 Root 验证。
 
-> **2026-12-28 更新**：根据抖音朋友提供的真机数据，iQOO 15（V2505A）的 **免 root（Binder）路线已可点亮**；Root 路线仍仅基于本文静态反推，未在真机 Root 环境验证。
+> **2026-12-28 更新**：根据真机反馈，iQOO 15（V2505A）的 **免 root（Binder）路线已可点亮**；**Root 路线已在 OriginOS 7 真机确认，OriginOS 6 / 5 理论支持**。
 
 ## 结论
 
@@ -151,12 +151,13 @@ Settings / GameCube / system UI
 - 默认「跟随系统」（原 `filter=pass-system`）允许官方场景暂时接管，放行官方收尾 STOP 后恢复我们的效果；若希望官方完全无法改灯，在 App「模式选择」切到「永远亮」。
 - 执行器会把见过的 ioctl 命令号写进 `/data/adb/monster_halo_pub/halo_hook_pub.log`，可用来看官方实际下发了什么。
 
-正式构建：`HaloControlPub.apk`，versionCode 236，versionName `22.8`，执行器 22.8，SHA-256 `616134d5301b90920a2a90e74bb66694ee881c872c318fd9e421ef5589a010ef`。这版对 iQOO 15 依然没有真机验证。
+历史构建：`HaloControlPub.apk`，versionCode 236，versionName `22.8`，执行器 22.8，SHA-256 `616134d5301b90920a2a90e74bb66694ee881c872c318fd9e421ef5589a010ef`。当时对 iQOO 15 没有真机 Root 验证；现在 Root 路线已在 OriginOS 7 真机确认。
 
-## 7. 仍未验证
+## 7. 仍需验证与限制
 
-- 没有 V2505A 真机，无法确认：真实灯珠数量是否与拆机一致、光效方向/顺序、亮度和电流表现、服务线程数在国行 OOS7 上是否仍为单线程、「永远亮」模式是否会挡到用户想保留的官方功能。
-- 国行 OOS7 只有增量包，未完整还原 vendor；本次的官方代码结论主要来自海外 OOS6。
+- iQOO 15 Root 路线在 OriginOS 7 已真机确认；OriginOS 6 / 5 理论支持，未逐版本真机 Root 验证。
+- 真实灯珠数量、光效方向/顺序、亮度和电流表现、服务线程数、「永远亮」模式是否会影响用户保留的官方功能，仍需更多真机记录。
+- 国行 OOS7 只有增量包，未完整还原 vendor；本文的官方代码结论主要来自海外 OOS6。
 - 拾音光效、屏幕光效没有在 App 中实现；本次只验证四灯自定义通道。
 - 后盖预览仍使用 iQOO 13 示意图。
 

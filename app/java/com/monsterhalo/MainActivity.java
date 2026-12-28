@@ -1,7 +1,8 @@
 /*
  * 玩机小白，有漏洞勿喷。
- * Monster Halo 光环控制台 —— iQOO 13（V2408A）
- * 已验证于 Android 17 / PD2408D_A_17.2.13.3.W10；
+ * Monster Halo 光环控制台 —— iQOO 13（V2408A）/ iQOO 15（V2505A）
+ * iQOO 15 Root 路线已在 OriginOS 7 真机确认；OriginOS 6 / 5 理论支持。
+ * iQOO 13 已验证于 Android 17 / PD2408D_A_17.2.13.3.W10；
  * Android 15 / OOS5 的 304 字节路径按 PD2408_A_15.0.26.6.W10.V000L1 全量包静态核对，尚未真机实测；
  * Android 16 / OOS6 的 304 字节适配由抖音 @抉择 在 PD2408D_A_16.1.15.3.W10 上实测，其它版本未测试。
  * 后盖预览为 iQOO 13 示意。
@@ -136,7 +137,8 @@ public class MainActivity extends Activity {
     private SharedPreferences sp;
 
     // ---- 状态 ----
-    private final int[] cols = {0xFFFF2979, 0xFFFF0000, 0xFFFFD400, 0xFF9C27FF};
+    private static final int[] DEFAULT_COLORS = {0xFFFF2979, 0xFFFF0000, 0xFFFFD400, 0xFF9C27FF};
+    private final int[] cols = DEFAULT_COLORS.clone();
     private final int[] bright = {100, 100, 100, 100};
     private int mode = 0;
     private int lastMode = 0;
@@ -662,23 +664,8 @@ public class MainActivity extends Activity {
         if (!knownModel) {
             showDialog(new AlertDialog.Builder(this)
                     .setTitle(Lang.tr("不支持的机型"))
-                    .setMessage(Lang.tr("当前版本已验证的机型是 iQOO 13（V2408A）。\n当前机型：") + model + Lang.tr("\n已取消启动。"))
+                    .setMessage(Lang.tr("当前版本支持的机型是 iQOO 13（V2408A）与 iQOO 15（V2505A）。\n当前机型：") + model + Lang.tr("\n已取消启动。"))
                     .setPositiveButton(Lang.tr("知道了"), null));
-            return;
-        }
-        if (upperModel.contains("V2505A")) {
-            showDialog(new AlertDialog.Builder(this)
-                    .setTitle(Lang.tr("iQOO 15 仅有理论适配"))
-                    .setMessage(Lang.tr("当前机型：") + model + "\n"
-                            + Lang.tr("目前只有海外 OOS6 全量包的静态反推，理论可行；\n")
-                            + Lang.tr("尚未在任何 iQOO 15 真机验证，不构成真机保证。\n")
-                            + Lang.tr("仍要尝试启动 Root 执行器吗？"))
-                    .setPositiveButton(Lang.tr("继续"), new DialogInterface.OnClickListener() {
-                        @Override public void onClick(DialogInterface d, int w) {
-                            checkSystemAndStart();
-                        }
-                    })
-                    .setNegativeButton(Lang.tr("取消"), null));
             return;
         }
         checkSystemAndStart();
@@ -2432,6 +2419,8 @@ public class MainActivity extends Activity {
         card.addView(lampRow, ui.lp(-1, -2, 14, 0));
         buildLamps();
 
+        LinearLayout colorActions = new LinearLayout(this);
+        colorActions.setOrientation(LinearLayout.HORIZONTAL);
         TextView same = ui.chip(Lang.tr("四灯同色"), false);
         same.setTextSize(12.5f);
         same.setOnClickListener(new View.OnClickListener() {
@@ -2443,10 +2432,25 @@ public class MainActivity extends Activity {
                 save();
             }
         });
-        LinearLayout.LayoutParams sameLp = new LinearLayout.LayoutParams(-2, ui.dp(38));
-        sameLp.topMargin = ui.dp(12);
         attachTap(same, Haptics.LIGHT);
-        card.addView(same, sameLp);
+        TextView reset = ui.chip(Lang.tr("重置颜色"), false);
+        reset.setTextSize(12.5f);
+        reset.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                System.arraycopy(DEFAULT_COLORS, 0, cols, 0, 4);
+                refreshColorState();
+                save();
+                Toast.makeText(MainActivity.this, Lang.tr("已恢复默认颜色"), Toast.LENGTH_SHORT).show();
+            }
+        });
+        attachTap(reset, Haptics.LIGHT);
+        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, ui.dp(38), 1f);
+        half.leftMargin = ui.dp(3);
+        half.rightMargin = ui.dp(3);
+        colorActions.addView(same, half);
+        colorActions.addView(reset, new LinearLayout.LayoutParams(0, ui.dp(38), 1f));
+        card.addView(colorActions, ui.lp(-1, -2, 12, 0));
 
         card.addView(ui.divider());
 

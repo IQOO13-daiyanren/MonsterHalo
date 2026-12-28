@@ -2,15 +2,15 @@
 
 # Monster Halo
 
-iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。iQOO 15（V2505A）的免 root（Binder）路线已有真机可点亮数据。提供 Root 完整模式与免 root（Binder）模式两条路线。
+iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。iQOO 15（V2505A）的免 root（Binder）路线已有真机可点亮数据；Root 路线已在 OriginOS 7 真机确认，OriginOS 6 / 5 理论支持。提供 Root 完整模式与免 root（Binder）模式两条路线。
 
-当前版本：**V27.3**（versionName `27.3`，versionCode **316**），内置执行器 **26.0**。包名 `com.monsterhalo.pub`。源码、测试与构建脚本使用 MIT 许可证。
+当前版本：**V27.4**（versionName `27.4`，versionCode **318**），内置执行器 **26.0**。包名 `com.monsterhalo.pub`。源码、测试与构建脚本使用 MIT 许可证。
 
 ## 功能
 
 ### 两条路线
 
-- **Root 完整模式**：通过 root 执行器控制 `/dev/vlight`。需要 root 权限；iQOO 13 为已真机验证环境；iQOO 15 的 Root 路线未在真机 Root 环境验证。
+- **Root 完整模式**：通过 root 执行器控制 `/dev/vlight`。需要 root 权限；iQOO 13 为已真机验证环境；iQOO 15 的 Root 路线已在 OriginOS 7 真机确认，OriginOS 6 / 5 理论支持。
 - **免 root（Binder）模式**：不申请 root，不使用 Shizuku，通过系统 `vivo_light_service` 的 `startLightJson` 接口控制灯光。代码不设置机型或 Android 版本门槛；iQOO 13 与 iQOO 15 中只要系统提供该服务即可调用。iQOO 15 的该路线已有真机可点亮数据。
 - 首次启动选择路线，之后可在设置中切换。切换时先关闭当前路线的灯光。
 
@@ -68,6 +68,7 @@ iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。iQOO 15（V2505A）�
 - 支持简体中文 / English 运行时切换；默认跟随系统语言。Binder 通知与通知渠道文案同步更新。
 - 「检查更新」用系统浏览器打开 GitHub Releases；App 不申请 `INTERNET` 权限。
 - 识别 `Build.MODEL`：`V2408*` 显示 iQOO 13，`V2505*` 显示 iQOO 15，其它显示 iQOO；Root 首页、Binder 首页与 Root 更多页页脚使用该显示。
+- Root / Binder 颜色区均提供「四灯同色」与「重置颜色」；重置恢复当前光效默认四色。
 - 保留联系文案与必要页脚。
 
 ## 支持情况
@@ -77,7 +78,9 @@ iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。iQOO 15（V2505A）�
 | iQOO 13（V2408A）· OriginOS 7 / Android 17 · `PD2408D_A_17.2.13.3.W10` | 已真机验证（主测试环境） |
 | iQOO 13（V2408A）· OriginOS 6 / Android 16 · `PD2408D_A_16.1.15.3.W10` | 已真机验证（304 字节路径，抖音 @抉择） |
 | iQOO 13（V2408A）· OriginOS 5 / Android 15 · `PD2408_A_15.0.26.6.W10.V000L1` | 仅全量包静态核对，未真机 |
-| iQOO 15（V2505A）· 海外 OOS6 `PD2505F_A_16.0.22.3.W20` | 免 root Binder 已有真机可点亮数据；Root 仅全量包静态反推，未在真机 Root 环境验证 |
+| iQOO 15（V2505A）· OriginOS 7 / Android 17 | Root 已真机验证；Binder 已有真机可点亮数据 |
+| iQOO 15（V2505A）· OriginOS 6 / Android 16 · 海外全量包 `PD2505F_A_16.0.22.3.W20` | Root 理论支持；Binder 路线不设系统门槛 |
+| iQOO 15（V2505A）· OriginOS 5 / Android 15 | Root 理论支持；Binder 路线不设系统门槛 |
 | 其它机型、系统版本、修改过的系统 | 未验证 |
 
 Root 路线当前验证环境为 KernelSU 临时内核 root（重启后失效）。Binder 路线在代码中不设机型或系统版本门槛，依赖设备提供的 `vivo_light_service`；系统更新或设备差异可能导致调用失败，App 会显示错误信息。其它 iQOO / vivo 机型和系统版本未逐项验证。
@@ -128,7 +131,8 @@ Root 执行器不访问 `/dev/block/*`、分区、`/system`、`/sys/class/leds/a
 - 底层 Type 7–10（官方 WorkMode 的 FLASH、FLASH_CYCLE、LASER、LASER_CYCLE）在当前控制链路中不可用；Ultra 类型为常亮 / 单色呼吸 / 跑马 / 流光。
 - Binder 路线只使用官方 JSON 能表达的 strobe / marquee（四色呼吸使用 marquee/pulse）与四灯颜色/参数；不支持 Root 的 4 套引擎、充电档位、逐灯关闭等 Root 功能。
 - Binder 路线不按 `Build.MODEL` 或 Android 版本拒绝；实际可用性取决于设备是否注册了 `vivo_light_service` 及该内部 AIDL 是否保持兼容。系统更新可能改变该服务接口；当前无 root 实现不做机型或系统版本白名单。
-- iQOO 15（V2505A）的 Binder 路线已有真机可点亮数据；Root 路线仍只有海外 OOS6 全量包静态反推，未在 iQOO 15 真机 Root 环境验证；Root 路线保留该机型 312 字节静态档位，并在启动时提示未验证。
+- Binder 路线不能拦截系统官方灯效：官方场景或用户在官方灯效界面切换时可能再次下发并覆盖 App 效果。出现原厂颜色通常表示官方灯效再次下发；App 服务失败通常表现为熄灭。
+- iQOO 15（V2505A）的 Binder 路线已有真机可点亮数据；Root 路线在 OriginOS 7 已真机验证，OriginOS 6 / 5 理论支持。Root 路线保留 312 字节固定档位；启动 Root 不再弹出 iQOO 15 专属提示。
 - 光环预览为界面示意，不读取硬件状态。四灯相邻区域存在硬件导光漏光混色，软件无法完全压黑。
 - 独立「实时动画」功能自 v24.0 起移除；逐帧下发会触发 `led_init` 频闪。普通灯效与预览保留。
 - iQOO 13 的 Android 15 路径仅做全量包静态核对；其它机型与系统版本未验证。详细状态见 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)。
@@ -137,7 +141,7 @@ Root 执行器不访问 `/dev/block/*`、分区、`/system`、`/sys/class/leds/a
 
 [使用说明](docs/USAGE.md) · [FAQ](docs/FAQ.md) · [已知问题](docs/KNOWN-ISSUES.md) · [兼容性](docs/COMPATIBILITY.md) · [构建与测试](docs/BUILD.md) · [版本记录](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) · [文档索引](docs/README.md)
 
-技术资料：[APK 技术原理](docs/MonsterHalo-APK-技术原理解析.md)、[OOS6/OOS7 驱动逆向](docs/OriginOS6-OOS7-vlight驱动逆向.md)、[iQOO 15 全量包取证与接口笔记（Root 仅静态、Binder 已实测点亮）](docs/iQOO15-vlight-全量包取证与接口笔记.md)。
+技术资料：[APK 技术原理](docs/MonsterHalo-APK-技术原理解析.md)、[OOS6/OOS7 驱动逆向](docs/OriginOS6-OOS7-vlight驱动逆向.md)、[iQOO 15 全量包取证与接口笔记（Root OOS7 已确认、Binder 已实测点亮）](docs/iQOO15-vlight-全量包取证与接口笔记.md)。
 
 ## 协议参考与致谢
 

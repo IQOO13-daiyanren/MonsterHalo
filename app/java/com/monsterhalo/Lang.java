@@ -100,6 +100,9 @@ public final class Lang {
         EN_TEXT.put("颜色", "Color");
         EN_TEXT.put("四灯独立", "Independent lamps");
         EN_TEXT.put("四灯同色", "All same color");
+        EN_TEXT.put("重置颜色", "Reset colors");
+        EN_TEXT.put("已恢复默认颜色", "Default colors restored");
+        EN_TEXT.put("自定义模板的颜色在编辑参数里修改", "Custom template colors are edited in Edit parameters");
         EN_TEXT.put("自制光效使用模板内的四色；在自制光效里改色", "Custom effects use the template's four colors; change colors in Custom effects");
         EN_TEXT.put("这个光效使用固定配色；切回前 7 个基础光效可改四灯颜色", "This effect uses a fixed palette; switch back to the first 7 basic effects to edit the four lamp colors");
         EN_TEXT.put("整体亮度", "Overall brightness");
@@ -301,19 +304,10 @@ public final class Lang {
         EN_TEXT.put("正在停止，请稍候", "Stopping, please wait");
         EN_TEXT.put("正在启动，请稍候", "Starting, please wait");
         EN_TEXT.put("不支持的机型", "Unsupported model");
-        EN_TEXT.put("当前版本已验证的机型是 iQOO 13（V2408A）。\n当前机型：", "This version is verified on iQOO 13 (V2408A).\nCurrent model: ");
+        EN_TEXT.put("当前版本支持的机型是 iQOO 13（V2408A）与 iQOO 15（V2505A）。\n当前机型：", "Supported models: iQOO 13 (V2408A) and iQOO 15 (V2505A).\nCurrent model: ");
         EN_TEXT.put("\n已取消启动。", "\nStart canceled.");
         EN_TEXT.put("知道了", "Got it");
-        EN_TEXT.put("iQOO 15 仅有理论适配", "iQOO 15 has theoretical support only");
-        EN_TEXT.put("iQOO 15 Root 仅有理论适配", "iQOO 15 Root support is still theoretical");
-        EN_TEXT.put("免 root（Binder）路线已有 iQOO 15 真机可点亮的数据；\n",
-                "The no-root (Binder) route already has real-device data showing iQOO 15 can light up;\n");
-        EN_TEXT.put("Root 路线目前只有海外 OOS6 全量包静态反推，未在 iQOO 15 真机验证。\n",
-                "Root support is still based only on static analysis of the overseas OOS6 full package and has not been verified on a real iQOO 15.\n");
         EN_TEXT.put("当前机型：", "Current model: ");
-        EN_TEXT.put("目前只有海外 OOS6 全量包的静态反推，理论可行；\n", "Currently only a static reverse-engineering of the overseas OOS6 full package exists, so it is theoretically feasible;\n");
-        EN_TEXT.put("尚未在任何 iQOO 15 真机验证，不构成真机保证。\n", "it has not been verified on any real iQOO 15 device and comes with no guarantee.\n");
-        EN_TEXT.put("仍要尝试启动 Root 执行器吗？", "Still want to try starting the Root executor?");
         EN_TEXT.put("继续", "Continue");
         EN_TEXT.put("未验证的系统版本", "Unverified system version");
         EN_TEXT.put("当前是 Android ", "Currently Android ");
