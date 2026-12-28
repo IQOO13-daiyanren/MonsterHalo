@@ -150,6 +150,8 @@ public class SettingsActivity extends Activity {
             backgroundCard = backgroundCard();
             root.addView(backgroundCard, ui.lp(-1, -2, 12, 0));
         }
+        View statsCard = statsCard();
+        root.addView(statsCard, ui.lp(-1, -2, 12, 0));
         View aboutCard = aboutCard();
         root.addView(aboutCard, ui.lp(-1, -2, 12, 0));
 
@@ -173,7 +175,7 @@ public class SettingsActivity extends Activity {
         setContentView(sv);
 
         if (ValueAnimator.areAnimatorsEnabled()) {
-            final View[] cards = {languageCard, modeCard, executorCard, backgroundCard, aboutCard};
+            final View[] cards = {languageCard, modeCard, executorCard, backgroundCard, statsCard, aboutCard};
             for (int i = 0; i < cards.length; i++) {
                 if (cards[i] == null) continue;
                 cards[i].setAlpha(0f);
@@ -335,6 +337,25 @@ public class SettingsActivity extends Activity {
         });
         Fx.pressable(check, Haptics.LIGHT);
         card.addView(check, ui.lp(-2, ui.dp(44), 10, 0));
+        return card;
+    }
+
+    private View statsCard() {
+        LinearLayout card = ui.card();
+        card.addView(ui.label(Lang.t("安装数", "Installs")));
+        card.addView(ui.text(Lang.t(
+                "匿名统计，只发送一个随机安装 ID；覆盖安装不重复。",
+                "Anonymous; one random install ID only. Upgrading in place does not count again."),
+                12f, Ui.SUB), ui.lp(-1, -2, 8, 0));
+
+        TextView view = ui.chip(Lang.t("查看安装数", "View install count"), false);
+        view.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(SettingsActivity.this, StatsActivity.class));
+            }
+        });
+        Fx.pressable(view, Haptics.LIGHT);
+        card.addView(view, ui.lp(-1, ui.dp(44), 10, 0));
         return card;
     }
 
