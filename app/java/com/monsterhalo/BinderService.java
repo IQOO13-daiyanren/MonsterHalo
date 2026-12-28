@@ -41,6 +41,7 @@ public class BinderService extends Service {
     static final String K_ACTIVE = "active";
     static final String K_COLOR_PREFIX = "color";
     static final String K_NOTIF_ASKED = "notif_asked";
+    static final String K_PENDING_STOP = "pending_stop";
     static final String K_STYLE_LAYOUT_VERSION = "style_layout_version";
     static final int STYLE_LAYOUT_VERSION = 4;
 
@@ -50,6 +51,7 @@ public class BinderService extends Service {
     static final String ACTION_STATE = "com.monsterhalo.action.BINDER_STATE";
     static final String EXTRA_ACTIVE = "active";
     static final String EXTRA_ERROR = "error";
+    private static final String EXTRA_NOTIFICATION_STOP = "notification_stop";
 
     private static final String CHANNEL_ID = "halo_binder";
     private static final int NOTIF_ID = 0x4A10;
@@ -80,6 +82,29 @@ public class BinderService extends Service {
     private boolean announced;
     private Runnable advance;
     private PowerManager.WakeLock wakeLock;
+    private int lastStartId = -1;
+    private int stopRetries;
+    private boolean stopErrorSent;
+
+    private final Runnable stopRetry = new Runnable() {
+        @Override public void run() {
+            // 用户在清理失败后重新开启时，旧的熄灭重试不能反过来把新灯灭掉。
+            if (getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(K_ACTIVE, false)) return;
+            if (!stopShowInternal(true)) {
+                if (++stopRetries >= 10) {
+                    fail(Lang.tr("熄灭失败，请重新打开 App 重试"));
+                    return;
+                }
+                if (!stopErrorSent) {
+                    broadcastState(false, Lang.tr("熄灭失败，正在重试"));
+                    stopErrorSent = true;
+                }
+                handler.postDelayed(this, 500L);
+                return;
+            }
+            finishShutdown();
+        }
+    };
 
     static boolean isRunning() {
         return running;
@@ -248,6 +273,7 @@ public class BinderService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        lastStartId = startId;
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         if (intent == null) {
             fgStartPending = false;
@@ -274,7 +300,19 @@ public class BinderService extends Service {
             }
         }
         if (ACTION_STOP.equals(action)) {
-            shutdown(true);
+            if (intent.getBooleanExtra(EXTRA_NOTIFICATION_STOP, false)) {
+                sp.edit().putBoolean(K_ACTIVE, false).apply();
+            }
+            // 防止已经过期的 STOP 覆盖用户刚刚写下的“开启”：以落盘的最新状态为准。
+            if (sp.getBoolean(K_ACTIVE, false)) {
+                if (!foregrounded && !ensureForeground()) {
+                    fail(Lang.tr("无法恢复前台服务：") + lastError());
+                    return START_NOT_STICKY;
+                }
+                beginFromPrefs();
+                return START_STICKY;
+            }
+            shutdown(false);
             return START_NOT_STICKY;
         }
         if (ACTION_REFRESH_LANG.equals(action)) {
@@ -318,12 +356,24 @@ public class BinderService extends Service {
     }
 
     @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        // 任务被划掉时如果用户期望状态本来就是关，补一次清理；开启状态保留前台灯效。
+        if (!getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(K_ACTIVE, false)) {
+            shutdown(false);
+        }
+        super.onTaskRemoved(rootIntent);
+    }
+
+    @Override
     public IBinder onBind(Intent intent) {
         return null;
     }
 
     private void beginFromPrefs() {
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        handler.removeCallbacks(stopRetry);
+        stopRetries = 0;
+        stopErrorSent = false;
         int style = loadStyle(sp);
         int bright = BinderEffect.clamp(sp.getInt(K_BRIGHT, 100), 1, 100);
         int speed = BinderEffect.clamp(sp.getInt(K_SPEED, 2000), 100, 3000);
@@ -385,6 +435,8 @@ public class BinderService extends Service {
             return;
         }
         currentId = newId;
+        getSharedPreferences(PREFS, MODE_PRIVATE)
+                .edit().putBoolean(K_PENDING_STOP, true).apply();
         if (oldId != Integer.MIN_VALUE && oldId != newId) bridge.stopById(oldId);
         if (!announced) {
             announced = true;
@@ -407,7 +459,7 @@ public class BinderService extends Service {
         handler.postDelayed(next, Math.max(100L, seg.durationMs() + RENEW_GAP_MS));
     }
 
-    private void stopShowInternal(boolean force) {
+    private boolean stopShowInternal(boolean force) {
         boolean owned = force || running || effect != null || currentId != Integer.MIN_VALUE;
         generation++;
         if (advance != null) {
@@ -415,46 +467,75 @@ public class BinderService extends Service {
             advance = null;
         }
         running = false;
+        boolean cleaned = true;
         if (owned && (bridge.isConnected() || bridge.connect())) {
             if (currentId != Integer.MIN_VALUE) bridge.stopById(currentId);
-            bridge.stopAll();
-            forceOff();
+            boolean stoppedAll = bridge.stopAll();
+            int offId = forceOff();
+            // 黑帧成功下发就足以让用户看到熄灭；stopAll 成功也视为清理成功。
+            cleaned = stoppedAll || offId > 0;
+        } else if (owned) {
+            cleaned = false;
         }
+        if (!cleaned) return false;
+        handler.removeCallbacks(stopRetry);
         currentId = Integer.MIN_VALUE;
         effect = null;
         showIndex = 0;
         announced = false;
+        getSharedPreferences(PREFS, MODE_PRIVATE)
+                .edit().putBoolean(K_PENDING_STOP, false).apply();
         releaseCpuLock();
+        return true;
     }
 
-    /**
-     * 系统 stop 可能按上一帧效果淡出；先补一个全黑单帧，强制系统立即进入熄灭态。
-     * 某些机型仍会保留极短过渡，但不再等上一条灯效的整段时间。
-     */
-    private void forceOff() {
-        if (!bridge.isConnected() && !bridge.connect()) return;
-        // 不立刻 stop 这个黑帧；让它作为最后一条灯效自然结束，避免旧灯效重新露出。
-        bridge.startLight(getPackageName(), FORCE_OFF_JSON);
-    }
-
-    private void shutdown(boolean markInactive) {
-        stopShowInternal(markInactive);
-        if (markInactive) {
-            getSharedPreferences(PREFS, MODE_PRIVATE)
-                    .edit().putBoolean(K_ACTIVE, false).apply();
-        }
+    private void finishShutdown() {
+        handler.removeCallbacks(stopRetry);
         broadcastState(false, "");
         if (foregrounded) {
             stopForeground(STOP_FOREGROUND_REMOVE);
             foregrounded = false;
         }
-        stopSelf();
+        if (lastStartId >= 0) stopSelf(lastStartId);
+        else stopSelf();
+    }
+
+    private void shutdown(boolean markInactive) {
+        if (markInactive) {
+            getSharedPreferences(PREFS, MODE_PRIVATE)
+                    .edit().putBoolean(K_ACTIVE, false).apply();
+        }
+        if (!stopShowInternal(true)) {
+            stopRetries = 1;
+            if (!stopErrorSent) {
+                broadcastState(false, Lang.tr("熄灭失败，正在重试"));
+                stopErrorSent = true;
+            }
+            handler.removeCallbacks(stopRetry);
+            handler.postDelayed(stopRetry, 500L);
+            return;
+        }
+        finishShutdown();
+    }
+
+    /*
+     * 旧的 stopShowInternal 尾部已并入上面的返回路径。
+     */
+
+    /**
+     * 系统 stop 可能按上一帧效果淡出；先补一个全黑单帧，强制系统立即进入熄灭态。
+     * 某些机型仍会保留极短过渡，但不再等上一条灯效的整段时间。
+     */
+    private int forceOff() {
+        if (!bridge.isConnected() && !bridge.connect()) return Integer.MIN_VALUE;
+        // 不立刻 stop 这个黑帧；让它作为最后一条灯效自然结束，避免旧灯效重新露出。
+        return bridge.startLight(getPackageName(), FORCE_OFF_JSON);
     }
 
     private void fail(String message) {
         lastError = message == null ? Lang.tr("未知错误") : message;
         running = false;
-        stopShowInternal(false);
+        stopShowInternal(true);
         getSharedPreferences(PREFS, MODE_PRIVATE)
                 .edit().putBoolean(K_ACTIVE, false).apply();
         broadcastState(false, lastError);
@@ -490,7 +571,8 @@ public class BinderService extends Service {
         if (Build.VERSION.SDK_INT >= 23) imm |= PendingIntent.FLAG_IMMUTABLE;
         PendingIntent openPi = PendingIntent.getActivity(this, 0x4A11, open, imm);
 
-        Intent stop = new Intent(this, BinderService.class).setAction(ACTION_STOP);
+        Intent stop = new Intent(this, BinderService.class).setAction(ACTION_STOP)
+                .putExtra(EXTRA_NOTIFICATION_STOP, true);
         PendingIntent stopPi = PendingIntent.getService(this, 0x4A12, stop, imm);
 
         Notification.Builder b = new Notification.Builder(this, CHANNEL_ID)
