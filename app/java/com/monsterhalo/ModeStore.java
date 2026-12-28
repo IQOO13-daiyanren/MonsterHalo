@@ -96,4 +96,19 @@ final class ModeStore {
                 .remove(KEY_ROOT_CHARGE)
                 .commit();
     }
+
+    /**
+     * 强制停止用：只把 Root 主控关掉，保留充电配置；若当前有保存的 Root 状态，
+     * 也把保存的主控改为关闭，避免以后切回 Root 时恢复成点亮。
+     */
+    static void forceRootOff(Context c) {
+        if (c == null) return;
+        c.getSharedPreferences(ROOT_PREFS, Context.MODE_PRIVATE)
+                .edit().putInt("mode", 11).putInt("charge_enabled", 0).commit();
+        SharedPreferences route = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (route.getBoolean(KEY_ROOT_SAVED, false)) {
+            route.edit().putInt(KEY_ROOT_MODE, 11)
+                    .putInt(KEY_ROOT_CHARGE, 0).commit();
+        }
+    }
 }

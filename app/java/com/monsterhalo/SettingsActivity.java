@@ -46,6 +46,7 @@ public class SettingsActivity extends Activity {
     private boolean switchingToBinder;
     private boolean switchingToRoot;
     private boolean switchRequireStop;
+    private boolean forceStopping;
     private AlertDialog switchingDialog;
     private String languageAtCreate;
 
@@ -155,6 +156,8 @@ public class SettingsActivity extends Activity {
             backgroundCard = backgroundCard();
             root.addView(backgroundCard, ui.lp(-1, -2, 12, 0));
         }
+        View forceStopCard = forceStopCard();
+        root.addView(forceStopCard, ui.lp(-1, -2, 12, 0));
         View statsCard = statsCard();
         root.addView(statsCard, ui.lp(-1, -2, 12, 0));
         View aboutCard = aboutCard();
@@ -180,7 +183,7 @@ public class SettingsActivity extends Activity {
         setContentView(sv);
 
         if (ValueAnimator.areAnimatorsEnabled()) {
-            final View[] cards = {languageCard, modeCard, executorCard, backgroundCard, statsCard, aboutCard};
+            final View[] cards = {languageCard, modeCard, executorCard, backgroundCard, forceStopCard, statsCard, aboutCard};
             for (int i = 0; i < cards.length; i++) {
                 if (cards[i] == null) continue;
                 cards[i].setAlpha(0f);
@@ -321,6 +324,113 @@ public class SettingsActivity extends Activity {
         refreshNotificationUi();
         refreshBatteryUi();
         return card;
+    }
+
+    private View forceStopCard() {
+        LinearLayout card = ui.card();
+        card.addView(ui.label(Lang.tr("强制停止")));
+        TextView desc = ui.text(Lang.t(
+                "强制停止 Binder 和 Root 全部灯光，关闭主控和 App 充电灯效，把灯效交回系统。充电会继续，不会改动系统分区。",
+                "Force-stop all Binder and Root light services, turn the main control and app charging effect off, and return light control to the system. Charging and system partitions are not touched."),
+                12f, Ui.SUB);
+        desc.setLineSpacing(ui.dp(1.5f), 1f);
+        card.addView(desc, ui.lp(-1, -2, 8, 0));
+        TextView stop = ui.chip(Lang.tr("强制停止灯光服务"), false);
+        stop.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                confirmForceStop();
+            }
+        });
+        Fx.pressable(stop, Haptics.MEDIUM);
+        card.addView(stop, ui.lp(-1, ui.dp(46), 10, 8));
+        return card;
+    }
+
+    private void confirmForceStop() {
+        if (forceStopping || switchingToBinder || switchingToRoot) return;
+        if (RootOps.isBusy()) {
+            Toast.makeText(this, Lang.tr("Root 执行器正在处理，请稍后再试"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(Lang.tr("强制停止灯光服务"))
+                .setMessage(Lang.t(
+                        "会强制停止 Binder 和 Root 的全部灯光，关闭主控和 App 充电灯效，并把灯效交回系统。充电会继续，不会改动系统分区。",
+                        "This force-stops all Binder and Root light services, turns the main control and app charging effect off, and returns light control to the system. Charging continues and system partitions are not touched."))
+                .setPositiveButton(Lang.tr("强制停止"), (d, w) -> runForceStop())
+                .setNegativeButton(Lang.tr("取消"), null)
+                .show();
+    }
+
+    private void runForceStop() {
+        forceStopping = true;
+        showForceStopProgress();
+        final Context app = getApplicationContext();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                ModeStore.forceRootOff(app);
+                boolean binderOk = stopBinderForForce(app);
+                boolean rootNeeded = RootHook.hasInstalledExecutor(app)
+                        || RootHook.executorLooksRunning(app);
+                String rootResult = null;
+                if (rootNeeded) rootResult = RootHook.stop(app);
+                final boolean rootOk = !rootNeeded || RootHook.stopSucceeded(rootResult);
+                final String rootMessage = rootResult;
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        finishForceStop(binderOk, rootOk, rootMessage);
+                    }
+                });
+            }
+        }, "halo-force-stop").start();
+    }
+
+    private boolean stopBinderForForce(Context app) {
+        BinderService.forceRelease(app);
+        long end = System.currentTimeMillis() + 8000L;
+        while (System.currentTimeMillis() < end) {
+            if (!BinderService.isRunning() && !BinderService.hasPendingStop(app)) return true;
+            try { Thread.sleep(80L); }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        try {
+            app.stopService(new Intent(app, BinderService.class));
+            Thread.sleep(500L);
+        } catch (Throwable ignored) {
+        }
+        return !BinderService.isRunning() && !BinderService.hasPendingStop(app);
+    }
+
+    private void showForceStopProgress() {
+        dismissSwitchingDialog();
+        switchingDialog = new AlertDialog.Builder(this)
+                .setTitle(Lang.tr("正在强制停止"))
+                .setMessage(Lang.tr("正在停止 Binder 和 Root 灯光服务，并交还系统…"))
+                .setCancelable(false)
+                .create();
+        switchingDialog.show();
+        Ui.applyDialogBlur(switchingDialog);
+    }
+
+    private void finishForceStop(boolean binderOk, boolean rootOk, String rootMessage) {
+        dismissSwitchingDialog();
+        forceStopping = false;
+        String msg;
+        if (binderOk && rootOk) {
+            msg = Lang.tr("已强制停止全部灯光服务，主控已关闭；充电不受影响");
+        } else if (!binderOk && !rootOk) {
+            msg = Lang.tr("强制停止未完成：Binder 和 Root 都未能确认停止");
+        } else if (!binderOk) {
+            msg = Lang.tr("Binder 未能确认停止，请重新打开 App 再试");
+        } else {
+            msg = Lang.tr("Root 未能确认停止") + (rootMessage == null ? "" : "：" + rootMessage);
+        }
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+        refreshNotificationUi();
+        refreshBatteryUi();
     }
 
     private boolean batteryWhitelisted() {

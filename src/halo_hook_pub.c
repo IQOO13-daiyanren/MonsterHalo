@@ -74,7 +74,7 @@ static void on_sig(int s) { (void)s; g_stop = 1; }
 #define CMD_SET_V6 0xc1307612UL   /* Android 15/16 / OriginOS 5/6：304 字节包 */
 #define CMD_STOP   0x0000760fUL
 #define SZ 312
-#define HALO_VERSION "26.1"
+#define HALO_VERSION "26.2"
 #ifndef HALO_SOURCE_SHA
 #define HALO_SOURCE_SHA "unknown"
 #endif
@@ -391,13 +391,19 @@ static long long now_ms(void) {
 }
 // ptrace 主线程判断“现在是不是关灯”要用最终生效的 mode：
 // 顶层 mode=11 优先；否则多段开启时看当前 stage。这样 stage 选“关闭”时也会放行官方灯效。
+static const charge_effect *charge_slot_effect_locked(int slot);
 static int effective_mode_snapshot(void) {
     pthread_mutex_lock(&g_lock);
     int m = mode_code;
-    // 主“光环”关闭（mode=11）优先于充电效果；否则关掉主开关后插电仍会亮。
+    // 充电效果可覆盖普通灯效，包括主控关闭（mode=11）；
+    // 只有“强制停止”才通过关闭充电设置 + 停止执行器来彻底停掉。
     if (atomic_load(&g_charge_active)) {
-        pthread_mutex_unlock(&g_lock);
-        return m;
+        const charge_effect *ce = charge_slot_effect_locked(g_charge_effect);
+        if (ce && ce->mode != 11) {
+            int cm = ce->mode;
+            pthread_mutex_unlock(&g_lock);
+            return cm;
+        }
     }
     if (m != 11 && !work_mode_on && stages_n > 0 && stages_on) {
         int idx = g_stage_idx;
@@ -1515,7 +1521,7 @@ static void apply_effective(const char *why) {
         memcpy(cfg.work_timing, work_timing, sizeof(cfg.work_timing));
     }
     // 充电自定义效果：生效时完全替换普通效果，普通多段/底层类型都不再参与。
-    int charge_slot = (cfg.mode != 11 && atomic_load(&g_charge_active)) ? g_charge_effect : -1;
+    int charge_slot = atomic_load(&g_charge_active) ? g_charge_effect : -1;
     const charge_effect *ce = charge_slot >= 0
             ? charge_slot_effect_locked(charge_slot) : NULL;
     if (ce) {

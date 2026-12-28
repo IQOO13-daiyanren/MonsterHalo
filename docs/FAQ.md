@@ -1,6 +1,6 @@
 # FAQ
 
-当前版本 **V28.0**（versionCode 333），内置执行器 **26.1**。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，操作细节见 [USAGE.md](USAGE.md)。
+当前版本 **V28.0.1**（versionCode 333），内置执行器 **26.2**。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，操作细节见 [USAGE.md](USAGE.md)。
 
 ### 安全里的“移除执行器”会做什么？
 
@@ -64,7 +64,7 @@ pm install -r -t /data/local/tmp/h.apk
 - 同包名（`com.monsterhalo.pub`）的后续版本可直接覆盖安装。模块、多段与设置保存在 SharedPreferences 中，覆盖安装不丢失。
 - v21.17 起包名与签名证书更换。v21.16 及更早版本不能直接覆盖到新包，需安装新包；旧包中的模块与配置不迁移。
 - Root 路线升级前先关闭光环并等灯灭（若开启充电灯效，同时拔掉充电器）；升级 App 后启动会弹「重装执行器」提示，也可在 设置 → 执行器 里处理。Binder 路线升级后重新进入 App 即可，不需要 root 执行器。
-- 当前版本 V28.0，versionCode 333，内置执行器 26.1。APK 哈希与仓库根目录 `SHA256SUMS` 对照。
+- 当前版本 V28.0.1，versionCode 333，内置执行器 26.1。APK 哈希与仓库根目录 `SHA256SUMS` 对照。
 
 ## 执行器与系统控制
 

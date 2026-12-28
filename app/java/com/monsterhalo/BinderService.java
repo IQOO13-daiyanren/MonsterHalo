@@ -47,6 +47,7 @@ public class BinderService extends Service {
 
     static final String ACTION_APPLY = "com.monsterhalo.action.BINDER_APPLY";
     static final String ACTION_STOP = "com.monsterhalo.action.BINDER_STOP";
+    static final String ACTION_FORCE_RELEASE = "com.monsterhalo.action.BINDER_FORCE_RELEASE";
     static final String ACTION_REFRESH_LANG = "com.monsterhalo.action.BINDER_REFRESH_LANG";
     static final String ACTION_STATE = "com.monsterhalo.action.BINDER_STATE";
     static final String EXTRA_ACTIVE = "active";
@@ -159,6 +160,24 @@ public class BinderService extends Service {
             c.startService(i);
         } catch (Throwable t) {
             c.stopService(i);
+        }
+    }
+
+    /** 强制停止：撤掉我们自己的灯效记录，不盖黑帧，把灯光状态交还系统。 */
+    static boolean forceRelease(Context c) {
+        if (c == null) return false;
+        c.getSharedPreferences(PREFS, MODE_PRIVATE)
+                .edit().putBoolean(K_ACTIVE, false).commit();
+        if (!running && !hasPendingStop(c)) return true;
+        try {
+            Intent i = new Intent(c, BinderService.class).setAction(ACTION_FORCE_RELEASE);
+            if (running) c.startService(i);
+            else if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i);
+            else c.startService(i);
+            return true;
+        } catch (Throwable t) {
+            lastError = t.getClass().getSimpleName() + ": " + t.getMessage();
+            return false;
         }
     }
 
@@ -327,6 +346,14 @@ public class BinderService extends Service {
                 return START_STICKY;
             }
             shutdown(false);
+            return START_NOT_STICKY;
+        }
+        if (ACTION_FORCE_RELEASE.equals(action)) {
+            if (!foregrounded && !ensureForeground()) {
+                fail(Lang.tr("无法恢复前台服务：") + lastError());
+                return START_NOT_STICKY;
+            }
+            forceReleaseInternal();
             return START_NOT_STICKY;
         }
         if (ACTION_REFRESH_LANG.equals(action)) {
@@ -515,6 +542,53 @@ public class BinderService extends Service {
                 .edit().putBoolean(K_PENDING_STOP, false).apply();
         releaseCpuLock();
         return true;
+    }
+
+    /** 只释放我们的灯效记录；不发送黑帧，不杀系统官方灯效。 */
+    private void forceReleaseInternal() {
+        generation++;
+        if (advance != null) {
+            handler.removeCallbacks(advance);
+            advance = null;
+        }
+        handler.removeCallbacks(stopRetry);
+        boolean released = true;
+        if (currentId != Integer.MIN_VALUE) {
+            if (!bridge.isConnected() && !bridge.connect()) {
+                released = false;
+            } else if (!bridge.stopById(currentId)) {
+                // 记录级停止失败时才兜底清全部；绝不盖黑帧。
+                released = bridge.stopAll();
+            }
+        }
+        SharedPreferences sh = getSharedPreferences(PREFS, MODE_PRIVATE);
+        if (released) {
+            currentId = Integer.MIN_VALUE;
+            effect = null;
+            showIndex = 0;
+            announced = false;
+            sh.edit().putBoolean(K_PENDING_STOP, false).apply();
+            running = false;
+            releaseCpuLock();
+            broadcastState(false, "");
+            if (foregrounded) {
+                stopForeground(STOP_FOREGROUND_REMOVE);
+                foregrounded = false;
+            }
+            stopSelf();
+        } else {
+            // 不能假装交还成功；保留记录并让下次打开补清理。
+            running = false;
+            sh.edit().putBoolean(K_PENDING_STOP, true).apply();
+            lastError = Lang.tr("交还系统失败，灯光可能还在");
+            broadcastState(false, lastError);
+            releaseCpuLock();
+            if (foregrounded) {
+                stopForeground(STOP_FOREGROUND_REMOVE);
+                foregrounded = false;
+            }
+            stopSelf();
+        }
     }
 
     private void finishShutdown() {

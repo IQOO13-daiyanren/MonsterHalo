@@ -459,7 +459,7 @@ int main(void) {
         assert(is_charge_effect_signature((const unsigned char *)w, 312) == 0);
     }
 
-    // 主光环关闭（mode=11）优先于充电效果：即使充电开关仍开启，也必须按关闭处理。
+    // 充电可覆盖主控关闭；强制停止会另外关闭充电并停执行器。
     {
         FILE *pf = fopen(PREFS, "rb");
         assert(pf != NULL);
@@ -484,7 +484,7 @@ int main(void) {
         assert(atomic_load(&g_charge_ctrl) == 1);
         assert(charge_update_locked(1, 40, 30000) == 1);
         assert(atomic_load(&g_charge_active) == 1 && g_charge_effect == 0);
-        assert(effective_mode_snapshot() == 11);
+        assert(effective_mode_snapshot() == g_charge_rules[0].effect.mode);
     }
 
     // 手改/旧版本留下的重叠档位只保留先出现的一条，不能把重叠状态送进状态机。

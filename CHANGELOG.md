@@ -1,5 +1,14 @@
 # 版本记录
 
+### v28.0.1（versionCode 334 / 执行器 26.2）- 2026-12-29
+
+**主控关闭时充电灯效仍接管；设置新增“强制停止并交还系统”。**
+
+- **充电优先级修正**：主控关闭（mode=11）不再压过充电灯效；主控关闭 + 充电 + 充电灯效开启时，充电灯效仍工作。普通灯效与充电灯效是覆盖关系，不会同时下发。
+- **强制停止**：设置新增入口，停止 Binder/Root 全部灯光、关闭主控和 App 充电灯效；Root 释放 STOP，Binder 走独立 release 路径，撤掉自己的灯效记录而不盖黑帧，交还系统原始状态。充电继续，不改系统分区。
+- **版本**：App 28.0.1 / versionCode 334；内置执行器 26.2。
+- **测试**：`prefs + interface tests: OK`、`runtime: off / retry / recovery OK`、`halo logic tests: OK (688 checks)`、`binder logic tests: OK (661 checks)`；签名与 SHA 校验通过。
+
 ### v28.0（versionCode 333 / 执行器 26.1）- 2026-12-29
 
 **Binder 真永久：由 HAL 自己循环；自定义次数走同一路线。**
