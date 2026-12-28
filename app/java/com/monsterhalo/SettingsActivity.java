@@ -43,6 +43,7 @@ public class SettingsActivity extends Activity {
     private String appVersionLabel;
     private boolean activityResumed;
     private boolean switchingToBinder;
+    private boolean switchRequireStop;
     private AlertDialog switchingDialog;
     private String languageAtCreate;
 
@@ -150,6 +151,8 @@ public class SettingsActivity extends Activity {
             backgroundCard = backgroundCard();
             root.addView(backgroundCard, ui.lp(-1, -2, 12, 0));
         }
+        View statsCard = statsCard();
+        root.addView(statsCard, ui.lp(-1, -2, 12, 0));
         View aboutCard = aboutCard();
         root.addView(aboutCard, ui.lp(-1, -2, 12, 0));
 
@@ -173,7 +176,7 @@ public class SettingsActivity extends Activity {
         setContentView(sv);
 
         if (ValueAnimator.areAnimatorsEnabled()) {
-            final View[] cards = {languageCard, modeCard, executorCard, backgroundCard, aboutCard};
+            final View[] cards = {languageCard, modeCard, executorCard, backgroundCard, statsCard, aboutCard};
             for (int i = 0; i < cards.length; i++) {
                 if (cards[i] == null) continue;
                 cards[i].setAlpha(0f);
@@ -338,6 +341,25 @@ public class SettingsActivity extends Activity {
         return card;
     }
 
+    private View statsCard() {
+        LinearLayout card = ui.card();
+        card.addView(ui.label(Lang.t("安装数", "Installs")));
+        card.addView(ui.text(Lang.t(
+                "匿名统计，只发送一个随机安装 ID；覆盖安装不重复。",
+                "Anonymous; one random install ID only. Upgrading in place does not count again."),
+                12f, Ui.SUB), ui.lp(-1, -2, 8, 0));
+
+        TextView view = ui.chip(Lang.t("查看安装数", "View install count"), false);
+        view.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(SettingsActivity.this, StatsActivity.class));
+            }
+        });
+        Fx.pressable(view, Haptics.LIGHT);
+        card.addView(view, ui.lp(-1, ui.dp(44), 10, 0));
+        return card;
+    }
+
     private void openUpdatePage() {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(UPDATE_URL)));
@@ -391,14 +413,8 @@ public class SettingsActivity extends Activity {
             }
             // 先保存 Root 的旧状态并把顶层模式关掉，再等 su 真正把执行器停掉。
             ModeStore.suspendRootForBinder(this);
-            // 路线选择先落盘：即使切换过程中页面被回收，下次打开也直接进入 Binder，
-            // 不会重新落回 Root 再重复走一遍停止流程。
-            ModeStore.setMode(this, ModeStore.BINDER);
-            if (!RootHook.executorLooksRunning(this)) {
-                // 状态文件不新鲜：临时 root 可能已经掉了，执行器也没在跑。不要再弹 su。
-                ModeStore.open(this, ModeStore.BINDER);
-                return;
-            }
+            switchRequireStop = RootHook.executorLooksRunning(this);
+            // 不能在主线程等 su（授权提示/卡住会 ANR）；停止和确认统一放后台线程。
             switchingToBinder = true;
             showSwitchingDialog();
             final Context app = getApplicationContext();
@@ -449,9 +465,18 @@ public class SettingsActivity extends Activity {
     private void finishSwitchToBinder(String result) {
         dismissSwitchingDialog();
         switchingToBinder = false;
+        if (switchRequireStop && !RootHook.stopSucceeded(result)) {
+            // 停止失败时留在 Root，恢复切换前保存的配置，不能假装已经切换成功。
+            ModeStore.restoreRootAfterBinder(this);
+            if (result != null && result.length() > 0) {
+                Toast.makeText(this, result, Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
         if (result != null && result.length() > 0) {
             Toast.makeText(this, result, Toast.LENGTH_LONG).show();
         }
+        ModeStore.setMode(this, ModeStore.BINDER);
         if (isFinishing() || isDestroyed()) return;
         if (activityResumed) {
             ModeStore.open(this, ModeStore.BINDER);
