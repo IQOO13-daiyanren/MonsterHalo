@@ -888,7 +888,7 @@ public class MainActivity extends Activity {
         LinearLayout foot = new LinearLayout(this);
         foot.setOrientation(LinearLayout.VERTICAL);
         foot.setGravity(Gravity.CENTER);
-        TextView fBrand = ui.text("Monster Halo · iQOO 13", 10.5f, Ui.FAINT);
+        TextView fBrand = ui.text("Monster Halo · " + DeviceModel.current(), 10.5f, Ui.FAINT);
         fBrand.setGravity(Gravity.CENTER);
         foot.addView(fBrand);
         TextView fVer = ui.text(Lang.tr("版本 ") + (appVersionLabel == null ? "" : appVersionLabel),
@@ -1392,7 +1392,7 @@ public class MainActivity extends Activity {
         brandTitle = titleRow;
         hero.addView(titleRow);
 
-        TextView sub = ui.text(Lang.tr("iQOO 13"), 13f, Ui.SUB);
+        TextView sub = ui.text(DeviceModel.current(), 13f, Ui.SUB);
         sub.setLetterSpacing(0.015f);
         sub.setGravity(Gravity.CENTER);
         brandSubtitle = sub;

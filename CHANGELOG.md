@@ -1,5 +1,21 @@
 # 版本记录
 
+### v27.2（versionCode 313）- 2026-12-28
+
+**App 27.2 / 内置执行器 26.0（执行器未变）。iQOO 15 Binder 已实测可点亮，加入机型识别；Binder 模块补齐拖动、改名和参数编辑（内置模块可就地覆盖）。**
+
+- **iQOO 15 免 root 路线**：根据抖音朋友 2026-12-28 提供的真机数据，iQOO 15（V2505A）可通过 Binder 路线点亮；Root 路线仍只在海外 OOS6 全量包上静态反推、未在真机 Root 环境验证。启动 Root 时提示改为“Binder 已有真机可点亮数据；Root 仍理论适配”。
+- **机型识别**：新增 `DeviceModel`，`Build.MODEL` 含 `V2408` 显示 iQOO 13，含 `V2505` 显示 iQOO 15，其它显示 iQOO；Root 首页副标题、更多页页脚、Binder 首页副标题自动切换。
+- **Binder 模块拖动排序**：新增 `style_order` 持久化；17 个内置和自制模板都可长按拖动排序。
+- **Binder 模块自命名**：长按不拖动出菜单（重命名 / 编辑参数 / 恢复默认）；内置用 `builtin_style_<i>_name`，自制用原 `custom_style_<slot>_name`，通知和界面名称同步。
+- **长按编辑参数**：
+  - 自制模板：打开原自制编辑器，继续编辑动作、四色、周期、次数、亮度、段数。
+  - 内置 17 个模块：用当前参数预填，保存为 `builtin_style_<i>_spec/_name`，**就地覆盖该内置模块**；BinderService 实际播放优先读取覆盖模板；可一键恢复默认。
+  - Binder 预览、颜色/亮度/周期/模式读取覆盖模板；已编辑内置样式的手动改色会提示长按编辑参数里改。
+- **其他**：Root 现有拖动/改名保留；Root 内置预设未强行套用 Binder 模板参数。
+- **版本**：App 27.2 / versionCode 313；内置执行器仍 26.0；权限保持 5 项，没有 `INTERNET`。
+- **测试**：`prefs + interface tests: OK`、`runtime: off / retry / recovery OK`、`halo logic tests: OK (688 checks)`、`binder logic tests: OK (165 checks)`；本地签名构建通过。
+
 ### v27.1（versionCode 310）- 2026-12-28
 
 **App 27.1 / 内置执行器 26.0（执行器未变）。首页重装大按钮移到设置，首次安装与覆盖安装改为弹窗，并修复卸载重装误把旧执行器显示为已连接。**

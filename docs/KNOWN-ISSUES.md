@@ -1,8 +1,8 @@
 # 已知问题与限制
 
-当前版本 **V27.1**（versionCode 310），内置执行器 **26.0**。V26.0 起有 Root 完整模式与免 root（Binder）模式两条路线；V26.1 改命名，V26.2 新增英文界面、浏览器检查更新与联系信息，执行器逻辑未变。
+当前版本 **V27.2**（versionCode 313），内置执行器 **26.0**。V26.0 起有 Root 完整模式与免 root（Binder）模式两条路线；V26.1 改命名，V26.2 新增英文界面、浏览器检查更新与联系信息，执行器逻辑未变。
 
-## 1. V27.1 的验证范围
+## 1. V27.2 的验证范围
 
 - 已通过的本地验证：`prefs + interface tests: OK`、`runtime: off / retry / recovery OK`、`halo logic tests: OK (688 checks)`、`binder logic tests: OK (165 checks)`、Android 源码全量编译、签名 APK 与资产/证书校验。
 - V26.1 仅把单色呼吸引擎选项改名为「单色呼吸」并同步说明；V26.2 新增英文切换、检查更新按钮和联系信息；执行器仍为 26.0。
@@ -13,7 +13,7 @@
 ## 2. 平台支持
 
 - 公开验证以 iQOO 13（V2408A）为主：OriginOS 7 / Android 17 为主测试环境，OriginOS 6 / Android 16 有真机验证记录；OriginOS 5 / Android 15 仅全量包静态核对，未真机实测。
-- **iQOO 15（V2505A）**：仅海外 OOS6 全量包 `PD2505F_A_16.0.22.3.W20` 静态反推，**理论可行，未经真机验证，不构成真机保证**。Root 路线保留固定 312 字节的单向静态档位并在启动时提示“未经真机”；Binder 路线是否能调用 `vivo_light_service` 也未经该机型真机验证。取证见 [iQOO15-vlight-全量包取证与接口笔记.md](iQOO15-vlight-全量包取证与接口笔记.md)。
+- **iQOO 15（V2505A）**：**免 root Binder 路线已有真机可点亮数据**（抖音朋友提供）；Root 路线仍仅海外 OOS6 全量包 `PD2505F_A_16.0.22.3.W20` 静态反推，**理论可行，未经真机 Root 验证，不构成真机保证**。Root 路线保留固定 312 字节单向静态档位并在启动时提示“未经真机”。取证见 [iQOO15-vlight-全量包取证与接口笔记.md](iQOO15-vlight-全量包取证与接口笔记.md)。
 - 其它机型、系统版本、修改过的系统均未验证。Root 路线受内置机型校验影响；Binder 路线还取决于设备是否提供可用的 `vivo_light_service`。
 - 免 root 路线需要系统服务接受普通 App 调用；系统更新可能改变 Binder/JSON 行为，App 会明确报错而不是假装成功。
 
@@ -27,6 +27,7 @@
 ## 4. 免 root（Binder）路线的限制
 
 - 只支持官方 JSON 的 strobe / marquee（四色呼吸用 marquee/pulse）、四灯颜色、亮度、速度、循环次数和自制 1–8 段模板；不支持 Root 的 Type 0–6、充电档位、逐灯关闭、多段编排（Root 版）和体检包。
+- Binder 模块支持长按拖动排序、重命名和参数编辑；17 个内置模块可就地覆盖，`restore` 可恢复默认。iQOO 15 的 Binder 路线已有真机可点亮数据，但其它机型仍取决于系统 `vivo_light_service`。
 - 灯效依赖前台服务、常驻通知和 WakeLock。Android 13+ 未授予通知权限时灯效仍可用，但常驻通知可能不显示；系统清理后台/强制停止 App 会停止灯效。
 - 循环默认开启「持续循环」，由 App 的 `BinderService` 按段续播；关闭后按选定次数播完一轮自动停止并结束前台服务。它不是芯片级永久标志，而是 App 侧续播。
 - 设备没有 `vivo_light_service`、服务调用失败或系统更新改变接口时会明确报错。免 root 模式不运行 root 执行器，不支持模式选择/官方 STOP 拦截。

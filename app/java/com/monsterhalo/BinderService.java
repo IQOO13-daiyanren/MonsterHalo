@@ -162,6 +162,8 @@ public class BinderService extends Service {
 
     static String styleName(SharedPreferences sp, int style) {
         if (style >= 0 && style < BinderPresets.NAMES.length) {
+            String n = sp.getString("builtin_style_" + style + "_name", "");
+            if (n != null && n.length() > 0) return n;
             return Lang.tr(BinderPresets.NAMES[style]);
         }
         int slot = style - BinderPresets.NAMES.length;
@@ -277,7 +279,13 @@ public class BinderService extends Service {
             }
             e = BinderCustom.build(styleName(sp, style), segs);
         } else {
-            e = BinderPresets.create(style, colors, bright, speed, count);
+            String spec = sp.getString("builtin_style_" + style + "_spec", "");
+            List<BinderCustom.Segment> segs = BinderCustom.parseSpec(spec);
+            if (!segs.isEmpty()) {
+                e = BinderCustom.build(styleName(sp, style), segs);
+            } else {
+                e = BinderPresets.create(style, colors, bright, speed, count);
+            }
         }
         if (e.segs.isEmpty()) {
             fail(Lang.tr("没有可播放的灯效"));

@@ -87,6 +87,24 @@ final class BinderPresets {
         return clampStyle(style);
     }
 
+    /** 内置样式对应的可编辑模板：动作、固定/跟随配色、当前周期/次数/亮度。 */
+    static BinderCustom.Template templateForStyle(int styleIndex, int[] userColors,
+                                                  int brightness, int periodMs, int count) {
+        int s = clampStyle(styleIndex);
+        BinderCustom.Template t = new BinderCustom.Template();
+        BinderCustom.Segment seg = new BinderCustom.Segment();
+        // 0..6 与 BinderCustom.kind 的 7 种基础动作一一对应；7..16 按实际 marquee/strobe 落点。
+        int[] kinds = {0, 1, 2, 3, 4, 5, 6, 6, 3, 5, 1, 3, 4, 0, 2, 0, 6};
+        seg.kind = kinds[s];
+        seg.periodMs = Math.max(100, Math.min(3000, periodMs));
+        seg.count = Math.max(1, Math.min(50, count));
+        seg.brightness = Math.max(1, Math.min(100, brightness));
+        seg.colors = colorsForStyle(s, userColors);
+        t.segs.add(seg);
+        t.name = Lang.tr(NAMES[s]);
+        return t;
+    }
+
     static BinderEffect create(int styleIndex, int[] colors, int brightness,
                                int periodMs, int count) {
         int style = clampStyle(styleIndex);

@@ -305,6 +305,11 @@ public final class Lang {
         EN_TEXT.put("\n已取消启动。", "\nStart canceled.");
         EN_TEXT.put("知道了", "Got it");
         EN_TEXT.put("iQOO 15 仅有理论适配", "iQOO 15 has theoretical support only");
+        EN_TEXT.put("iQOO 15 Root 仅有理论适配", "iQOO 15 Root support is still theoretical");
+        EN_TEXT.put("免 root（Binder）路线已有 iQOO 15 真机可点亮的数据；\n",
+                "The no-root (Binder) route already has real-device data showing iQOO 15 can light up;\n");
+        EN_TEXT.put("Root 路线目前只有海外 OOS6 全量包静态反推，未在 iQOO 15 真机验证。\n",
+                "Root support is still based only on static analysis of the overseas OOS6 full package and has not been verified on a real iQOO 15.\n");
         EN_TEXT.put("当前机型：", "Current model: ");
         EN_TEXT.put("目前只有海外 OOS6 全量包的静态反推，理论可行；\n", "Currently only a static reverse-engineering of the overseas OOS6 full package exists, so it is theoretically feasible;\n");
         EN_TEXT.put("尚未在任何 iQOO 15 真机验证，不构成真机保证。\n", "it has not been verified on any real iQOO 15 device and comes with no guarantee.\n");
@@ -553,6 +558,16 @@ public final class Lang {
         EN_TEXT.put("自定义", "Custom");
         EN_TEXT.put("留空恢复默认名字（", "Leave blank to restore the default name (");
         EN_TEXT.put("重命名模块", "Rename module");
+        EN_TEXT.put("重命名", "Rename");
+        EN_TEXT.put("编辑参数", "Edit parameters");
+        EN_TEXT.put("恢复默认", "Reset to default");
+        EN_TEXT.put("编辑内置光效", "Edit built-in effect");
+        EN_TEXT.put("已保存内置光效：", "Built-in effect saved: ");
+        EN_TEXT.put("已恢复默认光效：", "Built-in effect reset: ");
+        EN_TEXT.put("，长按管理", ", long-press to manage");
+        EN_TEXT.put("这个模块使用模板内的四色；长按编辑参数里改色",
+                "This module uses the palette in its template; long-press → Edit parameters to change colors");
+        EN_TEXT.put(" · 已编辑", " · edited");
         EN_TEXT.put("已重命名为：", "Renamed to: ");
         EN_TEXT.put("已关闭", "Off");
         EN_TEXT.put("还没有多段。加几段，到点自动切，循环播放。", "No multi-stage setup yet. Add some stages to switch automatically and play in a loop.");

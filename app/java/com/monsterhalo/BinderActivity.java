@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.ClipData;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
@@ -25,9 +26,12 @@ import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.view.DragEvent;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewParent;
+import android.view.MotionEvent;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.WindowInsets;
@@ -62,6 +66,7 @@ public class BinderActivity extends Activity {
     };
     private static final int REQ_NOTIF = 7132;
     private static final long APPLY_DEBOUNCE_MS = 180L;
+    private static final String STYLE_DRAG_LABEL = "MonsterHaloBinderStyle";
 
     private Ui ui;
     private SharedPreferences sp;
@@ -69,6 +74,10 @@ public class BinderActivity extends Activity {
     private int style;
     private final BinderCustom.Template[] customTpl =
             new BinderCustom.Template[BinderCustom.MAX_TEMPLATES];
+    private final BinderCustom.Template[] builtinTpl =
+            new BinderCustom.Template[BinderPresets.NAMES.length];
+    private final String[] builtinNames = new String[BinderPresets.NAMES.length];
+    private final List<Integer> styleOrder = new ArrayList<Integer>();
     private int brightness = 100;
     private int periodMs = 2000;
     private int count = 8;
@@ -85,6 +94,9 @@ public class BinderActivity extends Activity {
     private final List<ViewGroup> entranceClipGroups = new ArrayList<ViewGroup>();
     private final Handler uiThread = new Handler(Looper.getMainLooper());
     private final Rect previewRect = new Rect();
+    private boolean styleDragging;
+    private int styleDragToken = -1;
+    private List<Integer> styleDragOrder;
 
     private boolean activityResumed;
     private boolean receiverRegistered;
@@ -277,6 +289,8 @@ public class BinderActivity extends Activity {
             bright[i] = brightness;
         }
         loadCustomTemplates();
+        loadBuiltinOverrides();
+        loadStyleOrder();
     }
 
     private void loadCustomTemplates() {
@@ -299,6 +313,76 @@ public class BinderActivity extends Activity {
         }
     }
 
+    private void loadBuiltinOverrides() {
+        for (int i = 0; i < builtinTpl.length; i++) {
+            String n = sp.getString("builtin_style_" + i + "_name", "");
+            builtinNames[i] = n == null ? "" : n;
+            String spec = sp.getString("builtin_style_" + i + "_spec", "");
+            List<BinderCustom.Segment> segs = BinderCustom.parseSpec(spec);
+            if (segs.isEmpty()) {
+                builtinTpl[i] = null;
+                continue;
+            }
+            BinderCustom.Template t = new BinderCustom.Template();
+            t.segs = segs;
+            t.name = styleName(i);
+            builtinTpl[i] = t;
+        }
+    }
+
+    private void loadStyleOrder() {
+        styleOrder.clear();
+        String raw = sp.getString("style_order", "");
+        if (raw != null && raw.length() > 0) {
+            for (String part : raw.split(",")) {
+                try {
+                    int idx = Integer.parseInt(part.trim());
+                    if (isValidStyleIndex(idx) && !styleOrder.contains(Integer.valueOf(idx))) {
+                        styleOrder.add(Integer.valueOf(idx));
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        for (int i = 0; i < BinderPresets.NAMES.length; i++) {
+            if (!styleOrder.contains(Integer.valueOf(i))) styleOrder.add(Integer.valueOf(i));
+        }
+        for (int slot = 0; slot < customTpl.length; slot++) {
+            int idx = BinderPresets.NAMES.length + slot;
+            if (customTpl[slot] != null && !styleOrder.contains(Integer.valueOf(idx))) {
+                styleOrder.add(Integer.valueOf(idx));
+            }
+        }
+    }
+
+    private boolean isValidStyleIndex(int idx) {
+        return (idx >= 0 && idx < BinderPresets.NAMES.length) || isCustomStyle(idx);
+    }
+
+    private void ensureStyleInOrder(int idx) {
+        if (isValidStyleIndex(idx) && !styleOrder.contains(Integer.valueOf(idx))) {
+            styleOrder.add(Integer.valueOf(idx));
+        }
+    }
+
+    private void removeStyleFromOrder(int idx) {
+        styleOrder.remove(Integer.valueOf(idx));
+    }
+
+    private boolean hasTemplate(int idx) {
+        if (idx >= 0 && idx < BinderPresets.NAMES.length) return builtinTpl[idx] != null;
+        return isCustomStyle(idx);
+    }
+
+    private BinderCustom.Template templateFor(int idx) {
+        if (idx >= 0 && idx < BinderPresets.NAMES.length) return builtinTpl[idx];
+        return isCustomStyle(idx) ? customTpl[styleSlot(idx)] : null;
+    }
+
+    private boolean isBuiltinEdited(int idx) {
+        return idx >= 0 && idx < BinderPresets.NAMES.length && builtinTpl[idx] != null;
+    }
+
     private boolean isCustomStyle(int idx) {
         int slot = idx - BinderPresets.NAMES.length;
         return slot >= 0 && slot < BinderCustom.MAX_TEMPLATES && customTpl[slot] != null;
@@ -312,7 +396,11 @@ public class BinderActivity extends Activity {
     }
 
     private String styleName(int idx) {
-        if (idx >= 0 && idx < BinderPresets.NAMES.length) return Lang.tr(BinderPresets.NAMES[idx]);
+        if (idx >= 0 && idx < BinderPresets.NAMES.length) {
+            String n = builtinNames[idx];
+            if (n != null && n.length() > 0) return n;
+            return Lang.tr(BinderPresets.NAMES[idx]);
+        }
         if (isCustomStyle(idx)) return customTpl[idx - BinderPresets.NAMES.length].name;
         return Lang.tr(BinderPresets.NAMES[0]);
     }
@@ -378,10 +466,9 @@ public class BinderActivity extends Activity {
                     sp.edit().remove("custom_style_" + s + "_spec")
                             .remove("custom_style_" + s + "_name").apply();
                     customTpl[s] = null;
-                    if (style == BinderPresets.NAMES.length + s) {
-                        style = 0;
-                        saveState();
-                    }
+                    removeStyleFromOrder(BinderPresets.NAMES.length + s);
+                    if (style == BinderPresets.NAMES.length + s) style = 0;
+                    saveState();
                     buildStyleGrid();
                     refreshAll();
                     if (active) scheduleApply();
@@ -471,7 +558,19 @@ public class BinderActivity extends Activity {
     }
 
     private void openCustomEditor(final int slot, final BinderCustom.Template working) {
-        final boolean existing = customTpl[slot] != null;
+        openEditor(slot, -1, working);
+    }
+
+    private void openBuiltinEditor(final int style, final BinderCustom.Template working) {
+        openEditor(-1, style, working);
+    }
+
+    private void openEditor(final int slot, final int builtinStyle,
+                            final BinderCustom.Template working) {
+        final boolean existing = builtinStyle >= 0
+                ? builtinTpl[builtinStyle] != null : customTpl[slot] != null;
+        final String defaultName = builtinStyle >= 0
+                ? Lang.tr(BinderPresets.NAMES[builtinStyle]) : Lang.tr("自制 ") + (slot + 1);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(ui.dp(14), ui.dp(6), ui.dp(14), ui.dp(4));
@@ -483,7 +582,7 @@ public class BinderActivity extends Activity {
         final EditText nameInput = new EditText(this);
         nameInput.setSingleLine(true);
         nameInput.setText(working.name == null || working.name.length() == 0
-                ? Lang.tr("自制 ") + (slot + 1) : working.name);
+                ? defaultName : working.name);
         nameInput.setSelectAllOnFocus(true);
         nameInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(20)});
         nameInput.setHint(Lang.tr("光效名字"));
@@ -530,7 +629,7 @@ public class BinderActivity extends Activity {
                     @Override public void onClick(View v) {
                         working.segs.remove(segIdx);
                         if (holderDialog[0] != null) holderDialog[0].dismiss();
-                        openCustomEditor(slot, working);
+                        openEditor(slot, builtinStyle, working);
                     }
                 });
                 head.addView(del);
@@ -657,7 +756,7 @@ public class BinderActivity extends Activity {
                     ns.colors = BinderEffect.copyColors(cols);
                     working.segs.add(ns);
                     if (holderDialog[0] != null) holderDialog[0].dismiss();
-                    openCustomEditor(slot, working);
+                    openEditor(slot, builtinStyle, working);
                 }
             });
             attachTap(addSeg, Haptics.LIGHT);
@@ -669,7 +768,8 @@ public class BinderActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
         final AlertDialog d = new AlertDialog.Builder(this)
-                .setTitle(existing ? Lang.tr("编辑自制光效") : Lang.tr("新建自制光效"))
+                .setTitle(builtinStyle >= 0 ? Lang.tr("编辑内置光效")
+                        : (existing ? Lang.tr("编辑自制光效") : Lang.tr("新建自制光效")))
                 .setView(sv)
                 .setPositiveButton(Lang.tr("保存"), null)
                 .setNegativeButton(Lang.tr("取消"), null)
@@ -711,17 +811,36 @@ public class BinderActivity extends Activity {
                                     Toast.LENGTH_SHORT).show();
                             return;
                         }
-                        working.name = n.length() == 0 ? Lang.tr("自制 ") + (slot + 1) : n;
-                        sp.edit().putString("custom_style_" + slot + "_spec", spec)
-                                .putString("custom_style_" + slot + "_name", working.name).apply();
-                        customTpl[slot] = working.copy();
-                        style = BinderPresets.NAMES.length + slot;
-                        saveState();
-                        buildStyleGrid();
-                        refreshAll();
-                        if (active) scheduleApply();
-                        Toast.makeText(BinderActivity.this,
-                                Lang.tr("已保存自制光效：") + working.name, Toast.LENGTH_SHORT).show();
+                        if (builtinStyle >= 0) {
+                            boolean defaultNameHit = n.length() == 0 || n.equals(defaultName);
+                            builtinNames[builtinStyle] = defaultNameHit ? "" : n;
+                            working.name = defaultNameHit ? defaultName : n;
+                            sp.edit().putString("builtin_style_" + builtinStyle + "_spec", spec)
+                                    .putString("builtin_style_" + builtinStyle + "_name",
+                                            builtinNames[builtinStyle]).apply();
+                            builtinTpl[builtinStyle] = working.copy();
+                            style = builtinStyle;
+                            ensureStyleInOrder(style);
+                            saveState();
+                            buildStyleGrid();
+                            refreshAll();
+                            if (active) scheduleApply();
+                            Toast.makeText(BinderActivity.this,
+                                    Lang.tr("已保存内置光效：") + working.name, Toast.LENGTH_SHORT).show();
+                        } else {
+                            working.name = n.length() == 0 ? Lang.tr("自制 ") + (slot + 1) : n;
+                            sp.edit().putString("custom_style_" + slot + "_spec", spec)
+                                    .putString("custom_style_" + slot + "_name", working.name).apply();
+                            customTpl[slot] = working.copy();
+                            style = BinderPresets.NAMES.length + slot;
+                            ensureStyleInOrder(style);
+                            saveState();
+                            buildStyleGrid();
+                            refreshAll();
+                            if (active) scheduleApply();
+                            Toast.makeText(BinderActivity.this,
+                                    Lang.tr("已保存自制光效：") + working.name, Toast.LENGTH_SHORT).show();
+                        }
                         d.dismiss();
                     }
                 });
@@ -740,6 +859,12 @@ public class BinderActivity extends Activity {
         e.putBoolean(BinderService.K_FOREVER, forever);
         e.putBoolean(BinderService.K_ACTIVE, active);
         for (int i = 0; i < 4; i++) e.putInt(BinderService.K_COLOR_PREFIX + i, cols[i]);
+        StringBuilder order = new StringBuilder();
+        for (int i = 0; i < styleOrder.size(); i++) {
+            if (i > 0) order.append(',');
+            order.append(styleOrder.get(i));
+        }
+        e.putString("style_order", order.toString());
         e.apply();
     }
 
@@ -1078,7 +1203,7 @@ public class BinderActivity extends Activity {
         brandTitle = titleRow;
         hero.addView(titleRow);
 
-        TextView sub = ui.text(Lang.tr("iQOO 13"), 13f, Ui.SUB);
+        TextView sub = ui.text(DeviceModel.current(), 13f, Ui.SUB);
         sub.setLetterSpacing(0.015f);
         sub.setGravity(Gravity.CENTER);
         brandSubtitle = sub;
@@ -1164,6 +1289,11 @@ public class BinderActivity extends Activity {
 
         styleRow = new LinearLayout(this);
         styleRow.setOrientation(LinearLayout.VERTICAL);
+        styleRow.setOnDragListener(new View.OnDragListener() {
+            @Override public boolean onDrag(View view, DragEvent event) {
+                return onStyleGridDrag(event);
+            }
+        });
         card.addView(styleRow, ui.lp(-1, -2, 10, 0));
         buildStyleGrid();
 
@@ -1268,11 +1398,15 @@ public class BinderActivity extends Activity {
         same.setTextSize(12.5f);
         same.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
+                if (hasTemplate(style)) {
+                    Toast.makeText(BinderActivity.this,
+                            Lang.tr("这个模块使用模板内的四色；长按编辑参数里改色"),
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 if (style >= BinderPresets.FIXED_START) {
                     Toast.makeText(BinderActivity.this,
-                            isCustomStyle(style)
-                                    ? Lang.tr("自制光效使用模板内的四色；在自制光效里改色")
-                                    : Lang.tr("这个光效使用固定配色；切回前 7 个基础光效可改四灯颜色"),
+                            Lang.tr("这个光效使用固定配色；切回前 7 个基础光效可改四灯颜色"),
                             Toast.LENGTH_SHORT).show();
                     return;
                 }
@@ -1320,17 +1454,21 @@ public class BinderActivity extends Activity {
     }
 
     private void buildStyleGrid() {
+        renderStyleGrid(styleOrder, -1);
+    }
+
+    private String styleHint(int idx) {
+        BinderCustom.Template t = templateFor(idx);
+        if (t != null) return BinderCustom.summary(t.segs);
+        if (idx >= 0 && idx < BinderPresets.NAMES.length) return Lang.tr(BinderPresets.HINTS[idx]);
+        return "";
+    }
+
+    private void renderStyleGrid(List<Integer> indices, int placeholder) {
         styleRow.removeAllViews();
         styleCells.clear();
-        List<Integer> indices = new ArrayList<Integer>();
-        for (int i = 0; i < BinderPresets.NAMES.length; i++) indices.add(i);
-        for (int slot = 0; slot < customTpl.length; slot++) {
-            if (customTpl[slot] != null) {
-                indices.add(BinderPresets.NAMES.length + slot);
-            }
-        }
         int per = 4;
-        int total = indices.size();
+        int total = indices == null ? 0 : indices.size();
         int rows = (total + per - 1) / per;
         for (int r = 0; r < rows; r++) {
             LinearLayout line = new LinearLayout(this);
@@ -1338,22 +1476,17 @@ public class BinderActivity extends Activity {
             for (int c = 0; c < per; c++) {
                 int pos = r * per + c;
                 if (pos >= total) {
-                    View blank = new View(this);
-                    LinearLayout.LayoutParams lp =
-                            new LinearLayout.LayoutParams(0, ui.dp(60), 1f);
-                    int m = ui.dp(3);
-                    lp.setMargins(m, m, m, m);
-                    line.addView(blank, lp);
+                    addStyleBlank(line);
                     continue;
                 }
-                final int idx = indices.get(pos);
-                boolean customStyle = isCustomStyle(idx);
-                String cellName = customStyle
-                        ? customTpl[styleSlot(idx)].name : Lang.tr(BinderPresets.NAMES[idx]);
-                String cellHint = customStyle
-                        ? BinderCustom.summary(customTpl[styleSlot(idx)].segs)
-                        : Lang.tr(BinderPresets.HINTS[idx]);
-                LinearLayout cell = new LinearLayout(this);
+                final int idx = indices.get(pos).intValue();
+                if (idx == placeholder) {
+                    addStyleBlank(line);
+                    continue;
+                }
+                String cellName = styleName(idx);
+                String cellHint = styleHint(idx);
+                final StyleCell cell = new StyleCell(idx);
                 cell.setOrientation(LinearLayout.VERTICAL);
                 cell.setGravity(Gravity.CENTER);
                 cell.setPadding(ui.dp(2), ui.dp(9), ui.dp(2), ui.dp(8));
@@ -1378,7 +1511,8 @@ public class BinderActivity extends Activity {
                         selectStyle(idx);
                     }
                 });
-                cell.setContentDescription(cellName + Lang.tr("，") + cellHint);
+                cell.setContentDescription(cellName + Lang.tr("，") + styleHint(idx)
+                        + Lang.tr("，长按管理"));
 
                 LinearLayout.LayoutParams lp =
                         new LinearLayout.LayoutParams(0, ui.dp(60), 1f);
@@ -1389,6 +1523,343 @@ public class BinderActivity extends Activity {
             }
             styleRow.addView(line);
         }
+    }
+
+    private void addStyleBlank(LinearLayout line) {
+        View blank = new View(this);
+        LinearLayout.LayoutParams lp =
+                new LinearLayout.LayoutParams(0, ui.dp(60), 1f);
+        int m = ui.dp(3);
+        lp.setMargins(m, m, m, m);
+        line.addView(blank, lp);
+    }
+
+    /** 长按不动后进入模块菜单；长按后拖动则排序。 */
+    private final class StyleCell extends LinearLayout {
+        final int styleIndex;
+        final int touchSlop;
+        boolean fingerDown;
+        boolean longPressed;
+        boolean dragStarted;
+        boolean dragFailed;
+        float downRawX;
+        float downRawY;
+
+        final Runnable longPressRunnable = new Runnable() {
+            @Override public void run() {
+                if (!fingerDown || longPressed || dragStarted) return;
+                longPressed = true;
+                Fx.noteLongPress(StyleCell.this);
+                Haptics.tap(BinderActivity.this, Haptics.HEAVY);
+                setDisallowIntercept(true);
+            }
+        };
+
+        StyleCell(int styleIndex) {
+            super(BinderActivity.this);
+            this.styleIndex = styleIndex;
+            touchSlop = ViewConfiguration.get(BinderActivity.this).getScaledTouchSlop();
+            setLongClickable(false);
+        }
+
+        private void setDisallowIntercept(boolean disallow) {
+            ViewParent p = getParent();
+            if (p != null) p.requestDisallowInterceptTouchEvent(disallow);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            int action = e.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                fingerDown = true;
+                longPressed = false;
+                dragStarted = false;
+                dragFailed = false;
+                downRawX = e.getRawX();
+                downRawY = e.getRawY();
+                removeCallbacks(longPressRunnable);
+                postDelayed(longPressRunnable, ViewConfiguration.getLongPressTimeout());
+                return super.onTouchEvent(e);
+            }
+            if (action == MotionEvent.ACTION_MOVE) {
+                float dx = e.getRawX() - downRawX;
+                float dy = e.getRawY() - downRawY;
+                boolean moved = dx * dx + dy * dy > touchSlop * touchSlop;
+                if (longPressed) {
+                    if (!dragStarted && !dragFailed && moved) {
+                        removeCallbacks(longPressRunnable);
+                        if (startStyleDrag(this, styleIndex)) dragStarted = true;
+                        else dragFailed = true;
+                    }
+                    return true;
+                }
+                if (fingerDown && moved) removeCallbacks(longPressRunnable);
+                return super.onTouchEvent(e);
+            }
+            if (action == MotionEvent.ACTION_UP) {
+                removeCallbacks(longPressRunnable);
+                boolean wasLong = longPressed;
+                boolean wasDrag = dragStarted;
+                fingerDown = false;
+                longPressed = false;
+                dragStarted = false;
+                dragFailed = false;
+                setDisallowIntercept(false);
+                if (wasLong) {
+                    setPressed(false);
+                    if (!wasDrag) showStyleMenu(styleIndex);
+                    return true;
+                }
+                return super.onTouchEvent(e);
+            }
+            if (action == MotionEvent.ACTION_CANCEL) {
+                removeCallbacks(longPressRunnable);
+                fingerDown = false;
+                longPressed = false;
+                dragStarted = false;
+                dragFailed = false;
+                setDisallowIntercept(false);
+                return super.onTouchEvent(e);
+            }
+            return super.onTouchEvent(e);
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            removeCallbacks(longPressRunnable);
+            fingerDown = false;
+            longPressed = false;
+            dragStarted = false;
+            dragFailed = false;
+            super.onDetachedFromWindow();
+        }
+    }
+
+    private void showStyleMenu(final int idx) {
+        if (isFinishing() || isDestroyed()) return;
+        final boolean builtin = idx >= 0 && idx < BinderPresets.NAMES.length;
+        final boolean canReset = builtin && (builtinTpl[idx] != null
+                || (builtinNames[idx] != null && builtinNames[idx].length() > 0));
+        final String[] items = canReset
+                ? new String[]{Lang.tr("重命名"), Lang.tr("编辑参数"), Lang.tr("恢复默认")}
+                : new String[]{Lang.tr("重命名"), Lang.tr("编辑参数")};
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle(styleName(idx))
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        if (which == 0) showRenameStyleDialog(idx);
+                        else if (which == 1) editStyle(idx);
+                        else if (which == 2) resetBuiltinStyle(idx);
+                    }
+                })
+                .setNegativeButton(Lang.tr("取消"), null);
+        AlertDialog d = b.create();
+        d.show();
+        Ui.applyDialogBlur(d);
+    }
+
+    private void showRenameStyleDialog(final int idx) {
+        final boolean builtin = idx >= 0 && idx < BinderPresets.NAMES.length;
+        if (!builtin && !isCustomStyle(idx)) return;
+        final String defaultName = builtin ? Lang.tr(BinderPresets.NAMES[idx])
+                : Lang.tr("自制 ") + (styleSlot(idx) + 1);
+        final String currentName = styleName(idx);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(ui.dp(18), ui.dp(12), ui.dp(18), ui.dp(4));
+        final EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setText(currentName);
+        input.setSelectAllOnFocus(true);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(20)});
+        input.setHint(defaultName);
+        input.setHintTextColor(Ui.FAINT);
+        input.setTextSize(14f);
+        input.setTextColor(Ui.TEXT);
+        input.setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8));
+        input.setBackground(ui.round(Ui.INSET, 10));
+        box.addView(input, ui.lp(-1, -2, 8, 0));
+        TextView help = ui.text(Lang.tr("留空恢复默认名字（") + defaultName + Lang.tr("）"), 11f, Ui.SUB);
+        box.addView(help, ui.lp(-1, -2, 8, 0));
+        final AlertDialog d = new AlertDialog.Builder(this)
+                .setTitle(Lang.tr("重命名模块"))
+                .setView(box)
+                .setPositiveButton(Lang.tr("保存"), null)
+                .setNegativeButton(Lang.tr("取消"), null)
+                .create();
+        d.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        d.show();
+        Ui.applyDialogBlur(d);
+        input.requestFocus();
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        String n = input.getText().toString().trim();
+                        if (n.length() > 20) {
+                            Toast.makeText(BinderActivity.this, Lang.tr("名称最多 20 个字"),
+                                    Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        if (builtin) {
+                            builtinNames[idx] = (n.length() == 0 || n.equals(defaultName)) ? "" : n;
+                            sp.edit().putString("builtin_style_" + idx + "_name", builtinNames[idx]).apply();
+                            if (builtinTpl[idx] != null) builtinTpl[idx].name = styleName(idx);
+                        } else {
+                            int slot = styleSlot(idx);
+                            if (customTpl[slot] == null) {
+                                d.dismiss();
+                                return;
+                            }
+                            customTpl[slot].name = (n.length() == 0 || n.equals(defaultName))
+                                    ? Lang.tr("自制 ") + (slot + 1) : n;
+                            sp.edit().putString("custom_style_" + slot + "_name",
+                                    customTpl[slot].name).apply();
+                        }
+                        saveState();
+                        buildStyleGrid();
+                        refreshAll();
+                        if (active) scheduleApply();
+                        Toast.makeText(BinderActivity.this,
+                                Lang.tr("已重命名为：") + styleName(idx), Toast.LENGTH_SHORT).show();
+                        d.dismiss();
+                    }
+                });
+    }
+
+    private void editStyle(final int idx) {
+        if (idx >= 0 && idx < BinderPresets.NAMES.length) {
+            BinderCustom.Template t = builtinTpl[idx] != null
+                    ? builtinTpl[idx].copy()
+                    : BinderPresets.templateForStyle(idx, cols, brightness, periodMs, count);
+            t.name = styleName(idx);
+            openBuiltinEditor(idx, t);
+        } else if (isCustomStyle(idx)) {
+            openCustomEditor(styleSlot(idx), customTpl[styleSlot(idx)].copy());
+        }
+    }
+
+    private void resetBuiltinStyle(final int idx) {
+        if (idx < 0 || idx >= BinderPresets.NAMES.length) return;
+        sp.edit().remove("builtin_style_" + idx + "_spec")
+                .remove("builtin_style_" + idx + "_name").apply();
+        builtinTpl[idx] = null;
+        builtinNames[idx] = "";
+        saveState();
+        buildStyleGrid();
+        refreshAll();
+        if (active) scheduleApply();
+        Toast.makeText(BinderActivity.this, Lang.tr("已恢复默认光效：") + Lang.tr(BinderPresets.NAMES[idx]),
+                Toast.LENGTH_SHORT).show();
+    }
+
+    private boolean startStyleDrag(View cell, int token) {
+        if (styleDragging) return false;
+        if (!styleOrder.contains(Integer.valueOf(token))) return false;
+        styleDragging = true;
+        styleDragToken = token;
+        styleDragOrder = new ArrayList<Integer>(styleOrder);
+        ClipData data = ClipData.newPlainText(STYLE_DRAG_LABEL, String.valueOf(token));
+        boolean started = cell.startDragAndDrop(data,
+                new View.DragShadowBuilder(cell), null, 0);
+        if (!started) {
+            cancelStyleDrag();
+            return false;
+        }
+        renderStyleGrid(styleDragOrder, styleDragToken);
+        return true;
+    }
+
+    private boolean onStyleGridDrag(DragEvent event) {
+        int action = event.getAction();
+        if (action == DragEvent.ACTION_DRAG_STARTED) {
+            return isStyleDrag(event);
+        }
+        if (action == DragEvent.ACTION_DRAG_LOCATION) {
+            if (styleDragging) updateStyleDragTarget(event.getX(), event.getY());
+            return true;
+        }
+        if (action == DragEvent.ACTION_DROP) {
+            if (styleDragging) {
+                updateStyleDragTarget(event.getX(), event.getY());
+                commitStyleDrag();
+            }
+            return true;
+        }
+        if (action == DragEvent.ACTION_DRAG_ENDED) {
+            if (styleDragging) commitStyleDrag();
+            return true;
+        }
+        return true;
+    }
+
+    private boolean isStyleDrag(DragEvent event) {
+        android.content.ClipDescription desc = event.getClipDescription();
+        return desc != null && STYLE_DRAG_LABEL.contentEquals(desc.getLabel());
+    }
+
+    private void updateStyleDragTarget(float x, float y) {
+        if (!styleDragging || styleDragOrder == null || styleDragToken < 0) return;
+        int count = styleDragOrder.size();
+        if (count == 0) return;
+        int target = styleDragTargetIndex(x, y, count);
+        int from = styleDragOrder.indexOf(Integer.valueOf(styleDragToken));
+        if (from < 0 || target == from) return;
+        styleDragOrder.remove(from);
+        styleDragOrder.add(target, Integer.valueOf(styleDragToken));
+        renderStyleGrid(styleDragOrder, styleDragToken);
+        Haptics.tap(this, Haptics.LIGHT);
+    }
+
+    private int styleDragTargetIndex(float x, float y, int count) {
+        if (styleRow == null || styleRow.getChildCount() == 0) return 0;
+        int bestRow = 0;
+        float bestY = Float.MAX_VALUE;
+        for (int r = 0; r < styleRow.getChildCount(); r++) {
+            View line = styleRow.getChildAt(r);
+            float cy = (line.getTop() + line.getBottom()) / 2f;
+            float dy = Math.abs(y - cy);
+            if (dy < bestY) {
+                bestY = dy;
+                bestRow = r;
+            }
+        }
+        LinearLayout line = (LinearLayout) styleRow.getChildAt(bestRow);
+        int bestCol = 0;
+        float bestX = Float.MAX_VALUE;
+        for (int c = 0; c < line.getChildCount(); c++) {
+            View slot = line.getChildAt(c);
+            float cx = (slot.getLeft() + slot.getRight()) / 2f;
+            float dx = Math.abs(x - cx);
+            if (dx < bestX) {
+                bestX = dx;
+                bestCol = c;
+            }
+        }
+        int idx = bestRow * 4 + bestCol;
+        if (idx >= count) idx = count - 1;
+        return Math.max(0, idx);
+    }
+
+    private void commitStyleDrag() {
+        if (!styleDragging) return;
+        if (styleDragOrder != null) {
+            styleOrder.clear();
+            styleOrder.addAll(styleDragOrder);
+        }
+        styleDragging = false;
+        styleDragToken = -1;
+        styleDragOrder = null;
+        saveState();
+        buildStyleGrid();
+        refreshAll();
+    }
+
+    private void cancelStyleDrag() {
+        boolean was = styleDragging;
+        styleDragging = false;
+        styleDragToken = -1;
+        styleDragOrder = null;
+        if (was) buildStyleGrid();
     }
 
     private void buildLamps() {
@@ -1421,10 +1892,13 @@ public class BinderActivity extends Activity {
     }
 
     private void pickColor(final int i) {
+        if (hasTemplate(style)) {
+            Toast.makeText(this, Lang.tr("这个模块使用模板内的四色；长按编辑参数里改色"),
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
         if (style >= BinderPresets.FIXED_START) {
-            Toast.makeText(this, isCustomStyle(style)
-                            ? Lang.tr("自制光效使用模板内的四色；在自制光效里改色")
-                            : Lang.tr("这个光效使用固定配色；切回前 7 个基础光效可改四灯颜色"),
+            Toast.makeText(this, Lang.tr("这个光效使用固定配色；切回前 7 个基础光效可改四灯颜色"),
                     Toast.LENGTH_SHORT).show();
             return;
         }
@@ -1557,7 +2031,7 @@ public class BinderActivity extends Activity {
             int idx = LAMP_DISPLAY_ORDER[pos];
             ui.applyLampDot(lampDots[pos], pos, shown[idx], false, false);
             lampDots[pos].setContentDescription(Lang.tr(LAMP_POSITION_NAME[pos])
-                    + (isCustomStyle(style) ? Lang.tr("灯模板配色")
+                    + (hasTemplate(style) ? Lang.tr("灯模板配色")
                     : (style >= BinderPresets.FIXED_START ? Lang.tr("灯固定配色") : Lang.tr("灯颜色"))));
         }
         if (preview != null) preview.setState(shown, styleBrightShown(),
@@ -1565,15 +2039,15 @@ public class BinderActivity extends Activity {
     }
 
     private int[] styleColorsShown() {
-        if (isCustomStyle(style)) {
-            return BinderCustom.previewColors(customTpl[styleSlot(style)].segs);
-        }
+        BinderCustom.Template t = templateFor(style);
+        if (t != null) return BinderCustom.previewColors(t.segs);
         return BinderPresets.colorsForStyle(style, cols);
     }
 
     private int[] styleBrightShown() {
-        if (isCustomStyle(style)) {
-            int b = customTpl[styleSlot(style)].segs.get(0).brightness;
+        BinderCustom.Template t = templateFor(style);
+        if (t != null) {
+            int b = t.segs.get(0).brightness;
             return new int[]{b, b, b, b};
         }
         for (int i = 0; i < 4; i++) bright[i] = brightness;
@@ -1581,9 +2055,8 @@ public class BinderActivity extends Activity {
     }
 
     private int stylePreviewPeriod() {
-        if (isCustomStyle(style)) {
-            return BinderCustom.previewPeriod(customTpl[styleSlot(style)].segs);
-        }
+        BinderCustom.Template t = templateFor(style);
+        if (t != null) return BinderCustom.previewPeriod(t.segs);
         return periodMs;
     }
 
@@ -1612,8 +2085,10 @@ public class BinderActivity extends Activity {
 
     private String previewCapText() {
         if (!active) return Lang.tr("已关闭 · 光环熄灭");
-        if (isCustomStyle(style)) {
-            return styleName(style) + Lang.tr(" · 自制模板") + (forever ? Lang.tr(" · 持续循环") : "");
+        BinderCustom.Template t = templateFor(style);
+        if (t != null) {
+            String suffix = isCustomStyle(style) ? Lang.tr(" · 自制模板") : Lang.tr(" · 已编辑");
+            return styleName(style) + suffix + (forever ? Lang.tr(" · 持续循环") : "");
         }
         return styleName(style) + Lang.tr(" · ") + speedText()
                 + (forever ? Lang.tr(" · 持续循环") : Lang.tr(" · 循环 ") + count + Lang.tr(" 次"));
@@ -1621,9 +2096,8 @@ public class BinderActivity extends Activity {
 
     private int previewMode() {
         if (!active) return 11;
-        if (isCustomStyle(style)) {
-            return BinderCustom.previewMode(customTpl[styleSlot(style)].segs);
-        }
+        BinderCustom.Template t = templateFor(style);
+        if (t != null) return BinderCustom.previewMode(t.segs);
         return BinderPresets.PREVIEW_MODES[BinderPresets.clampStyle(style)];
     }
 

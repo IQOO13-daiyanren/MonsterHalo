@@ -2,14 +2,23 @@
 
 # Monster Halo
 
-iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。**有无 root 均可**，V26.0 起有两条正式路线：
+iQOO 13（V2408A）后盖 Monster Halo 光环控制工具；iQOO 15（V2505A）的免 root（Binder）路线也已实测可点亮。**有无 root 均可**，V26.0 起有两条正式路线：
 
 - **Root 完整模式**：root 执行器直接控制 `/dev/vlight`，支持底层 Type、逐灯时序、多段编排、充电灯效、自定义 Plus 和开发者模式「自定义 Ultra！」。
 - **免 root（Binder）模式**：不申请 root，不需要 Shizuku，直接调用系统 `vivo_light_service`，支持 17 个内置光效、1–8 段自制光效模板、四灯颜色、亮度、速度和循环次数 / 持续循环。
 
 首次启动选择一次，之后可在「设置」里切换；切换路线时会先关闭另一条路线的灯光。**Root 不再是使用全部功能的硬门槛**，但如果要底层 Type、逐灯时序、充电灯效和「自定义 Ultra！」等 Root 能力，仍需要 root。
 
-当前版本：**V27.1**（versionName `27.1`，versionCode **310**），内置执行器 **26.0**（本次未改执行器）。包名 `com.monsterhalo.pub`；v21.17 起更换包名和签名，旧包名版本不能覆盖安装，旧配置也不会迁移。源码、测试和构建脚本全部开源（MIT）。
+当前版本：**V27.2**（versionName `27.2`，versionCode **313**），内置执行器 **26.0**（本次未改执行器）。包名 `com.monsterhalo.pub`；v21.17 起更换包名和签名，旧包名版本不能覆盖安装，旧配置也不会迁移。源码、测试和构建脚本全部开源（MIT）。
+
+## V27.2 更新
+
+- **iQOO 15 免 root 路线已实测可点亮**：根据抖音朋友的真机数据，iQOO 15（V2505A）走 Binder 路线可以直接点亮；Root 路线仍只有静态反推、未在真机验证，启动 Root 前会明确提示。
+- **自动识别机型**：`V2408*` 显示 iQOO 13，`V2505*` 显示 iQOO 15；Root 首页、Binder 首页和 Root 更多页页脚会跟着变。
+- **Binder 模块管理补齐**：Binder 的 17 个内置光效 + 自制模板现在支持长按拖拽排序、模块自命名，顺序和名字都会保存。
+- **长按编辑参数**：长按模块不拖动会出菜单（重命名 / 编辑参数 / 恢复默认）。自制模板打开原编辑器；**17 个内置模块也能直接改参数并就地覆盖**，后台实际播放会使用改后的模板，也可以一键恢复默认。
+- **版本**：App 27.2 / versionCode 313，内置执行器仍为 26.0（未改执行器）；权限保持 5 项，没有 `INTERNET`。
+- **测试**：`halo logic tests: OK (688 checks)`、`binder logic tests: OK (165 checks)`、C prefs/runtime 全部通过；签名构建通过。
 
 ## V27.1 更新
 
@@ -72,7 +81,7 @@ iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。**有无 root 均可
 | iQOO 13（V2408A）· OriginOS 7 / Android 17 · `PD2408D_A_17.2.13.3.W10` | 已真机验证（主测试环境） |
 | iQOO 13（V2408A）· OriginOS 6 / Android 16 · `PD2408D_A_16.1.15.3.W10` | 已真机验证（304 字节路径，抖音 @抉择） |
 | iQOO 13（V2408A）· OriginOS 5 / Android 15 · `PD2408_A_15.0.26.6.W10.V000L1` | 仅全量包静态核对，未真机 |
-| iQOO 15（V2505A）· 海外 OOS6 `PD2505F_A_16.0.22.3.W20` | **理论可行，未经真机验证**：仅全量包静态反推；不构成真机保证 |
+| iQOO 15（V2505A）· 海外 OOS6 `PD2505F_A_16.0.22.3.W20` | **免 root Binder：已由抖音朋友实测可点亮；Root：仅全量包静态反推，未在真机验证，不构成保证** |
 | 其它机型、系统版本、修改过的系统 | 未验证 |
 
 Root 路线当前验证环境是 KernelSU 临时内核 root（重启后失效）。免 root 路线依赖设备提供 `vivo_light_service`；系统更新或设备差异可能导致调用失败，App 会明确报错，不会假装启动成功。
@@ -122,7 +131,7 @@ Root 执行器读取 SharedPreferences、`/dev/vlight`、`/sys/class/leds/aw22xx
 
 - 底层 Type 7–10（官方 WorkMode 的 FLASH、FLASH_CYCLE、LASER、LASER_CYCLE）在当前控制链路里不可用；自定义 Ultra 已合并为 4 个有效类型。
 - 免 root 路线只使用官方 JSON 能表达的 strobe / marquee（四色呼吸用 marquee/pulse）与四灯颜色/参数；不支持 Root 的 4 套引擎、充电档位、逐灯关闭等能力。
-- iQOO 15（V2505A）只在海外 OOS6 全量包上做过静态反推，**理论可行但未在任何 iQOO 15 真机验证**，不能视为已支持；Root 路线仍保留该机型的 312 字节静态档位并在启动时提示“未经真机”。
+- iQOO 15（V2505A）的**免 root Binder 路线已有真机可点亮数据**；**Root 路线仍只有海外 OOS6 全量包静态反推，未在 iQOO 15 真机验证**，不能视为已支持；Root 路线仍保留该机型的 312 字节静态档位并在启动时提示“未经真机”。
 - App 里的光环预览是界面示意，不读取硬件状态；四灯相邻区域存在硬件导光漏光混色，软件无法彻底压黑。
 - 整个项目仍处于持续真机验证阶段；v26.0 新增的双路线、Binder 自定义模板、Ultra 类型/控制值改动和按钮裁切修复已通过本地 C/Java 回归与签名构建，最终以真机使用为准。详细状态见 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)。
 - 独立的「实时动画」功能自 v24.0 起已移除（逐帧下发会触发 `led_init` 频闪）；普通灯效与预览保留。
@@ -131,7 +140,7 @@ Root 执行器读取 SharedPreferences、`/dev/vlight`、`/sys/class/leds/aw22xx
 
 [使用说明](docs/USAGE.md) · [FAQ](docs/FAQ.md) · [已知问题](docs/KNOWN-ISSUES.md) · [兼容性](docs/COMPATIBILITY.md) · [构建与测试](docs/BUILD.md) · [版本记录](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) · [文档索引](docs/README.md)
 
-技术资料：[APK 技术原理](docs/MonsterHalo-APK-技术原理解析.md)、[OOS6/OOS7 驱动逆向](docs/OriginOS6-OOS7-vlight驱动逆向.md)、[iQOO 15 全量包取证与接口笔记（仅静态、未真机）](docs/iQOO15-vlight-全量包取证与接口笔记.md)。
+技术资料：[APK 技术原理](docs/MonsterHalo-APK-技术原理解析.md)、[OOS6/OOS7 驱动逆向](docs/OriginOS6-OOS7-vlight驱动逆向.md)、[iQOO 15 全量包取证与接口笔记（Root 仅静态、Binder 已实测点亮）](docs/iQOO15-vlight-全量包取证与接口笔记.md)。
 
 ## 协议参考与致谢
 
