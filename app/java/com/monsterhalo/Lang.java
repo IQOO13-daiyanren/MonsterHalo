@@ -493,6 +493,10 @@ public final class Lang {
         EN_TEXT.put("编辑", "Edit");
         EN_TEXT.put("官方灯效", "Official effects");
         EN_TEXT.put("恢复默认模块", "Restore default modules");
+        EN_TEXT.put("恢复此模块默认", "Reset this module");
+        EN_TEXT.put("至少保留一个模块", "Keep at least one module");
+        EN_TEXT.put("恢复 17 个内置模块并重置模块顺序、名称与参数？自制模块会保留。",
+                "Restore the 17 built-in modules and reset their order, names, and parameters? Custom modules will be kept.");
         EN_TEXT.put(" 目前调不了", " can't be adjusted yet");
         EN_TEXT.put("%.2f 秒", "%.2f s");
         EN_TEXT.put("官方灯效 · ", "Official effect · ");

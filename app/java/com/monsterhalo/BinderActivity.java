@@ -97,6 +97,9 @@ public class BinderActivity extends Activity {
     private boolean styleDragging;
     private int styleDragToken = -1;
     private List<Integer> styleDragOrder;
+    private View styleDragTrash;
+    private GradientDrawable styleDragTrashBg;
+    private boolean styleDragOverTrash;
 
     private boolean activityResumed;
     private boolean receiverRegistered;
@@ -332,6 +335,7 @@ public class BinderActivity extends Activity {
 
     private void loadStyleOrder() {
         styleOrder.clear();
+        boolean hasOrder = sp.contains("style_order");
         String raw = sp.getString("style_order", "");
         if (raw != null && raw.length() > 0) {
             for (String part : raw.split(",")) {
@@ -344,13 +348,20 @@ public class BinderActivity extends Activity {
                 }
             }
         }
-        for (int i = 0; i < BinderPresets.NAMES.length; i++) {
-            if (!styleOrder.contains(Integer.valueOf(i))) styleOrder.add(Integer.valueOf(i));
+        if (!hasOrder) {
+            for (int i = 0; i < BinderPresets.NAMES.length; i++) {
+                if (!styleOrder.contains(Integer.valueOf(i))) styleOrder.add(Integer.valueOf(i));
+            }
         }
         for (int slot = 0; slot < customTpl.length; slot++) {
             int idx = BinderPresets.NAMES.length + slot;
             if (customTpl[slot] != null && !styleOrder.contains(Integer.valueOf(idx))) {
                 styleOrder.add(Integer.valueOf(idx));
+            }
+        }
+        if (styleOrder.isEmpty()) {
+            for (int i = 0; i < BinderPresets.NAMES.length; i++) {
+                styleOrder.add(Integer.valueOf(i));
             }
         }
     }
@@ -463,17 +474,9 @@ public class BinderActivity extends Activity {
             del.setPadding(ui.dp(8), ui.dp(5), ui.dp(4), ui.dp(5));
             del.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    sp.edit().remove("custom_style_" + s + "_spec")
-                            .remove("custom_style_" + s + "_name").apply();
-                    customTpl[s] = null;
-                    removeStyleFromOrder(BinderPresets.NAMES.length + s);
-                    if (style == BinderPresets.NAMES.length + s) style = 0;
-                    saveState();
-                    buildStyleGrid();
-                    refreshAll();
-                    if (active) scheduleApply();
+                    final String name = customTpl[s] == null ? "" : customTpl[s].name;
                     if (holder[0] != null) holder[0].dismiss();
-                    showCustomManager();
+                    confirmDeleteStyle(BinderPresets.NAMES.length + s, name);
                 }
             });
             head.addView(del);
@@ -514,6 +517,18 @@ public class BinderActivity extends Activity {
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, ui.dp(38));
         alp.topMargin = ui.dp(12);
         box.addView(add, alp);
+        TextView reset = ui.chip(Lang.tr("恢复默认模块"), false);
+        reset.setTextSize(12f);
+        reset.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (holder[0] != null) holder[0].dismiss();
+                confirmRestoreDefaultStyles();
+            }
+        });
+        attachTap(reset, Haptics.LIGHT);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, ui.dp(38));
+        rlp.topMargin = ui.dp(8);
+        box.addView(reset, rlp);
         ScrollView sv = new ScrollView(this);
         sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
         AlertDialog d = new AlertDialog.Builder(this)
@@ -1635,21 +1650,110 @@ public class BinderActivity extends Activity {
         }
     }
 
+    private void ensureStyleDragTrash() {
+        if (styleDragTrash == null) {
+            FrameLayout panel = new FrameLayout(this);
+            panel.setElevation(ui.dp(12));
+            panel.setClickable(false);
+            panel.setFocusable(false);
+            panel.setLongClickable(false);
+            panel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            panel.setAlpha(0f);
+            styleDragTrashBg = new GradientDrawable();
+            panel.setBackground(styleDragTrashBg);
+            TrashIconView icon = new TrashIconView(this);
+            FrameLayout.LayoutParams iconLp = new FrameLayout.LayoutParams(
+                    ui.dp(38), ui.dp(38), Gravity.CENTER);
+            panel.addView(icon, iconLp);
+            panel.setOnDragListener(new View.OnDragListener() {
+                @Override public boolean onDrag(View view, DragEvent event) {
+                    return onStyleTrashDrag(event);
+                }
+            });
+            styleDragTrash = panel;
+        }
+        ViewGroup content = findViewById(android.R.id.content);
+        if (content instanceof FrameLayout && styleDragTrash.getParent() == null) {
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(80),
+                    Gravity.BOTTOM);
+            ((FrameLayout) content).addView(styleDragTrash, lp);
+        }
+    }
+
+    private void showStyleDragTrash() {
+        ensureStyleDragTrash();
+        if (styleDragTrash != null) {
+            styleDragTrash.setVisibility(View.VISIBLE);
+            styleDragTrash.setAlpha(1f);
+        }
+        styleStyleDragTrash(false);
+    }
+
+    private void hideStyleDragTrash() {
+        if (styleDragTrash != null) styleDragTrash.setAlpha(0f);
+        styleDragOverTrash = false;
+    }
+
+    private void styleStyleDragTrash(boolean hover) {
+        if (styleDragTrashBg != null) {
+            styleDragTrashBg.setColor(0xFFFF0000);
+        }
+    }
+
+    private boolean onStyleTrashDrag(DragEvent event) {
+        int action = event.getAction();
+        if (action == DragEvent.ACTION_DRAG_STARTED) {
+            return isStyleDrag(event);
+        }
+        if (action == DragEvent.ACTION_DRAG_ENTERED) {
+            if (styleDragging) {
+                styleDragOverTrash = true;
+                styleStyleDragTrash(true);
+            }
+            return true;
+        }
+        if (action == DragEvent.ACTION_DRAG_EXITED) {
+            styleDragOverTrash = false;
+            styleStyleDragTrash(false);
+            return true;
+        }
+        if (action == DragEvent.ACTION_DROP) {
+            if (styleDragging) dropStyleOnTrash();
+            return true;
+        }
+        if (action == DragEvent.ACTION_DRAG_ENDED) {
+            styleDragOverTrash = false;
+            styleStyleDragTrash(false);
+            return true;
+        }
+        return true;
+    }
+
+    private void dropStyleOnTrash() {
+        if (!styleDragging) return;
+        final int token = styleDragToken;
+        final String name = styleName(token);
+        cancelStyleDrag();
+        confirmDeleteStyle(token, name);
+    }
+
     private void showStyleMenu(final int idx) {
         if (isFinishing() || isDestroyed()) return;
         final boolean builtin = idx >= 0 && idx < BinderPresets.NAMES.length;
         final boolean canReset = builtin && (builtinTpl[idx] != null
                 || (builtinNames[idx] != null && builtinNames[idx].length() > 0));
         final String[] items = canReset
-                ? new String[]{Lang.tr("重命名"), Lang.tr("编辑参数"), Lang.tr("恢复默认")}
-                : new String[]{Lang.tr("重命名"), Lang.tr("编辑参数")};
+                ? new String[]{Lang.tr("重命名"), Lang.tr("编辑参数"), Lang.tr("恢复此模块默认"), Lang.tr("删除")}
+                : new String[]{Lang.tr("重命名"), Lang.tr("编辑参数"), Lang.tr("删除")};
         AlertDialog.Builder b = new AlertDialog.Builder(this)
                 .setTitle(styleName(idx))
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         if (which == 0) showRenameStyleDialog(idx);
                         else if (which == 1) editStyle(idx);
-                        else if (which == 2) resetBuiltinStyle(idx);
+                        else if (canReset && which == 2) resetBuiltinStyle(idx);
+                        else confirmDeleteStyle(idx, styleName(idx));
                     }
                 })
                 .setNegativeButton(Lang.tr("取消"), null);
@@ -1752,11 +1856,89 @@ public class BinderActivity extends Activity {
                 Toast.LENGTH_SHORT).show();
     }
 
+    private void confirmDeleteStyle(final int idx, final String name) {
+        if (!isValidStyleIndex(idx)) return;
+        AlertDialog d = new AlertDialog.Builder(this)
+                .setTitle(Lang.tr("删除模块"))
+                .setMessage(Lang.tr("确定删除「") + name + Lang.tr("」？"))
+                .setPositiveButton(Lang.tr("删除"), new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        deleteStyle(idx);
+                    }
+                })
+                .setNegativeButton(Lang.tr("取消"), null)
+                .create();
+        d.show();
+        Ui.applyDialogBlur(d);
+    }
+
+    private void deleteStyle(int idx) {
+        if (!isValidStyleIndex(idx)) return;
+        if (styleOrder.size() <= 1) {
+            Toast.makeText(this, Lang.tr("至少保留一个模块"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        boolean wasCurrent = style == idx;
+        styleOrder.remove(Integer.valueOf(idx));
+        if (isCustomStyle(idx)) {
+            int slot = styleSlot(idx);
+            sp.edit().remove("custom_style_" + slot + "_spec")
+                    .remove("custom_style_" + slot + "_name").apply();
+            customTpl[slot] = null;
+        }
+        if (wasCurrent || !isValidStyleIndex(style)) {
+            style = styleOrder.isEmpty() ? 0 : styleOrder.get(0).intValue();
+        }
+        saveState();
+        buildStyleGrid();
+        refreshAll();
+        if (active) scheduleApply();
+        Toast.makeText(this, Lang.tr("已删除模块"), Toast.LENGTH_SHORT).show();
+    }
+
+    private void confirmRestoreDefaultStyles() {
+        AlertDialog d = new AlertDialog.Builder(this)
+                .setTitle(Lang.tr("恢复默认模块"))
+                .setMessage(Lang.tr("恢复 17 个内置模块并重置模块顺序、名称与参数？自制模块会保留。"))
+                .setPositiveButton(Lang.tr("恢复"), new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        restoreDefaultStyles();
+                    }
+                })
+                .setNegativeButton(Lang.tr("取消"), null)
+                .create();
+        d.show();
+        Ui.applyDialogBlur(d);
+    }
+
+    private void restoreDefaultStyles() {
+        for (int i = 0; i < BinderPresets.NAMES.length; i++) {
+            sp.edit().remove("builtin_style_" + i + "_spec")
+                    .remove("builtin_style_" + i + "_name").apply();
+            builtinTpl[i] = null;
+            builtinNames[i] = "";
+        }
+        styleOrder.clear();
+        for (int i = 0; i < BinderPresets.NAMES.length; i++) styleOrder.add(Integer.valueOf(i));
+        for (int slot = 0; slot < customTpl.length; slot++) {
+            if (customTpl[slot] != null) styleOrder.add(Integer.valueOf(BinderPresets.NAMES.length + slot));
+        }
+        if (!isValidStyleIndex(style)) {
+            style = styleOrder.isEmpty() ? 0 : styleOrder.get(0).intValue();
+        }
+        saveState();
+        buildStyleGrid();
+        refreshAll();
+        if (active) scheduleApply();
+        Toast.makeText(this, Lang.tr("已恢复默认模块"), Toast.LENGTH_SHORT).show();
+    }
+
     private boolean startStyleDrag(View cell, int token) {
         if (styleDragging) return false;
         if (!styleOrder.contains(Integer.valueOf(token))) return false;
         styleDragging = true;
         styleDragToken = token;
+        styleDragOverTrash = false;
         styleDragOrder = new ArrayList<Integer>(styleOrder);
         ClipData data = ClipData.newPlainText(STYLE_DRAG_LABEL, String.valueOf(token));
         boolean started = cell.startDragAndDrop(data,
@@ -1765,6 +1947,7 @@ public class BinderActivity extends Activity {
             cancelStyleDrag();
             return false;
         }
+        showStyleDragTrash();
         renderStyleGrid(styleDragOrder, styleDragToken);
         return true;
     }
@@ -1849,6 +2032,7 @@ public class BinderActivity extends Activity {
         styleDragging = false;
         styleDragToken = -1;
         styleDragOrder = null;
+        hideStyleDragTrash();
         saveState();
         buildStyleGrid();
         refreshAll();
@@ -1859,6 +2043,8 @@ public class BinderActivity extends Activity {
         styleDragging = false;
         styleDragToken = -1;
         styleDragOrder = null;
+        styleDragOverTrash = false;
+        hideStyleDragTrash();
         if (was) buildStyleGrid();
     }
 
