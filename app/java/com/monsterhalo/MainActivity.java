@@ -93,7 +93,7 @@ public class MainActivity extends Activity {
     private static final int[] ENGINE_TYPES = {0, 1, 4, 6};
     private static final String[] EFF_NAME = {
             "常亮", "呼吸", "脉冲", "闪烁", "流光", "跑马",
-            "频闪", "追逐", "双闪", "方波", "彗星", "交替",
+            "流光循环", "追逐", "双闪", "方波", "彗星", "交替",
             "潮汐", "星火", "涟漪", "萤火", "极光", "星环", "月相",
             "旋涡", "浪涌", "幻影", "风铃", "关闭"
     };
