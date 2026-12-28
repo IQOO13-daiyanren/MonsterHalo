@@ -6,8 +6,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP="$ROOT/app"
 OUT="$ROOT/out-pub"
-VERSION_CODE="${VERSION_CODE:-323}"
-VERSION_NAME="${VERSION_NAME:-27.5}"
+VERSION_CODE="${VERSION_CODE:-327}"
+VERSION_NAME="${VERSION_NAME:-27.9}"
 EXPECTED_CERT="${EXPECTED_CERT_SHA256:-DE:B3:09:4B:79:77:8A:51:24:31:89:C7:9C:D2:13:18:7B:9E:3E:7E:AE:15:74:11:46:87:78:02:03:3E:B0:5F}"
 HOOK_HASH_FILE="${HOOK_HASH_FILE:-$ROOT/src/halo_hook_pub.sha256}"
 HOOK_VERSION_FILE="$APP/assets/halo_hook_pub.version"
@@ -235,3 +235,10 @@ echo "OK -> $ROOT/HaloControlPub.apk"
 echo "APK SHA-256: $APK_HASH"
 echo "构建信息: $OUT/build-info.txt"
 ls -l "$ROOT/HaloControlPub.apk"
+
+# 发布物校验和与 APK/内嵌执行器保持同一构建快照，避免 README/SHA 落后。
+SHA_TMP="$ROOT/SHA256SUMS.tmp.$$"
+printf '%s  app/assets/halo_hook_pub\n%s  HaloControlPub.apk\n' \
+  "$ACTUAL_HOOK_HASH" "$APK_HASH" > "$SHA_TMP"
+chmod 644 "$SHA_TMP"
+mv -f "$SHA_TMP" "$ROOT/SHA256SUMS"
