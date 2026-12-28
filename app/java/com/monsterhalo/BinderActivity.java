@@ -228,6 +228,9 @@ public class BinderActivity extends Activity {
         registerStateReceiver();
         if (active && !BinderService.isRunning()) {
             applyTask.run();
+        } else if (!active && sp.getBoolean(BinderService.K_PENDING_STOP, false)) {
+            // 上次关闭请求可能在进程被杀/系统回收前没执行完；重新打开时补一次强制停止。
+            BinderService.requestStop(this);
         }
         uiThread.removeCallbacks(ticker);
         uiThread.postDelayed(ticker, 1000L);
