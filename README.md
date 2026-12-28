@@ -124,7 +124,7 @@ App 申请以下权限，不包含存储权限或后台定位：
 - `FOREGROUND_SERVICE_SPECIAL_USE`（Binder 路线保持灯效的前台服务）
 - `INTERNET`（仅首次匿名安装计数与手动查看安装数）
 
-安装计数只发送一个随机安装 UUID，不发送设备型号、系统版本、账号或位置；覆盖安装不会重复计数。服务端只保存 UUID 的 SHA-256 哈希和计数。可在「设置 → 安装数」查看。
+安装计数只发送一个随机安装 UUID，不发送设备型号、系统版本、账号或位置；覆盖安装不会重复计数。服务端只保存 UUID 的 SHA-256 哈希和计数。所有用户都可以在「设置 → 安装数」查看当前 App 的累计安装数。
 
 Root 执行器读取 SharedPreferences、`/dev/vlight`、`/sys/class/leds/aw22xxx_led/effect`、`/sys/class/power_supply/` 下的电池/充电只读节点、`/data/adb/monster_halo_pub/filter`；写入状态文件、日志、锁文件与 root-only 的 owned 标记；对 `vlight-service` 执行 ptrace 拦截。`effect` 节点为 `0x00` 时写入 `1` 唤醒。
 
