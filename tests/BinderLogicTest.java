@@ -101,15 +101,15 @@ public final class BinderLogicTest {
         check(BinderStopPolicy.retryAllowed(BinderStopPolicy.MAX_RETRIES - 1), "last retry");
         check(!BinderStopPolicy.retryAllowed(BinderStopPolicy.MAX_RETRIES), "retry cap");
         BinderCustom.Template frost = BinderPresets.templateForStyle(12, colors, 77, 2000, 6);
-        check(frost.segs.get(0).periodMs == 400, "new template keeps its own speed");
+        check(frost.segs.get(0).periodMs == 1420, "new template keeps its own speed");
         check(frost.segs.get(0).count == 6, "new template count");
         BinderCustom.Template frostFast = BinderPresets.templateForStyle(12, colors, 77, 1000, 6);
-        check(frostFast.segs.get(0).periodMs == 200, "speed slider scales");
-        BinderCustom.Template star = BinderPresets.templateForStyle(15, colors, 77, 2000, 6);
+        check(frostFast.segs.get(0).periodMs == 710, "speed slider scales");
+        BinderCustom.Template star = BinderPresets.templateForStyle(17, colors, 77, 2000, 6);
         check(star.segs.size() == 2, "multi template size");
-        check(star.segs.get(0).periodMs == 650, "multi first speed");
+        check(star.segs.get(0).periodMs == 2520, "multi first speed");
         check(star.segs.get(0).count == 6, "multi first count");
-        check(star.segs.get(1).periodMs == 420, "multi ratio preserved");
+        check(star.segs.get(1).periodMs == 1600, "multi ratio preserved");
         check(BinderPresets.templateForStyle(16, colors, 77, 2000, 6).segs.get(0).periodMs
                 != frost.segs.get(0).periodMs, "templates have distinct speeds");
     }
@@ -118,8 +118,10 @@ public final class BinderLogicTest {
         check("流光".equals(BinderPresets.NAMES[0])
                 && "方波".equals(BinderPresets.NAMES[4])
                 && "交替".equals(BinderPresets.NAMES[6])
-                && "霓虹爆闪".equals(BinderPresets.NAMES[7])
-                && "霓虹交替".equals(BinderPresets.NAMES[18]), "base 7 + 24 templates named");
+                && "爆闪".equals(BinderPresets.NAMES[7])
+                && "红蓝爆闪".equals(BinderPresets.NAMES[8])
+                && "星澜".equals(BinderPresets.NAMES[9])
+                && "星火".equals(BinderPresets.NAMES[27]), "base 7 + 21 templates named");
         int[] colors = {0xFFFF2979, 0xFF00E5FF, 0xFFFFD400, 0xFF9C27FF};
         for (int i = 0; i < BinderPresets.NAMES.length; i++) {
             BinderEffect e = BinderPresets.create(i, colors, 90, 2000, 8);
@@ -137,9 +139,9 @@ public final class BinderLogicTest {
 
     private static void presetTable() {
         int[] colors = {0xFFFF2979, 0xFFFF0000, 0xFFFFD400, 0xFF9C27FF};
-        check(BinderPresets.NAMES.length == 31, "7 base + 24 templates");
-        check(BinderPresets.HINTS.length == 31, "31 hints");
-        check(BinderPresets.PREVIEW_MODES.length == 31, "31 preview modes");
+        check(BinderPresets.NAMES.length == 28, "7 base + 21 templates");
+        check(BinderPresets.HINTS.length == 28, "28 hints");
+        check(BinderPresets.PREVIEW_MODES.length == 28, "28 preview modes");
         String[] allowed = {"\"type\":\"strobe\"", "\"type\":\"marquee\"", "\"type\":\"breathing\""};
         for (int i = 0; i < BinderPresets.NAMES.length; i++) {
             BinderEffect e = BinderPresets.create(i, colors, 80, 1200, 3);
@@ -163,14 +165,14 @@ public final class BinderLogicTest {
         check(strobe.segs.size() == 1, "strobe one segment");
         check(strobe.segs.get(0).durationMs() == 8000, "strobe duration");
         check(BinderPresets.clampStyle(-1) == 0, "style clamp low");
-        check(BinderPresets.clampStyle(99) == 30, "style clamp high");
+        check(BinderPresets.clampStyle(99) == 27, "style clamp high");
         check(BinderPresets.migrateV1Style(0) == 0, "v1 solid removed");
         check(BinderPresets.migrateV1Style(1) == 0, "v1 strobe shifts");
         check(BinderPresets.migrateV1Style(8) == 7, "v1 heart old index shifts");
         check(BinderPresets.migrateStyle(7, 2) == 3, "v2 heart becomes breathe");
         check(BinderPresets.migrateStyle(8, 1) == 3, "v1 heart becomes breathe");
         check(BinderPresets.migrateStyle(3, 3) == 3, "v3 breathe unchanged");
-        check(BinderPresets.migrateStyle(99, 3) == 27, "old creative folds into new 24");
+        check(BinderPresets.migrateStyle(99, 3) == 25, "old creative folds into 21 templates");
         BinderCustom.Template tpl = BinderCustom.newTemplate(colors);
         BinderCustom.Segment s2 = new BinderCustom.Segment();
         s2.kind = 4;

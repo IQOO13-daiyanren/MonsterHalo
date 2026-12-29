@@ -1,43 +1,41 @@
 package com.monsterhalo;
 
 /**
- * 免 root Binder 模式的基础光效。
+ * 免 root Binder 模式的内置模板。
  *
- * 24 个内置模板只用流光/追逐/交替，少量呼吸；全部使用高对比固定四色，
- * 每个模板的基准速度彼此不同，避免像换皮。
+ * 原基础 7 个引擎保留；新增 21 个模板只用流光/追逐/呼吸，
+ * 除“爆闪/红蓝爆闪”外其余都是慢速，速度彼此不同。
  */
 final class BinderPresets {
 
     static final String[] NAMES = {
             "流光", "追逐", "双闪", "呼吸", "方波", "彗星", "交替",
-            "霓虹爆闪", "紫电爆闪", "赤焰爆闪", "冰火爆闪",
-            "极光追逐", "海啸追逐", "蜜桃追逐", "冰蓝追逐", "紫电追逐", "熔岩追逐", "星云追逐",
-            "霓虹交替", "电光交替", "冰火交替", "赛博交替", "日落交替",
-            "霓虹呼吸", "深海呼吸", "极光呼吸", "熔岩呼吸",
-            "幻彩流光", "极昼流光", "毒液流光", "星火流光"
+            "爆闪", "红蓝爆闪", "星澜", "紫电", "赤焰", "朔望",
+            "极光", "潮生", "桃夭", "冰蓝", "紫霄", "熔金", "星云",
+            "夜息", "深海", "极昼", "熔心", "流霞", "白昼", "幽澜", "星火"
     };
 
     static final String[] HINTS = {
             "短周期流动 · 非 FLASH", "四灯依次追光", "两两交替", "四灯柔和明暗", "全亮全灭", "短闪长尾", "两组颜色轮换",
-            "红青黄品红 · 高速爆闪", "紫黄青红 · 高速爆闪", "白红橙蓝 · 高速爆闪", "青橙白红 · 高速爆闪",
-            "绿红黄紫 · 慢速追逐", "青白橙红 · 中速追逐", "粉黄青绿 · 中速追逐", "浅蓝白橙红 · 中速追逐",
-            "紫黄青红 · 中慢追逐", "红黄白青 · 中慢追逐", "粉青黄绿 · 慢速追逐",
-            "青品红白黄 · 中速交替", "红青黄绿 · 中速交替", "蓝橙白绿 · 中速交替", "青品红黄绿 · 慢速交替", "红绿蓝白 · 慢速交替",
-            "品红青黄白 · 低速呼吸", "青白橙紫 · 低速呼吸", "绿品红黄白 · 低速呼吸", "红橙黄青 · 低速呼吸",
-            "红绿蓝黄 · 慢速流光", "白黄青红 · 快速流光", "绿紫白青 · 中速流光", "白橙红青 · 中快速流光"
+            "七彩流光 · 最快爆闪", "红蓝流光 · 极速爆闪",
+            "红青黄品红 · 慢速流光", "紫黄青红 · 慢速流光", "白红橙蓝 · 慢速流光", "青橙白红 · 慢速流光",
+            "绿红黄紫 · 慢速追逐", "青白橙红 · 慢速追逐", "粉黄青绿 · 慢速追逐", "浅蓝白橙红 · 慢速追逐",
+            "紫黄青红 · 慢速追逐", "红黄白青 · 慢速追逐", "粉青黄绿 · 慢速追逐",
+            "品红青黄白 · 慢速呼吸", "青白橙紫 · 慢速呼吸", "绿品红黄白 · 慢速呼吸", "红橙黄青 · 慢速呼吸",
+            "红绿蓝黄 · 慢速流光", "白黄青红 · 慢速流光", "绿紫白青 · 慢速流光", "白橙红青 · 慢速流光"
     };
 
     static final int[] PREVIEW_MODES = {
             5, 5, 2, 1, 4, 5, 6,
-            5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,
-            6, 6, 6, 6, 6,
+            5, 5, 5, 5, 5, 5,
+            5, 5, 5, 5, 5, 5, 5,
             1, 1, 1, 1,
             5, 5, 5, 5
     };
 
     static final int FIXED_START = 7;
     static final int NEW_START = 7;
-    static final int NEW_COUNT = 24;
+    static final int NEW_COUNT = 21;
 
     private static final int[][] BASE_GRADIENTS = {
             {0xFFFF1744, 0xFFFF8A00, 0xFFFFD600},
@@ -49,6 +47,7 @@ final class BinderPresets {
             {0xFFFF4081, 0xFF7C4DFF, 0xFF00E5FF}
     };
 
+    /** 19 个慢速模板的固定高对比四色。 */
     private static final int[][] PALETTES = {
             {0xFFFF1744, 0xFF00E5FF, 0xFFFFE600, 0xFFFF00A8},
             {0xFF8A2BE2, 0xFFFFE600, 0xFF00F0FF, 0xFFFF3D00},
@@ -61,11 +60,6 @@ final class BinderPresets {
             {0xFFB000FF, 0xFFFFE600, 0xFF00E5FF, 0xFFFF1744},
             {0xFFFF1744, 0xFFFFD600, 0xFFFFFFFF, 0xFF00E5FF},
             {0xFFFF00A8, 0xFF00E5FF, 0xFFFFE600, 0xFF7CFF00},
-            {0xFF00F0FF, 0xFFFF00A8, 0xFFFFFFFF, 0xFFFFE600},
-            {0xFFFF3D00, 0xFF00E5FF, 0xFFFFE600, 0xFF00FF66},
-            {0xFF2962FF, 0xFFFF6D00, 0xFFFFFFFF, 0xFF00FF66},
-            {0xFF00E5FF, 0xFFFF00A8, 0xFFFFE600, 0xFF7CFF00},
-            {0xFFFF1744, 0xFF00E676, 0xFF2962FF, 0xFFFFFFFF},
             {0xFFFF00C8, 0xFF00E5FF, 0xFFFFD600, 0xFFFFFFFF},
             {0xFF00E5FF, 0xFFFFFFFF, 0xFFFF6D00, 0xFFB000FF},
             {0xFF00FFB0, 0xFFFF00A8, 0xFFFFE600, 0xFFFFFFFF},
@@ -80,43 +74,50 @@ final class BinderPresets {
 
     private static BinderCustom.Template[] buildTemplates() {
         BinderCustom.Template[] a = new BinderCustom.Template[NEW_COUNT];
-        a[0] = tpl(0, seg(0, 120, 40, 100, 0, 0));
-        a[1] = tpl(1, seg(0, 160, 45, 100, 1, 0));
-        a[2] = tpl(2, seg(0, 200, 40, 100, 2, 1));
-        a[3] = tpl(3, seg(0, 260, 35, 100, 3, 0));
-        a[4] = tpl(4, seg(1, 320, 30, 96, 4, 0), seg(0, 160, 30, 100, 4, 1));
-        a[5] = tpl(5, seg(1, 400, 28, 96, 5, 0));
-        a[6] = tpl(6, seg(1, 480, 24, 96, 6, 0));
-        a[7] = tpl(7, seg(1, 560, 22, 96, 7, 0));
-        a[8] = tpl(8, seg(1, 650, 20, 96, 8, 0), seg(6, 420, 24, 92, 8, 2));
-        a[9] = tpl(9, seg(1, 750, 18, 96, 9, 0));
-        a[10] = tpl(10, seg(1, 850, 16, 96, 10, 0));
-        a[11] = tpl(11, seg(6, 950, 18, 96, 11, 0));
-        a[12] = tpl(12, seg(6, 1100, 16, 94, 12, 0));
-        a[13] = tpl(13, seg(6, 1300, 14, 94, 13, 0), seg(1, 700, 20, 96, 13, 1));
-        a[14] = tpl(14, seg(6, 1500, 12, 94, 14, 0));
-        a[15] = tpl(15, seg(6, 1700, 10, 94, 15, 0));
-        a[16] = tpl(16, seg(3, 1900, 8, 90, 16, 0));
-        a[17] = tpl(17, seg(3, 2100, 8, 90, 17, 0));
-        a[18] = tpl(18, seg(3, 2400, 7, 90, 18, 0));
-        a[19] = tpl(19, seg(3, 2700, 6, 90, 19, 0));
-        a[20] = tpl(20, seg(0, 3000, 20, 92, 20, 0));
-        a[21] = tpl(21, seg(0, 350, 40, 100, 21, 0));
-        a[22] = tpl(22, seg(0, 700, 30, 96, 22, 0), seg(3, 1700, 10, 88, 22, 2));
-        a[23] = tpl(23, seg(0, 1000, 24, 94, 23, 0));
+        a[0] = tpl(0,
+                segColors(0, 100, 10, 100, new int[]{0xFFFF1744, 0xFFFF9100, 0xFFFFE600, 0xFF00FF66}),
+                segColors(0, 100, 10, 100, new int[]{0xFF00E5FF, 0xFF2962FF, 0xFFB000FF, 0xFFFF1744}));
+        a[1] = tpl(1, segColors(0, 180, 40, 100,
+                new int[]{0xFFFF1744, 0xFF2962FF, 0xFFFF1744, 0xFF2962FF}));
+        a[2] = tpl(2, seg(0, 1000, 12, 90, 0, 0));
+        a[3] = tpl(3, seg(0, 1120, 12, 90, 1, 0));
+        a[4] = tpl(4, seg(0, 1260, 12, 90, 2, 0));
+        a[5] = tpl(5, seg(0, 1420, 11, 90, 3, 1));
+        a[6] = tpl(6, seg(1, 1600, 12, 92, 4, 0));
+        a[7] = tpl(7, seg(1, 1800, 11, 92, 5, 0));
+        a[8] = tpl(8, seg(1, 2020, 10, 92, 6, 0));
+        a[9] = tpl(9, seg(1, 2260, 10, 92, 7, 0));
+        a[10] = tpl(10, seg(1, 2520, 9, 92, 8, 0), seg(0, 1600, 10, 94, 8, 2));
+        a[11] = tpl(11, seg(1, 2800, 9, 92, 9, 0));
+        a[12] = tpl(12, seg(1, 3000, 8, 92, 10, 0));
+        a[13] = tpl(13, seg(3, 1080, 10, 88, 11, 0));
+        a[14] = tpl(14, seg(3, 1340, 9, 88, 12, 0));
+        a[15] = tpl(15, seg(3, 1540, 9, 88, 13, 0));
+        a[16] = tpl(16, seg(3, 1720, 8, 88, 14, 0));
+        a[17] = tpl(17, seg(0, 1940, 10, 90, 15, 0));
+        a[18] = tpl(18, seg(0, 2380, 9, 90, 16, 0));
+        a[19] = tpl(19, seg(0, 2640, 8, 90, 17, 0));
+        a[20] = tpl(20, seg(0, 2920, 7, 90, 18, 0));
         return a;
     }
 
     private static BinderCustom.Segment seg(int kind, int periodMs, int count,
                                              int brightness, int paletteIndex, int shift) {
+        int[] p = PALETTES[paletteIndex];
+        int[] colors = new int[4];
+        for (int i = 0; i < 4; i++) colors[i] = p[(i + shift) & 3];
+        return segColors(kind, periodMs, count, brightness, colors);
+    }
+
+    private static BinderCustom.Segment segColors(int kind, int periodMs, int count,
+                                                  int brightness, int[] colors) {
         BinderCustom.Segment s = new BinderCustom.Segment();
         s.kind = kind;
         s.periodMs = periodMs;
         s.count = count;
         s.brightness = brightness;
-        int[] p = PALETTES[paletteIndex];
-        s.colors = new int[4];
-        for (int i = 0; i < 4; i++) s.colors[i] = p[(i + shift) & 3];
+        s.colors = colors == null
+                ? new int[]{0xFFFF1744, 0xFF00E5FF, 0xFFFFE600, 0xFF9C27FF} : colors.clone();
         return s;
     }
 
@@ -132,10 +133,10 @@ final class BinderPresets {
 
     static int[] gradientForStyle(int style) {
         int s = clampStyle(style);
-        if (s < FIXED_START) {
-            return BASE_GRADIENTS[s].clone();
-        }
-        int[] p = PALETTES[s - NEW_START];
+        if (s < FIXED_START) return BASE_GRADIENTS[s].clone();
+        if (s == 7) return new int[]{0xFFFF1744, 0xFF00E5FF, 0xFFFFE600};
+        if (s == 8) return new int[]{0xFFFF1744, 0xFF2962FF, 0xFFFF1744};
+        int[] p = PALETTES[s - NEW_START - 2];
         return new int[]{p[0], p[1], p[3]};
     }
 
@@ -149,10 +150,14 @@ final class BinderPresets {
 
     static int[] colorsForStyle(int style, int[] userColors) {
         int s = clampStyle(style);
-        if (s < FIXED_START) {
-            return BinderEffect.copyColors(userColors);
+        if (s < FIXED_START) return BinderEffect.copyColors(userColors);
+        if (s == 7) {
+            return new int[]{0xFFFF1744, 0xFF00E5FF, 0xFFFFE600, 0xFF00FF66};
         }
-        return PALETTES[s - NEW_START].clone();
+        if (s == 8) {
+            return new int[]{0xFFFF1744, 0xFF2962FF, 0xFFFF1744, 0xFF2962FF};
+        }
+        return PALETTES[s - NEW_START - 2].clone();
     }
 
     static int migrateV1Style(int oldStyle) {
@@ -166,7 +171,7 @@ final class BinderPresets {
         if (version <= 2 && style == 7) style = 3;
         if (style < 0) return 0;
         if (style < NEW_START) return style;
-        return NEW_START + ((style - NEW_START) % NEW_COUNT);
+        return NEW_START + 2 + ((style - NEW_START) % (NEW_COUNT - 2));
     }
 
     static BinderCustom.Template templateForStyle(int styleIndex, int[] userColors,
@@ -222,7 +227,6 @@ final class BinderPresets {
         return e;
     }
 
-    /** 新模板列表全部替换旧内容，旧的内置覆盖不再沿用。 */
     static boolean isReplacedStyle(int style) {
         return style >= NEW_START && style < NAMES.length;
     }

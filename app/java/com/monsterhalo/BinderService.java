@@ -43,7 +43,7 @@ public class BinderService extends Service {
     static final String K_NOTIF_ASKED = "notif_asked";
     static final String K_PENDING_STOP = "pending_stop";
     static final String K_STYLE_LAYOUT_VERSION = "style_layout_version";
-    static final int STYLE_LAYOUT_VERSION = 6;
+    static final int STYLE_LAYOUT_VERSION = 7;
 
     static final String ACTION_APPLY = "com.monsterhalo.action.BINDER_APPLY";
     static final String ACTION_STOP = "com.monsterhalo.action.BINDER_STOP";
@@ -203,14 +203,15 @@ public class BinderService extends Service {
         return c;
     }
 
-    /** 28.1 把内置模板收敛为 24 个：旧内置映射到新模板，旧自定义槽位统一搬到 24+slot。 */
+    /** 28.1 内置模板最后收敛为 7 基础 + 21 新模板；旧自定义槽位统一搬到末尾。 */
     static void ensureStyleLayout(SharedPreferences sp) {
         if (sp == null) return;
         if (sp.getInt(K_STYLE_LAYOUT_VERSION, 1) >= STYLE_LAYOUT_VERSION) return;
         SharedPreferences.Editor ed = sp.edit();
         final int layout = sp.getInt(K_STYLE_LAYOUT_VERSION, 1);
         final boolean layout24 = layout == 5;
-        final int oldBuiltins = layout24 ? 24
+        final boolean layout31 = layout == 6;
+        final int oldBuiltins = layout31 ? 31 : layout24 ? 24
                 : (layout >= 4 ? 52 : (layout >= 3 ? 48 : (layout >= 2 ? 36 : 17)));
         final int newBuiltins = BinderPresets.NAMES.length;
         final int styleVersion = sp.getInt(K_STYLE_VERSION,
@@ -224,8 +225,11 @@ public class BinderService extends Service {
                 ed.putInt(K_STYLE, 0);
             }
         } else if (current >= 0) {
-            if (layout24 && current < 24) {
-                ed.putInt(K_STYLE, BinderPresets.NEW_START + current);
+            if (layout31) {
+                ed.putInt(K_STYLE, current < BinderPresets.NEW_START
+                        ? current : mapNewLayoutStyle(current, true));
+            } else if (layout24 && current < 24) {
+                ed.putInt(K_STYLE, mapNewLayoutStyle(current, false));
             } else {
                 ed.putInt(K_STYLE, BinderPresets.migrateStyle(current, styleVersion));
             }
@@ -242,8 +246,11 @@ public class BinderService extends Service {
                         if (!sp.contains("custom_style_" + slot + "_spec")) continue;
                         mapped = newBuiltins + slot;
                     } else if (idx >= 0) {
-                        if (layout24 && idx < 24) {
-                            mapped = BinderPresets.NEW_START + idx;
+                        if (layout31) {
+                            mapped = idx < BinderPresets.NEW_START
+                                    ? idx : mapNewLayoutStyle(idx, true);
+                        } else if (layout24 && idx < 24) {
+                            mapped = mapNewLayoutStyle(idx, false);
                         } else {
                             mapped = BinderPresets.migrateStyle(idx, styleVersion);
                         }
@@ -273,6 +280,16 @@ public class BinderService extends Service {
         }
         ed.putInt(K_STYLE_VERSION, STYLE_VERSION);
         ed.putInt(K_STYLE_LAYOUT_VERSION, STYLE_LAYOUT_VERSION).apply();
+    }
+
+    /** 旧 24 模板布局到新 21 个新模板的映射；删除的交替样式落到“星澜”。 */
+    private static int mapNewLayoutStyle(int oldStyle, boolean baseIncluded) {
+        int oldNew = baseIncluded ? oldStyle - BinderPresets.NEW_START : oldStyle;
+        int next;
+        if (oldNew <= 10) next = oldNew + 2;
+        else if (oldNew <= 15) next = 2;
+        else next = oldNew - 3;
+        return BinderPresets.NEW_START + next;
     }
 
     /** 读取光效编号；支持内置 NAMES.length 项和自定义模板槽位（内置数量 + slot）。 */
