@@ -76,6 +76,10 @@ final class AlertEffectUi {
         });
         box.addView(nameInput, ui.lp(-1, -2, 6, 4));
 
+        final EditText[] periodInputs = new EditText[working.segs.size()];
+        final EditText[] countInputs = new EditText[working.segs.size()];
+        final EditText[] brightInputs = new EditText[working.segs.size()];
+
         int initialSec = effect.durationMs > 0
                 ? (int) (effect.durationMs / 1000L)
                 : (int) Math.round(computedMs(working) / 1000.0);
@@ -102,9 +106,41 @@ final class AlertEffectUi {
         box.addView(ui.text(Lang.t("超过单段时长会自动循环", "Loops automatically beyond one stage"),
                 10f, Ui.FAINT), ui.lp(-1, -2, 0, 0));
 
-        final EditText[] periodInputs = new EditText[working.segs.size()];
-        final EditText[] countInputs = new EditText[working.segs.size()];
-        final EditText[] brightInputs = new EditText[working.segs.size()];
+        final int[] basePeriods = new int[working.segs.size()];
+        for (int i = 0; i < working.segs.size(); i++) {
+            basePeriods[i] = working.segs.get(i).periodMs;
+        }
+        final int baseFirst = basePeriods.length == 0 ? 1000 : basePeriods[0];
+        LinearLayout speedRow = new LinearLayout(a);
+        speedRow.setOrientation(LinearLayout.HORIZONTAL);
+        speedRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView speedLabel = ui.text(Lang.tr("速度"), 12f, Ui.TEXT);
+        speedRow.addView(speedLabel, new LinearLayout.LayoutParams(ui.dp(64), -2));
+        final SeekBar speedBar = new SeekBar(a);
+        speedBar.setMax(2900);
+        speedBar.setProgress(Math.max(0, Math.min(2900, baseFirst - 100)));
+        final TextView speedValue = ui.text(formatPeriod(baseFirst), 12f, Ui.SUB);
+        speedBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (!fromUser) return;
+                int target = progress + 100;
+                speedValue.setText(formatPeriod(target));
+                for (int i = 0; i < working.segs.size(); i++) {
+                    int p = (int) Math.round(basePeriods[i] * (double) target / Math.max(1, baseFirst));
+                    p = Math.max(100, Math.min(3000, p));
+                    working.segs.get(i).periodMs = p;
+                    if (i < periodInputs.length && periodInputs[i] != null) {
+                        periodInputs[i].setText(String.valueOf(p));
+                    }
+                }
+                refreshPreview(pv, working, fallbackColors);
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+        });
+        speedRow.addView(speedBar, new LinearLayout.LayoutParams(0, -2, 1f));
+        speedRow.addView(speedValue, new LinearLayout.LayoutParams(ui.dp(82), -2));
+        box.addView(speedRow, ui.lp(-1, -2, 6, 4));
 
         for (int si = 0; si < working.segs.size(); si++) {
             final int segIdx = si;
@@ -348,5 +384,10 @@ final class AlertEffectUi {
             }
         }
         return Math.max(1000L, ms);
+    }
+
+    private static String formatPeriod(int ms) {
+        return Lang.t("周期 ", "Period ") + String.format(Locale.CHINA, "%.1f", ms / 1000f)
+                + Lang.t(" 秒", " s");
     }
 }
