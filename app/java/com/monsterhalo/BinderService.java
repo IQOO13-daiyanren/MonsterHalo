@@ -278,6 +278,11 @@ public class BinderService extends Service {
             }
             ed.putString("style_order", out.toString());
         }
+        // 旧装饰模板的覆盖参数不再适用于新模板；基础 0-6 和自定义槽位保留。
+        for (int i = BinderPresets.NEW_START; i < 52; i++) {
+            ed.remove("builtin_style_" + i + "_spec");
+            ed.remove("builtin_style_" + i + "_name");
+        }
         ed.putInt(K_STYLE_VERSION, STYLE_VERSION);
         ed.putInt(K_STYLE_LAYOUT_VERSION, STYLE_LAYOUT_VERSION).apply();
     }

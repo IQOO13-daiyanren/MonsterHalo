@@ -227,8 +227,9 @@ final class BinderPresets {
         return e;
     }
 
+    /** 旧覆盖在布局迁移时清掉，之后允许用户继续编辑保存新模板。 */
     static boolean isReplacedStyle(int style) {
-        return style >= NEW_START && style < NAMES.length;
+        return false;
     }
 
     private static void applyTuning(BinderCustom.Template t, int brightness,
