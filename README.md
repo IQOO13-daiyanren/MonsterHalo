@@ -4,6 +4,8 @@
 
 **下载**：[GitHub Releases](https://github.com/IQOO13-daiyanren/MonsterHalo/releases) · [直接下载 APK](https://github.com/IQOO13-daiyanren/MonsterHalo/releases/latest/download/HaloControlPub.apk)
 
+**QQ 群：`1128565004`**
+
 iQOO 13（V2408A）后盖 Monster Halo 光环控制工具。iQOO 15（V2505A）的免 root（Binder）路线已有真机可点亮数据；Root 路线已在 OriginOS 7 真机确认，OriginOS 6 / 5 理论支持。提供 Root 完整模式与免 root（Binder）模式两条路线。
 
 当前版本：**V28.2**（versionName `28.2`，versionCode **348**），内置执行器 **26.7**。包名 `com.monsterhalo.pub`。源码、测试与构建脚本使用 MIT 许可证。
@@ -166,13 +168,14 @@ Root 执行器不访问 `/dev/block/*`、分区、`/system`、`/sys/class/leds/a
 
 ## 联系
 
+- QQ 群：`1128565004`
 - 抖音：`69499082970`
 - Telegram：`@fadelQ13`（[t.me/fadelQ13](https://t.me/fadelQ13)）
 - 有问题、改进建议都可以联系我；想骂也随便骂。
 
 ## English
 
-The app UI can be switched between Simplified Chinese and English at runtime. The default follows the system language. "Check for updates" opens GitHub Releases in the system browser. The app requests `INTERNET` only for a one-time anonymous install count and manual install-count viewing; it does not poll in the background. Contact: Douyin `69499082970`, Telegram `@fadelQ13` ([t.me/fadelQ13](https://t.me/fadelQ13)). Source, tests and build scripts are MIT-licensed.
+The app UI can be switched between Simplified Chinese and English at runtime. The default follows the system language. "Check for updates" opens GitHub Releases in the system browser. The app requests `INTERNET` only for a one-time anonymous install count and manual install-count viewing; it does not poll in the background. QQ group: `1128565004`. Contact: Douyin `69499082970`, Telegram `@fadelQ13` ([t.me/fadelQ13](https://t.me/fadelQ13)). Source, tests and build scripts are MIT-licensed.
 
 ## 许可证
 

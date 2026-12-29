@@ -100,7 +100,7 @@ Root 启动检查：
 
 - **语言**：设置 → 「语言 / Language」可在「简体中文 / English」间切换；默认跟随系统语言，选择后立即生效并记住。MainActivity、BinderActivity、SettingsActivity 会刷新，Binder 前台通知和通知渠道文案同步更新。
 - **检查更新**：设置 → 关于 → 「检查更新 / Check for updates」会用浏览器打开 GitHub `releases/latest`。`INTERNET` 仅用于首次匿名安装计数和手动查看安装数，不做后台轮询；统计不发送设备型号、系统版本、账号或位置。
-- **联系作者**：设置底部显示抖音 `69499082970`、Telegram `@fadelQ13`（`t.me/fadelQ13`），并注明“有问题或改进建议都可以联系我，想骂也随便骂”。Telegram 链接可点击，由系统浏览器/Telegram 打开。
+- **联系作者**：设置底部显示抖音 `69499082970`、Telegram `@fadelQ13`（`t.me/fadelQ13`），并注明“有问题或改进建议都可以联系我，想骂也随便骂”。Telegram 链接可点击，由系统浏览器/Telegram 打开。GitHub 文档另列出 QQ 群 `1128565004`。
 
 ## 4. 灯效、颜色与模块
 
