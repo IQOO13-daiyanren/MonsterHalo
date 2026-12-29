@@ -621,6 +621,12 @@ public final class Lang {
         EN_TEXT.put("正在生成本地体检包…", "Generating local diagnostics report…");
         EN_TEXT.put("仅本机生成，不上传。分享前请自行检查；保存到「下载/MonsterHalo」。", "Generated on-device only, never uploaded. Check it yourself before sharing; saves to \"Download/MonsterHalo\".");
         EN_TEXT.put("复制", "Copy");
+        EN_TEXT.put("导入配置码", "Import code");
+        EN_TEXT.put("粘贴 MH1P:... 或 MH1U:... 配置码", "Paste MH1P:... or MH1U:... code");
+        EN_TEXT.put("配置码已复制，发到 QQ 让对方粘贴导入", "Code copied. Paste it into QQ for the other person to import.");
+        EN_TEXT.put("配置码无效或不是本软件的配置码", "Invalid code or not a Monster Halo code");
+        EN_TEXT.put("已导入自定义 Plus：", "Imported Custom Plus: ");
+        EN_TEXT.put("已导入自定义 Ultra！：", "Imported Custom Ultra!: ");
         EN_TEXT.put("分享", "Share");
         EN_TEXT.put("本地体检包", "Local diagnostics report");
         EN_TEXT.put("剪贴板不可用", "Clipboard unavailable");

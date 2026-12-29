@@ -2593,9 +2593,22 @@ public class MainActivity extends Activity {
             row.setOrientation(LinearLayout.VERTICAL);
             row.setPadding(ui.dp(12), ui.dp(9), ui.dp(12), ui.dp(9));
             row.setBackground(ui.round(Ui.INSET, 14));
+            LinearLayout head = new LinearLayout(this);
+            head.setOrientation(LinearLayout.HORIZONTAL);
+            head.setGravity(Gravity.CENTER_VERTICAL);
             TextView name = ui.text(customFxName(slot), 13.5f, Ui.TEXT);
             name.setTypeface(Ui.MEDIUM);
-            row.addView(name);
+            head.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView copy = ui.text(Lang.tr("复制"), 11.5f, Ui.PINK);
+            copy.setPadding(ui.dp(8), ui.dp(4), ui.dp(2), ui.dp(4));
+            attachSmallTap(copy, Haptics.LIGHT);
+            copy.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    copyPlusConfig(s);
+                }
+            });
+            head.addView(copy);
+            row.addView(head);
             TextView sum = ui.text(customShapeSummary(slot), 10f, Ui.FAINT);
             sum.setSingleLine(true);
             sum.setEllipsize(TextUtils.TruncateAt.END);
@@ -2632,6 +2645,22 @@ public class MainActivity extends Activity {
         addLp.topMargin = ui.dp(12);
         box.addView(add, addLp);
 
+        TextView importCode = ui.chip(Lang.tr("导入配置码"), false);
+        importCode.setTextSize(12.5f);
+        importCode.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (customMgrDialog != null) {
+                    customMgrDialog.dismiss();
+                    customMgrDialog = null;
+                }
+                showImportCodeDialog();
+            }
+        });
+        attachTap(importCode, Haptics.LIGHT);
+        LinearLayout.LayoutParams importLp = new LinearLayout.LayoutParams(-1, ui.dp(38));
+        importLp.topMargin = ui.dp(8);
+        box.addView(importCode, importLp);
+
         ScrollView sv = new ScrollView(this);
         sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
         AlertDialog d = new AlertDialog.Builder(this)
@@ -2658,6 +2687,138 @@ public class MainActivity extends Activity {
             customMgrDialog = null;
         }
         openCustomFxEditor(slot);
+    }
+
+    private void copyPlusConfig(int slot) {
+        if (slot < 0 || slot >= customFxOn.length || !customFxOn[slot]) return;
+        int speed = sp.getInt("custom_fx_" + slot + "_speed", 0);
+        if (speed < 100) speed = 2000;
+        int bright = sp.getInt("custom_fx_" + slot + "_bright", 0);
+        if (bright < 1) bright = 100;
+        int duration = sp.getInt("custom_fx_" + slot + "_duration", 0);
+        copyConfigCode(RootEffectCodec.encodePlus(
+                customFxName(slot), customFxShape[slot], speed, bright, duration, cols));
+    }
+
+    private void copyUltraConfig(int slot) {
+        if (slot < 0 || slot >= customPlus.length || customPlus[slot] == null) return;
+        copyConfigCode(RootEffectCodec.encodeUltra(
+                customPlusName(slot), customPlus[slot]));
+    }
+
+    private void copyConfigCode(String code) {
+        if (code == null || code.length() == 0) return;
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm == null) {
+            Toast.makeText(this, Lang.tr("剪贴板不可用"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        cm.setPrimaryClip(ClipData.newPlainText("Monster Halo 配置码", code));
+        Toast.makeText(this, Lang.tr("配置码已复制，发到 QQ 让对方粘贴导入"),
+                Toast.LENGTH_SHORT).show();
+    }
+
+    private void showImportCodeDialog() {
+        final EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setHint(Lang.tr("粘贴 MH1P:... 或 MH1U:... 配置码"));
+        input.setHintTextColor(Ui.FAINT);
+        input.setTextColor(Ui.TEXT);
+        input.setTextSize(12f);
+        input.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
+        input.setBackground(ui.round(Ui.INSET, 10));
+
+        final AlertDialog d = new AlertDialog.Builder(this)
+                .setTitle(Lang.tr("导入配置码"))
+                .setView(input)
+                .setPositiveButton(Lang.tr("导入"), null)
+                .setNegativeButton(Lang.tr("取消"), null)
+                .create();
+        trackDialog(d);
+        d.show();
+        attachDialogButtons(d);
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        RootEffectCodec.Decoded dec =
+                                RootEffectCodec.decode(input.getText().toString());
+                        if (dec == null) {
+                            Toast.makeText(MainActivity.this,
+                                    Lang.tr("配置码无效或不是本软件的配置码"),
+                                    Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        if (!importDecoded(dec)) return;
+                        d.dismiss();
+                    }
+                });
+    }
+
+    private void addImportedToken(int slot) {
+        String token = "p" + slot;
+        if (moduleOrder.contains(token)) return;
+        int closeIndex = moduleOrder.indexOf("p11");
+        if (closeIndex >= 0) moduleOrder.add(closeIndex, token);
+        else moduleOrder.add(token);
+    }
+
+    private boolean importDecoded(RootEffectCodec.Decoded dec) {
+        if (dec.plus) {
+            int slot = firstFreeCustomSlot();
+            if (slot < 0) {
+                Toast.makeText(this, Lang.tr("最多保存 8 个自定义 Plus"),
+                        Toast.LENGTH_SHORT).show();
+                return false;
+            }
+            customFxOn[slot] = true;
+            customFxNames[slot] = dec.name == null || dec.name.length() == 0
+                    ? null : dec.name;
+            for (int i = 0; i < 4; i++) {
+                System.arraycopy(dec.shape[i], 0, customFxShape[slot][i], 0, 5);
+            }
+            for (int i = 0; i < 4; i++) cols[i] = dec.colors[i];
+            sp.edit()
+                    .putInt("custom_fx_" + slot + "_speed", dec.speedMs)
+                    .putInt("custom_fx_" + slot + "_bright", dec.brightness)
+                    .putInt("custom_fx_" + slot + "_duration", dec.durationMs)
+                    .apply();
+            addImportedToken(StageCodec.CUSTOM_MODE_START + slot);
+            stopTour();
+            pauseStagesForManual();
+            workModeOn = false;
+            mode = StageCodec.CUSTOM_MODE_START + slot;
+            lastMode = mode;
+            save();
+            flushSave();
+            buildEffects();
+            refreshState();
+            Toast.makeText(this, Lang.tr("已导入自定义 Plus：") + customFxName(slot),
+                    Toast.LENGTH_SHORT).show();
+            return true;
+        }
+        int slot = firstFreePlusSlot();
+        if (slot < 0) {
+            Toast.makeText(this, Lang.tr("最多保存 8 个自定义 Ultra！"),
+                    Toast.LENGTH_SHORT).show();
+            return false;
+        }
+        customPlus[slot] = dec.ultra.copy();
+        customPlusNames[slot] = dec.name == null || dec.name.length() == 0
+                ? null : dec.name;
+        addImportedToken(StageCodec.CUSTOM_PLUS_START + slot);
+        stopTour();
+        pauseStagesForManual();
+        workModeOn = false;
+        mode = StageCodec.CUSTOM_PLUS_START + slot;
+        lastMode = mode;
+        save();
+        flushSave();
+        buildEffects();
+        refreshState();
+        Toast.makeText(this, Lang.tr("已导入自定义 Ultra！：") + customPlusName(slot),
+                Toast.LENGTH_SHORT).show();
+        return true;
     }
 
     private void openCustomFxEditor(final int slot) {
@@ -2999,9 +3160,22 @@ public class MainActivity extends Activity {
             row.setOrientation(LinearLayout.VERTICAL);
             row.setPadding(ui.dp(12), ui.dp(9), ui.dp(12), ui.dp(9));
             row.setBackground(ui.round(Ui.INSET, 14));
+            LinearLayout head = new LinearLayout(this);
+            head.setOrientation(LinearLayout.HORIZONTAL);
+            head.setGravity(Gravity.CENTER_VERTICAL);
             TextView name = ui.text(customPlusName(slot), 13.5f, Ui.TEXT);
             name.setTypeface(Ui.MEDIUM);
-            row.addView(name);
+            head.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView copy = ui.text(Lang.tr("复制"), 11.5f, Ui.PINK);
+            copy.setPadding(ui.dp(8), ui.dp(4), ui.dp(2), ui.dp(4));
+            attachSmallTap(copy, Haptics.LIGHT);
+            copy.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    copyUltraConfig(s);
+                }
+            });
+            head.addView(copy);
+            row.addView(head);
             TextView sum = ui.text(customPlusSummary(slot), 10f, Ui.FAINT);
             sum.setSingleLine(true);
             sum.setEllipsize(TextUtils.TruncateAt.END);
@@ -3042,6 +3216,22 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(-1, ui.dp(40));
         addLp.topMargin = ui.dp(12);
         box.addView(add, addLp);
+
+        TextView importCode = ui.chip(Lang.tr("导入配置码"), false);
+        importCode.setTextSize(12.5f);
+        importCode.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (plusMgrDialog != null) {
+                    plusMgrDialog.dismiss();
+                    plusMgrDialog = null;
+                }
+                showImportCodeDialog();
+            }
+        });
+        attachTap(importCode, Haptics.LIGHT);
+        LinearLayout.LayoutParams importLp = new LinearLayout.LayoutParams(-1, ui.dp(38));
+        importLp.topMargin = ui.dp(8);
+        box.addView(importCode, importLp);
 
         ScrollView sv = new ScrollView(this);
         sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
