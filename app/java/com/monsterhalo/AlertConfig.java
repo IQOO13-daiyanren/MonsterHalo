@@ -26,6 +26,8 @@ final class AlertConfig {
     static final class Effect {
         String spec;
         String name;
+        /** 提醒总时长；0 表示按模板自身的周期×次数计算。 */
+        long durationMs;
 
         Effect() {
             int[] colors = BinderService.DEFAULT_COLORS;
@@ -38,17 +40,14 @@ final class AlertConfig {
             Effect e = new Effect();
             e.spec = spec;
             e.name = name;
+            e.durationMs = durationMs;
             return e;
         }
 
         String summary() {
             List<BinderCustom.Segment> segs = BinderCustom.parseSpec(spec);
             if (segs.isEmpty()) return name;
-            long ms = 0;
-            for (BinderCustom.Segment s : segs) {
-                ms += (long) Math.max(100, Math.min(3000, s.periodMs))
-                        * Math.max(1, Math.min(50, s.count));
-            }
+            long ms = durationMs > 0 ? durationMs : computedMs(segs);
             return name + " · " + String.format(Locale.US, "%.1f", ms / 1000f)
                     + Lang.t(" 秒", " s");
         }
@@ -172,6 +171,9 @@ final class AlertConfig {
     }
 
     static long durationMs(Effect effect) {
+        if (effect != null && effect.durationMs > 0) {
+            return Math.max(1000L, Math.min(15000L, effect.durationMs));
+        }
         BinderEffect e = buildEffect(effect);
         return e == null ? DEFAULT_DURATION_MS : e.totalDuration();
     }
@@ -183,7 +185,9 @@ final class AlertConfig {
         BinderEffect e = BinderCustom.build(effect.name == null || effect.name.length() == 0
                 ? "MonsterHalo Alert" : effect.name, segs);
         if (e.segs.isEmpty()) return null;
-        e.repeat = 0;
+        // 提醒的停止由 BinderService 的计时器负责；repeat=1 让超过单段次数的
+        // 时长可以继续循环，直到计时器到点。
+        e.repeat = 1;
         e.totalTimeOverride = -1;
         e.countOverride = -1;
         return e;
@@ -202,6 +206,7 @@ final class AlertConfig {
         JSONObject o = new JSONObject();
         o.put("spec", e.spec == null ? "" : e.spec);
         o.put("name", e.name == null ? "" : e.name);
+        o.put("duration_ms", e.durationMs);
         return o;
     }
 
@@ -231,6 +236,18 @@ final class AlertConfig {
             }
         }
         e.name = o.optString("name", e.name);
+        e.durationMs = Math.max(0L, o.optLong("duration_ms", 0L));
         return e;
+    }
+
+    private static long computedMs(List<BinderCustom.Segment> segs) {
+        long ms = 0;
+        if (segs != null) {
+            for (BinderCustom.Segment s : segs) {
+                ms += (long) Math.max(100, Math.min(3000, s.periodMs))
+                        * Math.max(1, Math.min(50, s.count));
+            }
+        }
+        return Math.max(1000L, ms);
     }
 }

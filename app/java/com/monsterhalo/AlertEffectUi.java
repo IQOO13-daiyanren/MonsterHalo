@@ -13,6 +13,7 @@ import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -74,6 +75,32 @@ final class AlertEffectUi {
             }
         });
         box.addView(nameInput, ui.lp(-1, -2, 6, 4));
+
+        int initialSec = effect.durationMs > 0
+                ? (int) (effect.durationMs / 1000L)
+                : (int) Math.round(computedMs(working) / 1000.0);
+        initialSec = Math.max(1, Math.min(15, initialSec));
+        LinearLayout durationRow = new LinearLayout(a);
+        durationRow.setOrientation(LinearLayout.HORIZONTAL);
+        durationRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView durationLabel = ui.text(Lang.tr("提醒时长"), 12f, Ui.TEXT);
+        durationRow.addView(durationLabel, new LinearLayout.LayoutParams(ui.dp(64), -2));
+        final SeekBar durationBar = new SeekBar(a);
+        durationBar.setMax(14);
+        durationBar.setProgress(initialSec - 1);
+        final TextView durationValue = ui.text(initialSec + Lang.t(" 秒", " s"), 12f, Ui.SUB);
+        durationBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                durationValue.setText((progress + 1) + Lang.t(" 秒", " s"));
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+        });
+        durationRow.addView(durationBar, new LinearLayout.LayoutParams(0, -2, 1f));
+        durationRow.addView(durationValue, new LinearLayout.LayoutParams(ui.dp(52), -2));
+        box.addView(durationRow, ui.lp(-1, -2, 6, 0));
+        box.addView(ui.text(Lang.t("超过单段时长会自动循环", "Loops automatically beyond one stage"),
+                10f, Ui.FAINT), ui.lp(-1, -2, 0, 0));
 
         final EditText[] periodInputs = new EditText[working.segs.size()];
         final EditText[] countInputs = new EditText[working.segs.size()];
@@ -251,6 +278,7 @@ final class AlertEffectUi {
             }
             effect.spec = spec;
             effect.name = working.name == null || working.name.length() == 0 ? title : working.name;
+            effect.durationMs = (durationBar.getProgress() + 1) * 1000L;
             if (onChanged != null) onChanged.run();
             d.dismiss();
         });
@@ -309,5 +337,16 @@ final class AlertEffectUi {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    private static long computedMs(BinderCustom.Template t) {
+        long ms = 0;
+        if (t != null && t.segs != null) {
+            for (BinderCustom.Segment s : t.segs) {
+                ms += (long) Math.max(100, Math.min(3000, s.periodMs))
+                        * Math.max(1, Math.min(50, s.count));
+            }
+        }
+        return Math.max(1000L, ms);
     }
 }
