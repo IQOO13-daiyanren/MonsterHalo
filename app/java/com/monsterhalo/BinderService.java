@@ -172,12 +172,11 @@ public class BinderService extends Service {
         }
     }
 
-    /** 强制停止：撤掉我们自己的灯效记录，不盖黑帧，把灯光状态交还系统。 */
+    /** 强制停止：连提醒和 :halo 直接点亮的灯也要清掉。 */
     static boolean forceRelease(Context c) {
         if (c == null) return false;
         c.getSharedPreferences(PREFS, MODE_PRIVATE)
                 .edit().putBoolean(K_ACTIVE, false).commit();
-        if (!running && !hasPendingStop(c)) return true;
         try {
             Intent i = new Intent(c, BinderService.class).setAction(ACTION_FORCE_RELEASE);
             if (running) c.startService(i);
@@ -619,13 +618,12 @@ public class BinderService extends Service {
         savedIndex = 0;
         boolean released = true;
         int idToStop = alertToStop != Integer.MIN_VALUE ? alertToStop : currentId;
-        if (idToStop != Integer.MIN_VALUE) {
-            if (!bridge.isConnected() && !bridge.connect()) {
-                released = false;
-            } else if (!bridge.stopById(idToStop)) {
-                // 记录级停止失败时才兜底清全部；绝不盖黑帧。
-                released = bridge.stopAll();
-            }
+        if (!bridge.isConnected() && !bridge.connect()) {
+            released = false;
+        } else {
+            if (idToStop != Integer.MIN_VALUE) bridge.stopById(idToStop);
+            // 提醒可能由 :halo 直接点亮，本进程没有记录；强制停止一律清到底。
+            if (!bridge.stopAll()) released = false;
         }
         SharedPreferences sh = getSharedPreferences(PREFS, MODE_PRIVATE);
         if (released) {

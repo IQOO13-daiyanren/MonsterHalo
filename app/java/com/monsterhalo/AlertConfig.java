@@ -185,11 +185,24 @@ final class AlertConfig {
         BinderEffect e = BinderCustom.build(effect.name == null || effect.name.length() == 0
                 ? "MonsterHalo Alert" : effect.name, segs);
         if (e.segs.isEmpty()) return null;
-        // 提醒的停止由 BinderService 的计时器负责；让系统循环播，
-        // 时长拉杆到点后再由 stopById 停掉，否则短模板会先自己播完。
-        e.repeat = -1;
-        e.totalTimeOverride = 0;
-        e.countOverride = 0;
+        // 提醒必须是有限次数：先按拉杆总时长等比放大每段的次数，
+        // 到点由 BinderService 的计时器兜底停止，不能交给 HAL 无限循环。
+        e.repeat = 0;
+        e.totalTimeOverride = -1;
+        e.countOverride = -1;
+        long target = effect.durationMs > 0
+                ? Math.max(1000L, Math.min(15000L, effect.durationMs)) : 0L;
+        if (target > 0) {
+            long base = e.totalDuration();
+            if (base > 0) {
+                for (BinderEffect.Seg s : e.segs) {
+                    long part = target * s.durationMs() / base;
+                    int period = Math.max(50, s.periodMs);
+                    s.count = Math.max(1, Math.min(1000,
+                            (int) Math.round(part / (double) period)));
+                }
+            }
+        }
         return e;
     }
 
