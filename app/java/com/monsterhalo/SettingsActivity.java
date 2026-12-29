@@ -53,6 +53,7 @@ public class SettingsActivity extends Activity {
     private TextView notifState;
     private TextView notifAction;
     private TextView batteryState;
+    private TextView alertState;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -77,6 +78,7 @@ public class SettingsActivity extends Activity {
         activityResumed = true;
         refreshNotificationUi();
         refreshBatteryUi();
+        refreshAlertUi();
         // 切换过程中，Root 停止回调可能发生在页面退到后台之后；回来时按已落盘的模式跳转。
         if (!switchingToBinder) {
             String saved = ModeStore.getMode(this);
@@ -146,6 +148,7 @@ public class SettingsActivity extends Activity {
         View modeCard = modeCard();
         View executorCard = null;
         View backgroundCard = null;
+        View alertsCard = null;
         root.addView(languageCard, ui.lp(-1, -2, 20, 0));
         root.addView(modeCard, ui.lp(-1, -2, 12, 0));
         if (ModeStore.ROOT.equals(mode) && RootHook.hasInstalledExecutor(this)) {
@@ -155,6 +158,8 @@ public class SettingsActivity extends Activity {
         if (ModeStore.BINDER.equals(mode)) {
             backgroundCard = backgroundCard();
             root.addView(backgroundCard, ui.lp(-1, -2, 12, 0));
+            alertsCard = alertsCard();
+            root.addView(alertsCard, ui.lp(-1, -2, 12, 0));
         }
         View forceStopCard = forceStopCard();
         root.addView(forceStopCard, ui.lp(-1, -2, 12, 0));
@@ -183,7 +188,7 @@ public class SettingsActivity extends Activity {
         setContentView(sv);
 
         if (ValueAnimator.areAnimatorsEnabled()) {
-            final View[] cards = {languageCard, modeCard, executorCard, backgroundCard, forceStopCard, statsCard, aboutCard};
+            final View[] cards = {languageCard, modeCard, executorCard, backgroundCard, alertsCard, forceStopCard, statsCard, aboutCard};
             for (int i = 0; i < cards.length; i++) {
                 if (cards[i] == null) continue;
                 cards[i].setAlpha(0f);
@@ -324,6 +329,101 @@ public class SettingsActivity extends Activity {
         refreshNotificationUi();
         refreshBatteryUi();
         return card;
+    }
+
+    private View alertsCard() {
+        LinearLayout card = ui.card();
+        card.addView(ui.label(Lang.t("通知 / 来电光效", "Notification / call alerts")));
+        card.addView(ui.text(Lang.t(
+                "收到通知或来电时，用当前 Binder 样式亮 6 秒；原来的光环会自动恢复。需要通知使用权，来电还需要电话状态权限。",
+                "A notification or incoming call shows the current Binder style for 6 seconds, then restores the ring. Notification access is required; calls also need phone-state permission."),
+                12f, Ui.SUB), ui.lp(-1, -2, 8, 0));
+
+        final android.widget.Switch notify = new android.widget.Switch(this);
+        notify.setText(Lang.t("通知提醒", "Notification alerts"));
+        notify.setChecked(HaloAlerts.isNotifyEnabled(this));
+        notify.setOnCheckedChangeListener((button, checked) -> {
+            HaloAlerts.setNotifyEnabled(this, checked);
+            if (checked && !HaloAlerts.notificationAccessGranted(this)) openNotificationAccess();
+        });
+        card.addView(notify, ui.lp(-1, ui.dp(44), 6, 0));
+
+        final android.widget.Switch call = new android.widget.Switch(this);
+        call.setText(Lang.t("来电提醒", "Incoming call alerts"));
+        call.setChecked(HaloAlerts.isCallEnabled(this));
+        call.setOnCheckedChangeListener((button, checked) -> {
+            HaloAlerts.setCallEnabled(this, checked);
+            if (checked) {
+                if (!HaloAlerts.notificationAccessGranted(this)) openNotificationAccess();
+                if (!HaloAlerts.hasCallPermissions(this)) requestCallPermissions();
+                HaloAlertListener.refreshCallListener(this);
+            } else {
+                HaloAlertListener.refreshCallListener(this);
+            }
+        });
+        card.addView(call, ui.lp(-1, ui.dp(44), 6, 0));
+
+        alertState = ui.text("", 11f, Ui.SUB);
+        alertState.setLineSpacing(ui.dp(1.2f), 1f);
+        card.addView(alertState, ui.lp(-1, -2, 6, 0));
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        TextView access = ui.chip(Lang.t("通知使用权", "Notification access"), false);
+        access.setOnClickListener(v -> openNotificationAccess());
+        Fx.pressable(access, Haptics.LIGHT);
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, ui.dp(40), 1f);
+        actions.addView(access, lp1);
+        TextView test = ui.chip(Lang.t("测试提醒", "Test alert"), false);
+        test.setOnClickListener(v -> {
+            if (HaloAlerts.throttle()) HaloAlerts.fire(this, "preview");
+        });
+        Fx.pressable(test, Haptics.LIGHT);
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, ui.dp(40), 1f);
+        lp2.leftMargin = ui.dp(8);
+        actions.addView(test, lp2);
+        card.addView(actions, ui.lp(-1, -2, 8, 0));
+        return card;
+    }
+
+    private void openNotificationAccess() {
+        try {
+            startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+        } catch (Throwable t) {
+            try {
+                startActivity(new Intent(Settings.ACTION_SETTINGS));
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private void requestCallPermissions() {
+        if (Build.VERSION.SDK_INT >= 23) {
+            requestPermissions(new String[]{
+                    Manifest.permission.READ_PHONE_STATE,
+                    Manifest.permission.READ_CALL_LOG
+            }, 4201);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 4201) {
+            refreshAlertUi();
+            HaloAlertListener.refreshCallListener(this);
+        }
+    }
+
+    private void refreshAlertUi() {
+        if (alertState == null) return;
+        alertState.setText(Lang.t(
+                "通知使用权：", "Notification access: ")
+                + (HaloAlerts.notificationAccessGranted(this)
+                ? Lang.t("已开启", "on") : Lang.t("未开启", "off"))
+                + Lang.t("\n电话权限：", "\nPhone permission: ")
+                + (HaloAlerts.hasCallPermissions(this)
+                ? Lang.t("已开启", "on") : Lang.t("未开启", "off")));
     }
 
     private View forceStopCard() {

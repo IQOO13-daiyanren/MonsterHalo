@@ -49,10 +49,13 @@ public class BinderService extends Service {
     static final String ACTION_STOP = "com.monsterhalo.action.BINDER_STOP";
     static final String ACTION_FORCE_RELEASE = "com.monsterhalo.action.BINDER_FORCE_RELEASE";
     static final String ACTION_REFRESH_LANG = "com.monsterhalo.action.BINDER_REFRESH_LANG";
+    static final String ACTION_ALERT = "com.monsterhalo.action.BINDER_ALERT";
     static final String ACTION_STATE = "com.monsterhalo.action.BINDER_STATE";
     static final String EXTRA_ACTIVE = "active";
     static final String EXTRA_ERROR = "error";
     private static final String EXTRA_NOTIFICATION_STOP = "notification_stop";
+    private static final String EXTRA_ALERT_JSON = "alert_json";
+    private static final String EXTRA_ALERT_MS = "alert_ms";
 
     private static final String CHANNEL_ID = "halo_binder";
     private static final int NOTIF_ID = 0x4A10;
@@ -68,7 +71,7 @@ public class BinderService extends Service {
     private static volatile boolean running;
     private static volatile String lastError = "";
     private static volatile boolean fgStartPending;
-    private static final int[] DEFAULT_COLORS = {
+    static final int[] DEFAULT_COLORS = {
             0xFFFF2979, 0xFFFF0000, 0xFFFFD400, 0xFF9C27FF
     };
 
@@ -86,6 +89,12 @@ public class BinderService extends Service {
     private int lastStartId = -1;
     private int stopRetries;
     private boolean stopErrorSent;
+    private boolean alertActive;
+    private int alertId = Integer.MIN_VALUE;
+    private BinderEffect savedEffect;
+    private int savedIndex;
+    private boolean savedRunning;
+    private Runnable alertEnd;
 
     private final Runnable stopRetry = new Runnable() {
         @Override public void run() {
@@ -189,7 +198,7 @@ public class BinderService extends Service {
         requestStop(c);
     }
 
-    private static int[] loadColors(SharedPreferences sp) {
+    static int[] loadColors(SharedPreferences sp) {
         int[] c = new int[4];
         for (int i = 0; i < 4; i++) c[i] = sp.getInt(K_COLOR_PREFIX + i, DEFAULT_COLORS[i]);
         return c;
@@ -365,6 +374,20 @@ public class BinderService extends Service {
             updateNotification();
             return START_STICKY;
         }
+        if (ACTION_ALERT.equals(action)) {
+            if (!foregrounded && !ensureForeground()) {
+                fail(Lang.tr("无法显示提醒：") + lastError());
+                return START_NOT_STICKY;
+            }
+            String alertJson = HaloAlerts.buildAlertJson(this);
+            if (alertJson != null && alertJson.length() > 0) {
+                showAlert(alertJson, intent.getLongExtra(EXTRA_ALERT_MS, HaloAlerts.ALERT_MS));
+            } else if (!running && !alertActive) {
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+            return START_STICKY;
+        }
         if (!ACTION_APPLY.equals(action)) {
             stopSelf();
             return START_NOT_STICKY;
@@ -515,7 +538,18 @@ public class BinderService extends Service {
 
     private boolean stopShowInternal(boolean force) {
         Log.i("MonsterHalo", "BinderService.stopShow force=" + force + " running=" + running + " effect=" + (effect != null) + " current=" + currentId + " active=" + getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(K_ACTIVE, false), new Throwable("stopShow caller"));
-        boolean owned = force || running || effect != null || currentId != Integer.MIN_VALUE;
+        int alertToStop = alertId;
+        if (alertEnd != null) {
+            handler.removeCallbacks(alertEnd);
+            alertEnd = null;
+        }
+        alertActive = false;
+        alertId = Integer.MIN_VALUE;
+        savedEffect = null;
+        savedRunning = false;
+        savedIndex = 0;
+        boolean owned = force || running || effect != null || currentId != Integer.MIN_VALUE
+                || alertToStop != Integer.MIN_VALUE;
         generation++;
         if (advance != null) {
             handler.removeCallbacks(advance);
@@ -524,6 +558,7 @@ public class BinderService extends Service {
         running = false;
         boolean cleaned = true;
         if (owned && (bridge.isConnected() || bridge.connect())) {
+            if (alertToStop != Integer.MIN_VALUE) bridge.stopById(alertToStop);
             if (currentId != Integer.MIN_VALUE) bridge.stopById(currentId);
             boolean stoppedAll = bridge.stopAll();
             int offId = forceOff();
@@ -532,7 +567,9 @@ public class BinderService extends Service {
         } else if (owned) {
             cleaned = false;
         }
-        if (!cleaned) return false;
+        if (!cleaned) {
+            return false;
+        }
         handler.removeCallbacks(stopRetry);
         currentId = Integer.MIN_VALUE;
         effect = null;
@@ -552,11 +589,22 @@ public class BinderService extends Service {
             advance = null;
         }
         handler.removeCallbacks(stopRetry);
+        int alertToStop = alertId;
+        if (alertEnd != null) {
+            handler.removeCallbacks(alertEnd);
+            alertEnd = null;
+        }
+        alertActive = false;
+        alertId = Integer.MIN_VALUE;
+        savedEffect = null;
+        savedRunning = false;
+        savedIndex = 0;
         boolean released = true;
-        if (currentId != Integer.MIN_VALUE) {
+        int idToStop = alertToStop != Integer.MIN_VALUE ? alertToStop : currentId;
+        if (idToStop != Integer.MIN_VALUE) {
             if (!bridge.isConnected() && !bridge.connect()) {
                 released = false;
-            } else if (!bridge.stopById(currentId)) {
+            } else if (!bridge.stopById(idToStop)) {
                 // 记录级停止失败时才兜底清全部；绝不盖黑帧。
                 released = bridge.stopAll();
             }
@@ -582,6 +630,122 @@ public class BinderService extends Service {
             sh.edit().putBoolean(K_PENDING_STOP, true).apply();
             lastError = Lang.tr("交还系统失败，灯光可能还在");
             broadcastState(false, lastError);
+            releaseCpuLock();
+            if (foregrounded) {
+                stopForeground(STOP_FOREGROUND_REMOVE);
+                foregrounded = false;
+            }
+            stopSelf();
+        }
+    }
+
+    /** 仅在已经开始点灯时调用：临时播放提醒，结束后恢复用户原来的灯效。 */
+    static boolean requestAlert(Context c, String json, long ms) {
+        if (c == null || json == null || json.length() == 0 || !running) return false;
+        if (!c.getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(K_ACTIVE, false)) return false;
+        try {
+            Intent i = new Intent(c, BinderService.class)
+                    .setAction(ACTION_ALERT)
+                    .putExtra(EXTRA_ALERT_JSON, json)
+                    .putExtra(EXTRA_ALERT_MS, ms);
+            c.startService(i);
+            return true;
+        } catch (Throwable t) {
+            lastError = t.getClass().getSimpleName() + ": " + t.getMessage();
+            return false;
+        }
+    }
+
+    /** 来自独立提醒进程：服务在跑就交给它，没跑则在允许时拉起前台服务临时播放。 */
+    static boolean tryStartAlert(Context c, String json, long ms) {
+        if (c == null || json == null || json.length() == 0) return false;
+        try {
+            Intent i = new Intent(c, BinderService.class)
+                    .setAction(ACTION_ALERT)
+                    .putExtra(EXTRA_ALERT_JSON, json)
+                    .putExtra(EXTRA_ALERT_MS, ms);
+            c.startForegroundService(i);
+            return true;
+        } catch (Throwable t) {
+            lastError = t.getClass().getSimpleName() + ": " + t.getMessage();
+            return false;
+        }
+    }
+
+    private void showAlert(final String json, final long ms) {
+        if (json == null || json.length() == 0) return;
+        if (!bridge.isConnected() && !bridge.connect()) return;
+        if (alertEnd != null) {
+            handler.removeCallbacks(alertEnd);
+            alertEnd = null;
+        }
+        if (alertActive) {
+            if (alertId != Integer.MIN_VALUE) bridge.stopById(alertId);
+            alertId = Integer.MIN_VALUE;
+            alertActive = false;
+        } else {
+            savedEffect = effect;
+            savedIndex = showIndex;
+            savedRunning = running;
+            if (advance != null) {
+                handler.removeCallbacks(advance);
+                advance = null;
+            }
+            generation++;
+            if (currentId != Integer.MIN_VALUE) bridge.stopById(currentId);
+            currentId = Integer.MIN_VALUE;
+            running = false;
+            effect = null;
+            showIndex = 0;
+        }
+        int id = bridge.startLight(getPackageName(), json);
+        if (id <= 0) {
+            restoreAfterAlert();
+            return;
+        }
+        alertId = id;
+        alertActive = true;
+        acquireCpuLock();
+        alertEnd = new Runnable() {
+            @Override public void run() {
+                alertEnd = null;
+                if (alertId != Integer.MIN_VALUE) {
+                    bridge.stopById(alertId);
+                    alertId = Integer.MIN_VALUE;
+                }
+                alertActive = false;
+                restoreAfterAlert();
+            }
+        };
+        handler.postDelayed(alertEnd, Math.max(1000L, ms));
+    }
+
+    private void restoreAfterAlert() {
+        BinderEffect saved = savedEffect;
+        int idx = savedIndex;
+        boolean wasRunning = savedRunning;
+        savedEffect = null;
+        savedIndex = 0;
+        savedRunning = false;
+        if (alertEnd != null) {
+            handler.removeCallbacks(alertEnd);
+            alertEnd = null;
+        }
+        alertActive = false;
+        if (alertId != Integer.MIN_VALUE) {
+            bridge.stopById(alertId);
+            alertId = Integer.MIN_VALUE;
+        }
+        if (wasRunning && saved != null && !saved.segs.isEmpty()) {
+            effect = saved;
+            showIndex = idx;
+            running = true;
+            generation++;
+            currentId = Integer.MIN_VALUE;
+            startNextSegment(generation);
+            updateNotification();
+        } else {
+            running = false;
             releaseCpuLock();
             if (foregrounded) {
                 stopForeground(STOP_FOREGROUND_REMOVE);
