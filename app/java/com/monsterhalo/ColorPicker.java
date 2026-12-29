@@ -57,11 +57,41 @@ public class ColorPicker extends Dialog {
         Color.colorToHSV(initial, initHsv);
         final int[] currentVal = {Math.max(5, Math.min(100, Math.round(initHsv[2] * 100f)))};
 
-        wheel = new HueWheel(ctx);
-        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
+        LinearLayout tabs = new LinearLayout(ctx);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        TextView wheelTab = ui.chip(Lang.tr("色轮"), true);
+        TextView paletteTab = ui.chip(Lang.tr("色板"), false);
+        final TextView whiteChip = ui.chip(Lang.tr("白色"), false);
+        wheelTab.setGravity(Gravity.CENTER);
+        paletteTab.setGravity(Gravity.CENTER);
+        whiteChip.setGravity(Gravity.CENTER);
+        ui.styleChip(wheelTab, true);
+        ui.styleChip(paletteTab, false);
+        ui.styleChip(whiteChip, false);
+        tabs.addView(wheelTab, new LinearLayout.LayoutParams(0, dp(38), 1f));
+        tabs.addView(paletteTab, new LinearLayout.LayoutParams(0, dp(38), 1f));
+        tabs.addView(whiteChip, new LinearLayout.LayoutParams(0, dp(38), 1f));
+        LinearLayout.LayoutParams tabsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(38));
+        tabsLp.topMargin = dp(12);
+        root.addView(tabs, tabsLp);
+
+        LinearLayout content = new LinearLayout(ctx);
+        content.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout wheelPage = new LinearLayout(ctx);
+        wheelPage.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout palettePage = new LinearLayout(ctx);
+        palettePage.setOrientation(LinearLayout.VERTICAL);
+        palettePage.setVisibility(android.view.View.GONE);
+        content.addView(wheelPage, new LinearLayout.LayoutParams(-1, 0, 1f));
+        content.addView(palettePage, new LinearLayout.LayoutParams(-1, 0, 1f));
+        LinearLayout.LayoutParams contentLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        wlp.topMargin = dp(12);
-        root.addView(wheel, wlp);
+        contentLp.topMargin = dp(12);
+        root.addView(content, contentLp);
+
+        wheel = new HueWheel(ctx);
+        wheelPage.addView(wheel, new LinearLayout.LayoutParams(-1, 0, 1f));
         wheel.setColor(initial);
         wheel.setOnHue(c -> {
             // 色轮按满明度算色相/浓淡；这里把滑块的明度还回去，
@@ -72,11 +102,11 @@ public class ColorPicker extends Dialog {
             setPreview(curColor);
         });
 
-        TextView valLabel = ui.text(Lang.tr("明度 ") + currentVal[0] + "%", 12f, Ui.SUB);
+        final TextView valLabel = ui.text(Lang.tr("明度 ") + currentVal[0] + "%", 12f, Ui.SUB);
         valLabel.setPadding(0, dp(12), 0, 0);
         root.addView(valLabel);
 
-        SeekBar valBar = ui.slider(95, currentVal[0] - 5, Lang.tr("明度"));
+        final SeekBar valBar = ui.slider(95, currentVal[0] - 5, Lang.tr("明度"));
         if (Build.VERSION.SDK_INT >= 30) {
             valBar.setStateDescription(Lang.tr("明度 ") + currentVal[0] + "%");
         }
@@ -102,6 +132,71 @@ public class ColorPicker extends Dialog {
             public void onStopTrackingTouch(SeekBar s) {}
         });
         root.addView(valBar);
+
+
+        final int[] paletteColors = {
+                0xFFFF1744, 0xFFFF6D00, 0xFFFFD600, 0xFF7CFF00,
+                0xFF00E676, 0xFF00E5FF, 0xFF2979FF, 0xFF7C4DFF,
+                0xFFD500F9, 0xFFFF4081, 0xFF00FFCC, 0xFF00B0FF,
+                0xFF304FFE, 0xFF9C27FF, 0xFFFF4FA3, 0xFF00BCD4,
+                0xFFFFC107, 0xFFFF9100, 0xFF8D6E63, 0xFF795548,
+                0xFFB0BEC5, 0xFF000000, 0xFFFFFFFF, 0xFF00E676
+        };
+        LinearLayout palette = new LinearLayout(ctx);
+        palette.setOrientation(LinearLayout.VERTICAL);
+        palette.setGravity(Gravity.CENTER);
+        for (int start = 0; start < paletteColors.length; start += 6) {
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int c = 0; c < 6 && start + c < paletteColors.length; c++) {
+                final int color = paletteColors[start + c];
+                TextView cell = new TextView(ctx);
+                cell.setBackground(ui.round(color, dp(10)));
+                cell.setContentDescription(Lang.tr("色板颜色"));
+                cell.setOnClickListener(v -> {
+                    curColor = color;
+                    Color.colorToHSV(color, hsvScratch);
+                    int bv = Math.max(5, Math.min(100,
+                            Math.round(hsvScratch[2] * 100f)));
+                    currentVal[0] = bv;
+                    valBar.setProgress(bv - 5);
+                    valLabel.setText(Lang.tr("明度 ") + bv + "%");
+                    wheel.setColor(color);
+                    setPreview(curColor);
+                });
+                LinearLayout.LayoutParams cellLp =
+                        new LinearLayout.LayoutParams(0, dp(42), 1f);
+                if (c > 0) cellLp.leftMargin = dp(4);
+                row.addView(cell, cellLp);
+            }
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, dp(42));
+            rowLp.topMargin = start == 0 ? 0 : dp(6);
+            palette.addView(row, rowLp);
+        }
+        palettePage.addView(palette, new LinearLayout.LayoutParams(-1, -2));
+        palettePage.addView(ui.text(Lang.tr("选一个颜色，再用下面的明度调深浅"),
+                11f, Ui.SUB), new LinearLayout.LayoutParams(-1, -2));
+
+        wheelTab.setOnClickListener(v -> {
+            wheelPage.setVisibility(android.view.View.VISIBLE);
+            palettePage.setVisibility(android.view.View.GONE);
+            ui.styleChip(wheelTab, true);
+            ui.styleChip(paletteTab, false);
+        });
+        paletteTab.setOnClickListener(v -> {
+            wheelPage.setVisibility(android.view.View.GONE);
+            palettePage.setVisibility(android.view.View.VISIBLE);
+            ui.styleChip(wheelTab, false);
+            ui.styleChip(paletteTab, true);
+        });
+        whiteChip.setOnClickListener(v -> {
+            curColor = 0xFFFFFFFF;
+            currentVal[0] = 100;
+            valBar.setProgress(95);
+            valLabel.setText(Lang.tr("明度 100%"));
+            wheel.setColor(0xFFFFFFFF);
+            setPreview(curColor);
+        });
 
         // Binder 模式暂不支持逐灯关闭（官方 JSON 的 ledMask 尚未验证），
         // 没有回调时直接不展示这个按钮，避免出现按了没反应的假功能。
