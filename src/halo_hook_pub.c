@@ -74,7 +74,7 @@ static void on_sig(int s) { (void)s; g_stop = 1; }
 #define CMD_SET_V6 0xc1307612UL   /* Android 15/16 / OriginOS 5/6：304 字节包 */
 #define CMD_STOP   0x0000760fUL
 #define SZ 312
-#define HALO_VERSION "26.3"
+#define HALO_VERSION "26.4"
 #ifndef HALO_SOURCE_SHA
 #define HALO_SOURCE_SHA "unknown"
 #endif
@@ -1991,16 +1991,16 @@ static int parse_alert_spec(const char *s, alert_item *out, int *out_n) {
     while (tok) {
         char *seg = strsep(&tok, ";");
         if (!seg || !*seg) return -1;
-        char *f[9];
+        char *f[8];
         int nf = 0;
         char *q = seg;
         while (q != NULL) {
-            if (nf >= 9) return -1;
+            if (nf >= 8) return -1;
             f[nf] = strsep(&q, ",");
             if (f[nf][0] == 0) return -1;
             nf++;
         }
-        if (nf != 9 || n >= MAX_STAGES) return -1;
+        if (nf != 8 || n >= MAX_STAGES) return -1;
         long kind, period, count, bright;
         if (parse_num_field(f[0], 10, 0, 6, &kind) != 0 ||
             parse_num_field(f[1], 10, 100, 3000, &period) != 0 ||
