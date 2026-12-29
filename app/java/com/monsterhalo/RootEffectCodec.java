@@ -3,7 +3,7 @@ package com.monsterhalo;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
-/** Root 自定义 Plus / Ultra 的配置码：可直接复制发到 QQ，再粘贴导入。 */
+/** Root 自定义 Plus / Ultra 的配置码：可直接复制发给对方，再粘贴导入。 */
 final class RootEffectCodec {
     static final String PLUS_PREFIX = "MH1P:";
     static final String ULTRA_PREFIX = "MH1U:";

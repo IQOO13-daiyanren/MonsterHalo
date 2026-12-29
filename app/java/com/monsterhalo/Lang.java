@@ -623,7 +623,7 @@ public final class Lang {
         EN_TEXT.put("复制", "Copy");
         EN_TEXT.put("导入配置码", "Import code");
         EN_TEXT.put("粘贴 MH1P:... 或 MH1U:... 配置码", "Paste MH1P:... or MH1U:... code");
-        EN_TEXT.put("配置码已复制，发到 QQ 让对方粘贴导入", "Code copied. Paste it into QQ for the other person to import.");
+        EN_TEXT.put("配置码已复制，发给对方粘贴导入", "Code copied. Send it to someone to paste and import.");
         EN_TEXT.put("配置码无效或不是本软件的配置码", "Invalid code or not a Monster Halo code");
         EN_TEXT.put("粘贴 MH1B:... 配置码", "Paste MH1B:... code");
         EN_TEXT.put("已导入自制光效：", "Imported custom effect: ");

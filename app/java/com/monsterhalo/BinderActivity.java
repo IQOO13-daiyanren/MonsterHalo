@@ -597,7 +597,7 @@ public class BinderActivity extends Activity {
             return;
         }
         cm.setPrimaryClip(ClipData.newPlainText("Monster Halo Binder 配置码", code));
-        Toast.makeText(this, Lang.tr("配置码已复制，发到 QQ 让对方粘贴导入"),
+        Toast.makeText(this, Lang.tr("配置码已复制，发给对方粘贴导入"),
                 Toast.LENGTH_SHORT).show();
     }
 
