@@ -2678,6 +2678,50 @@ public class MainActivity extends Activity {
         nameInput.setBackground(ui.round(Ui.INSET, 10));
         box.addView(nameInput, ui.lp(-1, -2, 8, 0));
 
+        int savedSpeed = sp.getInt("custom_fx_" + slot + "_speed", 0);
+        int savedBright = sp.getInt("custom_fx_" + slot + "_bright", 0);
+        int savedDuration = sp.getInt("custom_fx_" + slot + "_duration", 0);
+        final SeekBar fxSpeed = ui.slider(2900,
+                Math.max(0, Math.min(2900, (savedSpeed > 0 ? savedSpeed : 2000) - 100)),
+                Lang.tr("速度"));
+        final TextView fxSpeedVal = ui.text("", 11.5f, Ui.SUB);
+        fxSpeedVal.setText(String.format(java.util.Locale.CHINA,
+                Lang.tr("一圈 %.1f 秒"), ((savedSpeed > 0 ? savedSpeed : 2000)) / 1000f));
+        fxSpeed.setOnSeekBarChangeListener(new SimpleSeek() {
+            @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
+                fxSpeedVal.setText(String.format(java.util.Locale.CHINA,
+                        Lang.tr("一圈 %.1f 秒"), (progress + 100) / 1000f));
+            }
+        });
+        box.addView(fxSpeedVal, ui.lp(-1, -2, 4, 4));
+        box.addView(fxSpeed, ui.lp(-1, -2, 0, 0));
+
+        final int durSeconds = Math.max(0, Math.min(30, savedDuration / 1000));
+        final SeekBar fxDuration = ui.slider(30, durSeconds, Lang.tr("时长"));
+        final TextView fxDurationVal = ui.text("", 11.5f, Ui.SUB);
+        fxDurationVal.setText(durSeconds == 0 ? Lang.tr("持续") : Lang.tr("时长 ") + durSeconds + Lang.tr(" 秒"));
+        fxDuration.setOnSeekBarChangeListener(new SimpleSeek() {
+            @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
+                fxDurationVal.setText(progress == 0 ? Lang.tr("持续")
+                        : Lang.tr("时长 ") + progress + Lang.tr(" 秒"));
+            }
+        });
+        box.addView(fxDurationVal, ui.lp(-1, -2, 4, 4));
+        box.addView(fxDuration, ui.lp(-1, -2, 0, 0));
+
+        final SeekBar fxBright = ui.slider(99,
+                Math.max(0, Math.min(99, (savedBright > 0 ? savedBright : 100) - 1)),
+                Lang.tr("亮度"));
+        final TextView fxBrightVal = ui.text("", 11.5f, Ui.SUB);
+        fxBrightVal.setText(Lang.tr("亮度 ") + (savedBright > 0 ? savedBright : 100) + "%");
+        fxBright.setOnSeekBarChangeListener(new SimpleSeek() {
+            @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
+                fxBrightVal.setText(Lang.tr("亮度 ") + (progress + 1) + "%");
+            }
+        });
+        box.addView(fxBrightVal, ui.lp(-1, -2, 4, 4));
+        box.addView(fxBright, ui.lp(-1, -2, 0, 0));
+
         final TextView envTitle = ui.text(Lang.tr("亮度曲线（四颗灯共用，按比例分配周期）"), 12f, Ui.SUB);
         box.addView(envTitle, ui.lp(-1, -2, 4, 6));
         final String[] envNames = {Lang.tr("亮起"), Lang.tr("保持"), Lang.tr("熄灭"), Lang.tr("等待")};
@@ -2841,6 +2885,11 @@ public class MainActivity extends Activity {
                         for (int i = 0; i < 4; i++) {
                             System.arraycopy(shape[i], 0, customFxShape[slot][i], 0, 5);
                         }
+                        sp.edit()
+                                .putInt("custom_fx_" + slot + "_speed", fxSpeed.getProgress() + 100)
+                                .putInt("custom_fx_" + slot + "_duration", fxDuration.getProgress() * 1000)
+                                .putInt("custom_fx_" + slot + "_bright", fxBright.getProgress() + 1)
+                                .apply();
                         String token = "p" + (StageCodec.CUSTOM_MODE_START + slot);
                         if (!moduleOrder.contains(token)) {
                             int closeIndex = moduleOrder.indexOf("p11");
@@ -3021,6 +3070,12 @@ public class MainActivity extends Activity {
         final boolean existing = customPlus[slot] != null;
         final UltraCodec.Fx fx = existing ? customPlus[slot].copy() : new UltraCodec.Fx();
         if (!existing) fx.colors = cols.clone();
+        final int[][] baseTl = new int[4][4];
+        final int[] baseUl = new int[4];
+        for (int i = 0; i < 4; i++) {
+            System.arraycopy(fx.tl[i], 0, baseTl[i], 0, 4);
+            baseUl[i] = fx.ul[i];
+        }
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -3262,6 +3317,63 @@ public class MainActivity extends Activity {
             quickRow.addView(chip, lp);
         }
         box.addView(quickRow, ui.lp(-1, -2, 4, 4));
+
+        final SeekBar overallBright = ui.slider(100, Math.max(0, Math.min(100, fx.bright[0])),
+                Lang.tr("整体亮度"));
+        final TextView overallBrightVal = ui.text(Lang.tr("亮度 ") + fx.bright[0] + "%", 11.5f, Ui.SUB);
+        overallBright.setOnSeekBarChangeListener(new SimpleSeek() {
+            @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
+                if (!fromUser) return;
+                overallBrightVal.setText(Lang.tr("亮度 ") + progress + "%");
+                for (int i = 0; i < 4; i++) {
+                    fx.bright[i] = progress;
+                    brightBars[i].setProgress(progress);
+                    brightVals[i].setText(progress + "%");
+                }
+                refreshPlusPreview(pv, slot, fx);
+            }
+        });
+        box.addView(overallBrightVal, ui.lp(-1, -2, 4, 4));
+        box.addView(overallBright, ui.lp(-1, -2, 0, 0));
+
+        final SeekBar speedBar = ui.slider(200, 100, Lang.tr("速度"));
+        final TextView speedVal = ui.text(Lang.tr("速度 100%"), 11.5f, Ui.SUB);
+        speedBar.setOnSeekBarChangeListener(new SimpleSeek() {
+            @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
+                if (!fromUser) return;
+                speedVal.setText(Lang.tr("速度 ") + progress + "%");
+                for (int i = 0; i < 4; i++) {
+                    for (int j = 0; j < 4; j++) {
+                        fx.tl[i][j] = Math.max(0, Math.min(60000,
+                                (int) Math.round(baseTl[i][j] * progress / 100.0)));
+                        tlInputs[i][j].setText(String.valueOf(fx.tl[i][j]));
+                    }
+                    fx.ul[i] = Math.max(0, Math.min(60000,
+                            (int) Math.round(baseUl[i] * progress / 100.0)));
+                    ulInputs[i].setText(String.valueOf(fx.ul[i]));
+                }
+                refreshPlusPreview(pv, slot, fx);
+            }
+        });
+        box.addView(speedVal, ui.lp(-1, -2, 4, 4));
+        box.addView(speedBar, ui.lp(-1, -2, 0, 0));
+
+        final SeekBar durationBar = ui.slider(StageCodec.WORK_CONTROL_MAX,
+                Math.max(0, Math.min(StageCodec.WORK_CONTROL_MAX, fx.tt)), Lang.tr("时长"));
+        final TextView durationVal = ui.text(
+                fx.tt == 0 ? Lang.tr("持续") : Lang.tr("时长 ") + fx.tt, 11.5f, Ui.SUB);
+        durationBar.setOnSeekBarChangeListener(new SimpleSeek() {
+            @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
+                if (!fromUser) return;
+                fx.tt = progress;
+                ttInput.setText(String.valueOf(progress));
+                durationVal.setText(progress == 0 ? Lang.tr("持续")
+                        : Lang.tr("时长 ") + progress);
+                refreshPlusPreview(pv, slot, fx);
+            }
+        });
+        box.addView(durationVal, ui.lp(-1, -2, 4, 4));
+        box.addView(durationBar, ui.lp(-1, -2, 0, 0));
 
         ScrollView sv = new ScrollView(this);
         sv.addView(box, new ViewGroup.LayoutParams(-1, -2));

@@ -74,7 +74,7 @@ static void on_sig(int s) { (void)s; g_stop = 1; }
 #define CMD_SET_V6 0xc1307612UL   /* Android 15/16 / OriginOS 5/6：304 字节包 */
 #define CMD_STOP   0x0000760fUL
 #define SZ 312
-#define HALO_VERSION "26.5"
+#define HALO_VERSION "26.6"
 #ifndef HALO_SOURCE_SHA
 #define HALO_SOURCE_SHA "unknown"
 #endif
@@ -288,6 +288,9 @@ static int   work_timing[4][5];        // 每灯 t1,t2,t3,t4,u18
 #define CUSTOM_FX_START 32
 static int   custom_fx_on[CUSTOM_FX_MAX];
 static int   custom_fx[CUSTOM_FX_MAX][4][5];
+static int   custom_fx_speed[CUSTOM_FX_MAX];
+static int   custom_fx_bright[CUSTOM_FX_MAX];
+static int   custom_fx_duration[CUSTOM_FX_MAX];
 // 开发者模式「自定义 Plus」（mode 40–47）：直接写 312/304 包的每个字段。
 #define CUSTOM_PLUS_MAX 8
 #define CUSTOM_PLUS_START 40
@@ -1408,6 +1411,12 @@ static void prepare_effect(const effect_cfg *cfg, effect_packet *out) {
         custom_user_shape(custom_slot, p, tzl, tzl_off);
         type = 4;
         use_lamp = 1;
+        if (!g_alert.active && custom_fx_duration[custom_slot] > 0) {
+            long cycles = ((long) custom_fx_duration[custom_slot] + p - 1) / p;
+            if (cycles < 1) cycles = 1;
+            if (cycles > 255) cycles = 255;
+            tt = (int) cycles;
+        }
     } else if (mode == 0 || mode == 7) {
         // 常亮：type 0 单次下发（实测可长时间保持）
         type = 0;
@@ -1603,6 +1612,19 @@ static void apply_effective(const char *why) {
             }
             tag = charge_slot == CHARGE_FULL_SLOT
                     ? "charge-full-stage" : "charge-stage";
+        }
+    }
+    if (cfg.mode >= CUSTOM_FX_START && cfg.mode < CUSTOM_FX_START + CUSTOM_FX_MAX) {
+        int cs = cfg.mode - CUSTOM_FX_START;
+        if (cs >= 0 && cs < CUSTOM_FX_MAX && custom_fx_on[cs]) {
+            if (custom_fx_speed[cs] >= 100) {
+                cfg.period = custom_fx_speed[cs] > 3000 ? 3000 : custom_fx_speed[cs];
+            }
+            if (custom_fx_bright[cs] > 0) {
+                int bb = custom_fx_bright[cs] > 100 ? 100 : custom_fx_bright[cs];
+                for (int i = 0; i < 4; i++) cfg.bright[i] = bb;
+            }
+            cfg.amp = 100;
         }
     }
     if (g_alert.active && g_alert.custom_slot >= 0) {
@@ -2539,6 +2561,25 @@ static int parse_prefs_buf(const char *buf, int *stages2_fallback) {
         if (custom_fx_on[i] != on) {
             custom_fx_on[i] = on;
             changed = 1;
+        }
+        {
+            char kk[48];
+            int vv;
+            snprintf(kk, sizeof(kk), "custom_fx_%d_speed", i);
+            vv = parse_int(buf, kk, 0);
+            if (vv < 0) vv = 0;
+            if (vv > 3000) vv = 3000;
+            if (custom_fx_speed[i] != vv) { custom_fx_speed[i] = vv; changed = 1; }
+            snprintf(kk, sizeof(kk), "custom_fx_%d_bright", i);
+            vv = parse_int(buf, kk, 0);
+            if (vv < 0) vv = 0;
+            if (vv > 100) vv = 100;
+            if (custom_fx_bright[i] != vv) { custom_fx_bright[i] = vv; changed = 1; }
+            snprintf(kk, sizeof(kk), "custom_fx_%d_duration", i);
+            vv = parse_int(buf, kk, 0);
+            if (vv < 0) vv = 0;
+            if (vv > 60000) vv = 60000;
+            if (custom_fx_duration[i] != vv) { custom_fx_duration[i] = vv; changed = 1; }
         }
     }
     for (int i = 0; i < CUSTOM_PLUS_MAX; i++) {
