@@ -379,7 +379,10 @@ public class BinderService extends Service {
                 fail(Lang.tr("无法显示提醒：") + lastError());
                 return START_NOT_STICKY;
             }
-            String alertJson = HaloAlerts.buildAlertJson(this);
+            String alertJson = intent.getStringExtra(EXTRA_ALERT_JSON);
+            if (alertJson == null || alertJson.length() == 0) {
+                alertJson = HaloAlerts.buildAlertJson(this);
+            }
             if (alertJson != null && alertJson.length() > 0) {
                 showAlert(alertJson, intent.getLongExtra(EXTRA_ALERT_MS, HaloAlerts.ALERT_MS));
             } else if (!running && !alertActive) {

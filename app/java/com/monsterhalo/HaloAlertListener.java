@@ -2,6 +2,8 @@ package com.monsterhalo;
 
 import android.app.Notification;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import android.telephony.PhoneStateListener;
@@ -14,6 +16,16 @@ public class HaloAlertListener extends NotificationListenerService {
     private TelephonyManager telephony;
     private Object modernCallback;
     private PhoneStateListener legacyCallback;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    private final Runnable callSync = new Runnable() {
+        @Override public void run() {
+            syncCallRegistration();
+            if (instance == HaloAlertListener.this) {
+                handler.postDelayed(this, 2000L);
+            }
+        }
+    };
 
     private static final class CallStateCallback extends TelephonyCallback
             implements TelephonyCallback.CallStateListener {
@@ -31,16 +43,20 @@ public class HaloAlertListener extends NotificationListenerService {
     @Override public void onListenerConnected() {
         super.onListenerConnected();
         instance = this;
-        registerCalls();
+        handler.removeCallbacks(callSync);
+        syncCallRegistration();
+        handler.postDelayed(callSync, 2000L);
     }
 
     @Override public void onListenerDisconnected() {
+        handler.removeCallbacks(callSync);
         unregisterCalls();
         if (instance == this) instance = null;
         super.onListenerDisconnected();
     }
 
     @Override public void onDestroy() {
+        handler.removeCallbacks(callSync);
         unregisterCalls();
         if (instance == this) instance = null;
         super.onDestroy();
@@ -52,20 +68,23 @@ public class HaloAlertListener extends NotificationListenerService {
         if (n == null) return;
         if (getPackageName().equals(sbn.getPackageName())) return;
         if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
+        AlertConfig cfg = AlertConfig.load(this);
         boolean isCall = Notification.CATEGORY_CALL.equals(n.category);
         if (isCall) {
-            if (!HaloAlerts.isCallEnabled(this)) return;
+            if (!cfg.callEnabled) return;
         } else {
             if (sbn.isOngoing()) return;
-            if (!HaloAlerts.isNotifyEnabled(this)) return;
+            if (!cfg.notifyEnabled || !cfg.allowsPackage(sbn.getPackageName())) return;
         }
         if (!HaloAlerts.throttle()) return;
-        HaloAlerts.fire(this, isCall ? "call" : "notification");
+        AlertConfig.Effect effect = isCall ? cfg.effectForCall()
+                : cfg.effectForPackage(sbn.getPackageName());
+        HaloAlerts.fire(this, AlertConfig.buildJson(effect), effect.durationMs);
     }
 
     private void registerCalls() {
         unregisterCalls();
-        if (!HaloAlerts.isCallEnabled(this) || !HaloAlerts.hasCallPermissions(this)) return;
+        if (!AlertConfig.load(this).callEnabled || !HaloAlerts.hasCallPermissions(this)) return;
         telephony = (TelephonyManager) getSystemService(TELEPHONY_SERVICE);
         if (telephony == null) return;
         try {
@@ -87,11 +106,23 @@ public class HaloAlertListener extends NotificationListenerService {
         }
     }
 
+    private void syncCallRegistration() {
+        boolean want = AlertConfig.load(this).callEnabled
+                && HaloAlerts.hasCallPermissions(this);
+        if (want && telephony == null) {
+            registerCalls();
+        } else if (!want && telephony != null) {
+            unregisterCalls();
+        }
+    }
+
     private void onCallState(int state) {
         if (state != TelephonyManager.CALL_STATE_RINGING) return;
-        if (!HaloAlerts.isCallEnabled(this)) return;
+        AlertConfig cfg = AlertConfig.load(this);
+        if (!cfg.callEnabled) return;
         if (!HaloAlerts.throttle()) return;
-        HaloAlerts.fire(this, "call");
+        AlertConfig.Effect effect = cfg.effectForCall();
+        HaloAlerts.fire(this, AlertConfig.buildJson(effect), effect.durationMs);
     }
 
     private void unregisterCalls() {
@@ -113,6 +144,6 @@ public class HaloAlertListener extends NotificationListenerService {
     /** 设置页切换提醒开关或授权后，立即尝试重新注册来电监听。 */
     static void refreshCallListener(android.content.Context c) {
         HaloAlertListener s = instance;
-        if (s != null) s.registerCalls();
+        if (s != null) s.syncCallRegistration();
     }
 }

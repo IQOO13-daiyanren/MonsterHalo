@@ -335,6 +335,20 @@ public class SettingsActivity extends Activity {
         LinearLayout card = ui.card();
         card.addView(ui.label(Lang.t("通知 / 来电光效", "Notification / call alerts")));
         card.addView(ui.text(Lang.t(
+                "通知和来电各自使用独立灯效，可按 App 指定作用域并单独设置样式、四灯颜色和时长。",
+                "Notifications and calls have separate effects; choose app scope and set style, LED colors and duration per app."),
+                12f, Ui.SUB), ui.lp(-1, -2, 8, 0));
+        TextView open = ui.chip(Lang.t("打开提醒设置", "Open alert settings"), false);
+        open.setOnClickListener(v -> startActivity(new Intent(this, AlertSettingsActivity.class)));
+        Fx.pressable(open, Haptics.LIGHT);
+        card.addView(open, ui.lp(-1, ui.dp(44), 10, 8));
+        return card;
+    }
+
+    private View alertsCardOld() {
+        LinearLayout card = ui.card();
+        card.addView(ui.label(Lang.t("通知 / 来电光效", "Notification / call alerts")));
+        card.addView(ui.text(Lang.t(
                 "收到通知或来电时，用当前 Binder 样式亮 6 秒；原来的光环会自动恢复。需要通知使用权，来电还需要电话状态权限。",
                 "A notification or incoming call shows the current Binder style for 6 seconds, then restores the ring. Notification access is required; calls also need phone-state permission."),
                 12f, Ui.SUB), ui.lp(-1, -2, 8, 0));

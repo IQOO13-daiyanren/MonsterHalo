@@ -12,6 +12,13 @@
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
 
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:name="com.monsterhalo.HaloApp"
         android:label="@string/app_name"
@@ -52,6 +59,16 @@
 
         <activity
             android:name="com.monsterhalo.StatsActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />
+        <activity
+            android:name="com.monsterhalo.AlertSettingsActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />
+        <activity
+            android:name="com.monsterhalo.AlertAppsActivity"
             android:exported="false"
             android:label="@string/app_name"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />

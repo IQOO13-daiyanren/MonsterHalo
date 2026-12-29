@@ -116,9 +116,13 @@ final class HaloAlerts {
     }
 
     static void fire(Context c, String source) {
-        String json = buildAlertJson(c);
+        AlertConfig cfg = AlertConfig.load(c);
+        fire(c, AlertConfig.buildJson(cfg.notify), cfg.notify.durationMs);
+    }
+
+    static void fire(Context c, String json, long ms) {
         if (json == null) return;
-        if (BinderService.tryStartAlert(c, json, ALERT_MS)) return;
+        if (BinderService.tryStartAlert(c, json, ms)) return;
         if (!DIRECT.connect()) return;
         int id = DIRECT.startLight(c.getPackageName(), json);
         if (id <= 0) return;
@@ -126,6 +130,6 @@ final class HaloAlerts {
         directId = id;
         if (old != Integer.MIN_VALUE) DIRECT.stopById(old);
         MAIN.removeCallbacks(STOP_DIRECT);
-        MAIN.postDelayed(STOP_DIRECT, ALERT_MS);
+        MAIN.postDelayed(STOP_DIRECT, Math.max(500L, ms));
     }
 }
