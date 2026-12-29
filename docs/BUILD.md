@@ -1,6 +1,6 @@
 # 构建与测试
 
-当前版本 **V28.0.2**（versionCode 333），内置执行器 **26.2**。V26.0 起 App 有 Root 完整模式与免 root（Binder）模式两条路线；构建产物仍是同一个 APK 与同一个 root 执行器。
+当前版本 **V28.1**（versionCode 347），内置执行器 **26.2**。V26.0 起 App 有 Root 完整模式与免 root（Binder）模式两条路线；构建产物仍是同一个 APK 与同一个 root 执行器。
 
 ## 1. 环境要求
 
@@ -52,7 +52,7 @@ DE:B3:09:4B:79:77:8A:51:24:31:89:C7:9C:D2:13:18:7B:9E:3E:7E:AE:15:74:11:46:87:78
 
 keystore alias 为 `halo`。`build-pub.sh` 默认固定校验该指纹，不匹配时不产出新 APK。v21.17 更换包名与签名证书，旧版 APK 无法覆盖升级。
 
-`--target-sdk-version 37`。App 申请 `VIBRATE`、`WAKE_LOCK`、`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`、`INTERNET`、`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`；没有存储权限。`INTERNET` 仅用于首次匿名安装计数与手动查看，不做后台轮询。状态文件写在 App 自己的外部私有目录。Android 15+ 的强制 edge-to-edge 已通过 `WindowInsets` 给状态栏/导航栏留出间距。Binder 路线使用前台服务、常驻通知和 WakeLock；Root 执行器仍保持 root-only 部署。V26.2 的“检查更新”通过 `Intent.ACTION_VIEW` 打开浏览器，不新增网络权限。
+`--target-sdk-version 37`。App 申请 `VIBRATE`、`WAKE_LOCK`、`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`、`INTERNET`、`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`、`READ_PHONE_STATE`、`READ_CALL_LOG`；没有存储权限。`INTERNET` 仅用于首次匿名安装计数与手动查看，不做后台轮询；`READ_PHONE_STATE`/`READ_CALL_LOG` 仅用于来电提醒检测响铃状态。状态文件写在 App 自己的外部私有目录。Android 15+ 的强制 edge-to-edge 已通过 `WindowInsets` 给状态栏/导航栏留出间距。Binder 路线使用前台服务、常驻通知和 WakeLock；Root 执行器仍保持 root-only 部署。V26.2 的“检查更新”通过 `Intent.ACTION_VIEW` 打开浏览器，不新增网络权限。
 
 ## 4. 构建执行器
 
