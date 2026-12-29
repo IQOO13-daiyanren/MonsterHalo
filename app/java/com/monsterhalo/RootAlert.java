@@ -24,13 +24,17 @@ final class RootAlert {
         try {
             if (!ModeStore.ROOT.equals(ModeStore.getMode(c))) return false;
             if (!RootHook.executorLooksRunning(c)) return false;
-            int slot = effect.rootPlusSlot;
-            if (slot < 0 || !RootPlus.exists(c, slot)) return false;
+            String shape = effect.rootShape;
+            if (shape == null || shape.isEmpty()) {
+                int slot = effect.rootPlusSlot;
+                if (slot >= 0) shape = RootPlus.shapeOf(c, slot);
+            }
+            if (shape == null || shape.isEmpty()) return false;
             long duration = AlertConfig.durationMs(effect);
             long uptime = SystemClock.uptimeMillis();
             long seq = SEQ.incrementAndGet();
-            String data = seq + "|" + uptime + "|" + duration + "|P|" + slot + "|"
-                    + effect.rootSpeedMs + "|" + effect.rootBrightness;
+            String data = seq + "|" + uptime + "|" + duration + "|S|"
+                    + effect.rootSpeedMs + "|" + effect.rootBrightness + "|" + shape;
             File dir = c.getFilesDir();
             if (dir == null) return false;
             File tmp = new File(dir, FILE + ".tmp");

@@ -62,12 +62,12 @@ public class AlertAppsActivity extends Activity {
         Fx.pressable(back, Haptics.LIGHT);
         root.addView(back, new LinearLayout.LayoutParams(ui.dp(84), ui.dp(40)));
 
-        TextView title = ui.text(Lang.t("作用 App", "App scope"), 30f, Ui.TEXT);
+        TextView title = ui.text(Lang.t("APP 灯效管理", "App alert manager"), 30f, Ui.TEXT);
         title.setTypeface(Ui.BLACK);
         root.addView(title, ui.lp(-1, -2, 18, 0));
         root.addView(ui.text(Lang.t(
-                "勾选哪些 App 的通知会亮灯；点 App 本身可以单独设置样式、颜色和时长。",
-                "Choose which apps trigger a notification light. Tap an app to set its own style, colors and duration."),
+                "勾选哪些 App 的通知会亮灯；点 App 本身可以当场自定义它自己的灯效。",
+                "Choose which apps trigger a notification light. Tap an app to customize its own effect."),
                 12f, Ui.SUB), ui.lp(-1, -2, 8, 0));
 
         allBox = new CheckBox(this);

@@ -32,6 +32,7 @@ final class AlertConfig {
         int rootPlusSlot = -1;
         int rootSpeedMs = 2000;
         int rootBrightness = 100;
+        String rootShape = "";
 
         Effect() {
             int[] colors = BinderService.DEFAULT_COLORS;
@@ -48,6 +49,7 @@ final class AlertConfig {
             e.rootPlusSlot = rootPlusSlot;
             e.rootSpeedMs = rootSpeedMs;
             e.rootBrightness = rootBrightness;
+            e.rootShape = rootShape;
             return e;
         }
 
@@ -60,10 +62,13 @@ final class AlertConfig {
         }
 
         String rootSummary(Context c) {
-            if (rootPlusSlot < 0 || !RootPlus.exists(c, rootPlusSlot)) {
+            if ((rootShape == null || rootShape.isEmpty())
+                    && (rootPlusSlot < 0 || !RootPlus.exists(c, rootPlusSlot))) {
                 return Lang.t("未选择自定义 Plus", "No Custom Plus selected");
             }
-            return RootPlus.name(c, rootPlusSlot)
+            String n = rootShape != null && !rootShape.isEmpty()
+                    ? name : RootPlus.name(c, rootPlusSlot);
+            return n
                     + " · " + String.format(Locale.US, "%.1f", durationMs / 1000f)
                     + Lang.t(" 秒", " s")
                     + " · " + String.format(Locale.US, "%.1f", rootSpeedMs / 1000f)
@@ -242,6 +247,7 @@ final class AlertConfig {
         o.put("root_plus_slot", e.rootPlusSlot);
         o.put("root_speed_ms", e.rootSpeedMs);
         o.put("root_brightness", e.rootBrightness);
+        o.put("root_shape", e.rootShape == null ? "" : e.rootShape);
         return o;
     }
 
@@ -275,6 +281,7 @@ final class AlertConfig {
         e.rootPlusSlot = o.optInt("root_plus_slot", e.rootPlusSlot);
         e.rootSpeedMs = Math.max(100, Math.min(3000, o.optInt("root_speed_ms", 2000)));
         e.rootBrightness = Math.max(1, Math.min(100, o.optInt("root_brightness", 100)));
+        e.rootShape = o.optString("root_shape", "");
         return e;
     }
 

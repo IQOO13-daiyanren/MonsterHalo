@@ -3,7 +3,7 @@ package com.monsterhalo;
 import android.content.Context;
 import android.content.SharedPreferences;
 
-/** Root 路线“自定义 Plus”槽位的只读索引（提醒编辑器选择用）。 */
+/** Root 路线“自定义 Plus”槽位与 shape 格式。 */
 final class RootPlus {
     private RootPlus() {
     }
@@ -28,4 +28,45 @@ final class RootPlus {
         for (int i = 0; i < 8; i++) if (exists(c, i)) return i;
         return -1;
     }
+
+    static String shapeOf(Context c, int slot) {
+        if (!exists(c, slot)) return "";
+        return prefs(c).getString("custom_fx_" + slot, "");
+    }
+
+    static String formatShape(int[][] shape) {
+        StringBuilder sb = new StringBuilder();
+        for (int lamp = 0; lamp < 4; lamp++) {
+            if (lamp > 0) sb.append(';');
+            for (int j = 0; j < 5; j++) {
+                if (j > 0) sb.append(',');
+                sb.append(shape[lamp][j]);
+            }
+        }
+        return sb.toString();
+    }
+
+    static boolean parseShape(String s, int[][] out) {
+        if (s == null || s.length() == 0) return false;
+        String[] rows = s.split(";");
+        if (rows.length != 4) return false;
+        for (int lamp = 0; lamp < 4; lamp++) {
+            String[] f = rows[lamp].split(",", -1);
+            if (f.length != 5) return false;
+            int sum = 0;
+            try {
+                for (int j = 0; j < 5; j++) {
+                    int v = Integer.parseInt(f[j].trim());
+                    if (v < 0 || v > 100) return false;
+                    out[lamp][j] = v;
+                    if (j < 4) sum += v;
+                }
+            } catch (Exception e) {
+                return false;
+            }
+            if (sum <= 0) return false;
+        }
+        return true;
+    }
+
 }

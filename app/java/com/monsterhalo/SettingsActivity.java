@@ -149,6 +149,7 @@ public class SettingsActivity extends Activity {
         View executorCard = null;
         View backgroundCard = null;
         View alertsCard = null;
+        View appAlertsCard = null;
         root.addView(languageCard, ui.lp(-1, -2, 20, 0));
         root.addView(modeCard, ui.lp(-1, -2, 12, 0));
         if (ModeStore.ROOT.equals(mode) && RootHook.hasInstalledExecutor(this)) {
@@ -162,6 +163,8 @@ public class SettingsActivity extends Activity {
         if (ModeStore.ROOT.equals(mode) || ModeStore.BINDER.equals(mode)) {
             alertsCard = alertsCard();
             root.addView(alertsCard, ui.lp(-1, -2, 12, 0));
+            appAlertsCard = appAlertsCard();
+            root.addView(appAlertsCard, ui.lp(-1, -2, 12, 0));
         }
         View forceStopCard = forceStopCard();
         root.addView(forceStopCard, ui.lp(-1, -2, 12, 0));
@@ -190,7 +193,7 @@ public class SettingsActivity extends Activity {
         setContentView(sv);
 
         if (ValueAnimator.areAnimatorsEnabled()) {
-            final View[] cards = {languageCard, modeCard, executorCard, backgroundCard, alertsCard, forceStopCard, statsCard, aboutCard};
+            final View[] cards = {languageCard, modeCard, executorCard, backgroundCard, alertsCard, appAlertsCard, forceStopCard, statsCard, aboutCard};
             for (int i = 0; i < cards.length; i++) {
                 if (cards[i] == null) continue;
                 cards[i].setAlpha(0f);
@@ -342,6 +345,20 @@ public class SettingsActivity extends Activity {
                 12f, Ui.SUB), ui.lp(-1, -2, 8, 0));
         TextView open = ui.chip(Lang.t("打开提醒设置", "Open alert settings"), false);
         open.setOnClickListener(v -> startActivity(new Intent(this, AlertSettingsActivity.class)));
+        Fx.pressable(open, Haptics.LIGHT);
+        card.addView(open, ui.lp(-1, ui.dp(44), 10, 8));
+        return card;
+    }
+
+    private View appAlertsCard() {
+        LinearLayout card = ui.card();
+        card.addView(ui.label(Lang.t("APP 灯效管理", "App alert manager")));
+        card.addView(ui.text(Lang.t(
+                "查看每个 App 当前使用什么灯效，点一下就能单独自定义。这里的 App 灯效不会加到第一页的模块列表里。",
+                "See each app's current effect and tap to customize it. App alert effects are kept separate from the home modules."),
+                12f, Ui.SUB), ui.lp(-1, -2, 8, 0));
+        TextView open = ui.chip(Lang.t("打开 APP 灯效管理", "Open app alert manager"), false);
+        open.setOnClickListener(v -> startActivity(new Intent(this, AlertAppsActivity.class)));
         Fx.pressable(open, Haptics.LIGHT);
         card.addView(open, ui.lp(-1, ui.dp(44), 10, 8));
         return card;

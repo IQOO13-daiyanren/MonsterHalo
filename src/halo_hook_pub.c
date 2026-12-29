@@ -74,7 +74,7 @@ static void on_sig(int s) { (void)s; g_stop = 1; }
 #define CMD_SET_V6 0xc1307612UL   /* Android 15/16 / OriginOS 5/6：304 字节包 */
 #define CMD_STOP   0x0000760fUL
 #define SZ 312
-#define HALO_VERSION "26.6"
+#define HALO_VERSION "26.7"
 #ifndef HALO_SOURCE_SHA
 #define HALO_SOURCE_SHA "unknown"
 #endif
@@ -342,6 +342,8 @@ static struct {
     int n;
     int idx;
     int custom_slot;
+    int shape_valid;
+    int shape[4][5];
     int speed_ms;
     int brightness;
     long long seg_at;
@@ -434,6 +436,10 @@ static long long now_ms(void) {
 static const charge_effect *charge_slot_effect_locked(int slot);
 static int effective_mode_snapshot(void) {
     pthread_mutex_lock(&g_lock);
+    if (g_alert.active && g_alert.shape_valid) {
+        pthread_mutex_unlock(&g_lock);
+        return 100;
+    }
     if (g_alert.active && g_alert.custom_slot >= 0
             && g_alert.custom_slot < CUSTOM_FX_MAX) {
         int am = CUSTOM_FX_START + g_alert.custom_slot;
@@ -1232,6 +1238,8 @@ static void custom_user_shape(int slot, int p, int tl[4][4], int ul[4]) {
     }
 }
 
+static void alert_user_shape(int p, int tl[4][4], int ul[4]);
+
 static int strict_fields(char *buf, char sep, char **out, int max);
 static int parse_num_field(const char *s, int base, long min, long max, long *out);
 
@@ -1405,7 +1413,13 @@ static void prepare_effect(const effect_cfg *cfg, effect_packet *out) {
     int use_lamp = 0;
     memset(tzl, 0, sizeof(tzl));
     memset(tzl_off, 0, sizeof(tzl_off));
-    if (custom_slot >= 0) {
+    if (mode == 100 && g_alert.active && g_alert.shape_valid) {
+        int p = cfg->period >= 300 ? cfg->period : 2000;
+        alert_user_shape(p, tzl, tzl_off);
+        type = 4;
+        use_lamp = 1;
+        tt = 0;
+    } else if (custom_slot >= 0) {
         // 用户自制光效：四段包络 + 逐灯相位，全部由 prefs 里的 custom_fx_<slot> 定义。
         int p = cfg->period >= 300 ? cfg->period : 2000;
         custom_user_shape(custom_slot, p, tzl, tzl_off);
@@ -1638,6 +1652,18 @@ static void apply_effective(const char *why) {
         cfg.work_mode = 0;
         cfg.work_timing_on = 0;
         tag = "alert-plus";
+    } else if (g_alert.active && g_alert.shape_valid) {
+        cfg.mode = 100;
+        memcpy(cfg.colors, cols, sizeof(cfg.colors));
+        cfg.period = g_alert.speed_ms >= 300 ? g_alert.speed_ms : 2000;
+        for (int i = 0; i < 4; i++) cfg.bright[i] = g_alert.brightness;
+        cfg.amp = 100;
+        cfg.u18_ms = 0;
+        cfg.lamp_off_mask = 0;
+        cfg.work_mode_on = 0;
+        cfg.work_mode = 0;
+        cfg.work_timing_on = 0;
+        tag = "alert-shape";
     } else if (g_alert.active && g_alert.n > 0) {
         int ai = g_alert.idx;
         if (ai < 0 || ai >= g_alert.n) ai = 0;
@@ -2066,6 +2092,21 @@ static int parse_alert_spec(const char *s, alert_item *out, int *out_n) {
     return 0;
 }
 
+static void alert_user_shape(int p, int tl[4][4], int ul[4]) {
+    memset(tl, 0, sizeof(int) * 16);
+    memset(ul, 0, sizeof(int) * 4);
+    for (int i = 0; i < 4; i++) {
+        int sum = 0;
+        for (int j = 0; j < 4; j++) sum += g_alert.shape[i][j];
+        if (sum <= 0) sum = 1;
+        for (int j = 0; j < 4; j++) tl[i][j] = (p * g_alert.shape[i][j]) / sum;
+        int off = g_alert.shape[i][4];
+        if (off < 0) off = 0;
+        if (off > 100) off = 100;
+        ul[i] = (p * off) / 100;
+    }
+}
+
 /** 读取 :halo 写入的临时提醒文件；执行器自己负责计时和恢复。 */
 static int poll_root_alert(long long now) {
     int fd = open(ALERT_PATH, O_RDONLY | O_CLOEXEC);
@@ -2102,10 +2143,29 @@ static int poll_root_alert(long long now) {
     alert_item items[MAX_STAGES];
     int count = 0;
     int custom_slot = -1;
+    int shape_valid = 0;
+    int shape[4][5];
+    memset(shape, 0, sizeof(shape));
     int speed_ms = 2000;
     int brightness = 100;
     char *payload = p3 + 1;
-    if (payload[0] == 'P' && payload[1] == '|') {
+    if (payload[0] == 'S' && payload[1] == '|') {
+        char *q = payload + 2;
+        char *s1 = strchr(q, '|');
+        if (!s1) return 0;
+        *s1 = 0;
+        char *s2 = strchr(s1 + 1, '|');
+        if (!s2) return 0;
+        *s2 = 0;
+        speed_ms = (int) strtol(q, NULL, 10);
+        brightness = (int) strtol(s1 + 1, NULL, 10);
+        if (speed_ms < 100) speed_ms = 100;
+        if (speed_ms > 3000) speed_ms = 3000;
+        if (brightness < 1) brightness = 1;
+        if (brightness > 100) brightness = 100;
+        if (!parse_custom_shape(s2 + 1, shape)) return 0;
+        shape_valid = 1;
+    } else if (payload[0] == 'P' && payload[1] == '|') {
         char *q = payload + 2;
         char *s1 = strchr(q, '|');
         if (!s1) return 0;
@@ -2130,6 +2190,8 @@ static int poll_root_alert(long long now) {
         g_alert.n = count;
         memcpy(g_alert.items, items, sizeof(items));
         g_alert.custom_slot = custom_slot;
+        g_alert.shape_valid = shape_valid;
+        memcpy(g_alert.shape, shape, sizeof(shape));
         g_alert.speed_ms = speed_ms;
         g_alert.brightness = brightness;
         g_alert.idx = 0;
@@ -2148,7 +2210,8 @@ static int alert_tick(long long now) {
     int apply = 0;
     pthread_mutex_lock(&g_lock);
     if (g_alert.active) {
-        if (now >= g_alert.until || (g_alert.n <= 0 && g_alert.custom_slot < 0)) {
+        if (now >= g_alert.until
+                || (g_alert.n <= 0 && g_alert.custom_slot < 0 && !g_alert.shape_valid)) {
             g_alert.active = 0;
             apply = 1;
         } else {
