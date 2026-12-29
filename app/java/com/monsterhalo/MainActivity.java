@@ -4822,7 +4822,7 @@ public class MainActivity extends Activity {
                 n.setShadowLayer(2f, 0f, 1f, 0x99000000);
                 cell.addView(n);
                 TileGradient.apply(cell, cell.gradient, 0f, ui);
-                cell.setContentDescription(cellName + Lang.tr("，长按改名"));
+                cell.setContentDescription(cellName + Lang.tr("，长按管理"));
 
                 attachCardTap(cell, cellMode == 11 ? Haptics.HEAVY : Haptics.LIGHT);
                 cell.setOnClickListener(new View.OnClickListener() {
@@ -4951,7 +4951,7 @@ public class MainActivity extends Activity {
                 setDisallowIntercept(false);
                 if (wasLong) {
                     setPressed(false);
-                    if (!wasDrag) showRenameModuleDialog(token);
+                    if (!wasDrag) showModuleMenu(token);
                     return true;
                 }
                 return super.onTouchEvent(e);
@@ -4977,6 +4977,41 @@ public class MainActivity extends Activity {
             dragFailed = false;
             super.onDetachedFromWindow();
         }
+    }
+
+    /** 长按模块后的管理菜单；Plus/Ultra 的“编辑参数”进入对应编辑器。 */
+    private void showModuleMenu(final String token) {
+        if (chargeEditActive || isFinishing() || isDestroyed()) return;
+        final int pm = presetModeOf(token);
+        final int customType = customTypeOf(token);
+        final boolean canEdit = (pm >= StageCodec.CUSTOM_MODE_START
+                        && pm < StageCodec.CUSTOM_MODE_START + StageCodec.CUSTOM_MODE_COUNT)
+                || (pm >= StageCodec.CUSTOM_PLUS_START
+                        && pm < StageCodec.CUSTOM_PLUS_START + StageCodec.CUSTOM_PLUS_COUNT)
+                || customType >= 0;
+        final String[] items = canEdit
+                ? new String[]{Lang.tr("重命名"), Lang.tr("编辑参数"), Lang.tr("删除")}
+                : new String[]{Lang.tr("重命名"), Lang.tr("删除")};
+        showDialog(new AlertDialog.Builder(this)
+                .setTitle(moduleName(token))
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        if (which == 0) {
+                            showRenameModuleDialog(token);
+                        } else if (canEdit && which == 1) {
+                            if (customType >= 0) {
+                                editWorkModule(customType);
+                            } else if (StageCodec.isCustomMode(pm)) {
+                                openCustomFxEditor(pm - StageCodec.CUSTOM_MODE_START);
+                            } else if (StageCodec.isCustomPlusMode(pm)) {
+                                openCustomPlusEditor(pm - StageCodec.CUSTOM_PLUS_START);
+                            }
+                        } else {
+                            confirmDeleteModule(token, moduleName(token));
+                        }
+                    }
+                })
+                .setNegativeButton(Lang.tr("取消"), null));
     }
 
     /** 长按不动后改名；预设用别名，自定义 Type 继续写原来的 work_mode_name_<type>。 */
