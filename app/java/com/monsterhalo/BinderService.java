@@ -33,7 +33,7 @@ public class BinderService extends Service {
     static final String PREFS = "binder_halo";
     static final String K_STYLE = "style";
     static final String K_STYLE_VERSION = "style_version";
-    static final int STYLE_VERSION = 3;
+    static final int STYLE_VERSION = 4;
     static final String K_BRIGHT = "bright";
     static final String K_SPEED = "speed_ms";
     static final String K_COUNT = "count";
@@ -43,7 +43,7 @@ public class BinderService extends Service {
     static final String K_NOTIF_ASKED = "notif_asked";
     static final String K_PENDING_STOP = "pending_stop";
     static final String K_STYLE_LAYOUT_VERSION = "style_layout_version";
-    static final int STYLE_LAYOUT_VERSION = 4;
+    static final int STYLE_LAYOUT_VERSION = 5;
 
     static final String ACTION_APPLY = "com.monsterhalo.action.BINDER_APPLY";
     static final String ACTION_STOP = "com.monsterhalo.action.BINDER_STOP";
@@ -204,18 +204,16 @@ public class BinderService extends Service {
         return c;
     }
 
-    /**
-     * v27.5 把 Binder 内置从 17 扩充到 36、48、52。
-     * 旧版自定义模板编号分别为 17+slot（layout 1）、36+slot（layout 2）、
-     * 48+slot（layout 3）；新版落到 52+slot，避免落到新增内置项上。按一次迁移处理。
-     */
+    /** 28.1 把内置模板收敛为 24 个：旧内置映射到新模板，旧自定义槽位统一搬到 24+slot。 */
     static void ensureStyleLayout(SharedPreferences sp) {
         if (sp == null) return;
         if (sp.getInt(K_STYLE_LAYOUT_VERSION, 1) >= STYLE_LAYOUT_VERSION) return;
         SharedPreferences.Editor ed = sp.edit();
         final int layout = sp.getInt(K_STYLE_LAYOUT_VERSION, 1);
-        final int oldBuiltins = layout >= 3 ? 48 : (layout >= 2 ? 36 : 17);
+        final int oldBuiltins = layout >= 4 ? 52 : (layout >= 3 ? 48 : (layout >= 2 ? 36 : 17));
         final int newBuiltins = BinderPresets.NAMES.length;
+        final int styleVersion = sp.getInt(K_STYLE_VERSION,
+                sp.contains(K_STYLE) ? 1 : STYLE_VERSION);
         int current = sp.getInt(K_STYLE, -1);
         if (current >= oldBuiltins && current < oldBuiltins + BinderCustom.MAX_TEMPLATES) {
             int slot = current - oldBuiltins;
@@ -224,6 +222,8 @@ public class BinderService extends Service {
             } else {
                 ed.putInt(K_STYLE, 0);
             }
+        } else if (current >= 0) {
+            ed.putInt(K_STYLE, BinderPresets.migrateStyle(current, styleVersion));
         }
         String rawOrder = sp.getString("style_order", "");
         if (rawOrder != null && rawOrder.length() > 0) {
@@ -231,20 +231,29 @@ public class BinderService extends Service {
             for (String part : rawOrder.split(",")) {
                 try {
                     int idx = Integer.parseInt(part.trim());
-                    int mapped = idx;
+                    int mapped = -1;
                     if (idx >= oldBuiltins && idx < oldBuiltins + BinderCustom.MAX_TEMPLATES) {
                         int slot = idx - oldBuiltins;
                         if (!sp.contains("custom_style_" + slot + "_spec")) continue;
                         mapped = newBuiltins + slot;
+                    } else if (idx >= 0) {
+                        mapped = BinderPresets.migrateStyle(idx, styleVersion);
                     }
-                    if (mapped >= 0 && !order.contains(Integer.valueOf(mapped))) {
+                    if (mapped >= 0 && mapped < newBuiltins
+                            && !order.contains(Integer.valueOf(mapped))) {
                         order.add(Integer.valueOf(mapped));
                     }
                 } catch (Exception ignored) {
                 }
             }
-            for (int i = oldBuiltins; i < newBuiltins; i++) {
+            for (int i = 0; i < newBuiltins; i++) {
                 if (!order.contains(Integer.valueOf(i))) order.add(Integer.valueOf(i));
+            }
+            for (int slot = 0; slot < BinderCustom.MAX_TEMPLATES; slot++) {
+                if (sp.contains("custom_style_" + slot + "_spec")) {
+                    int idx = newBuiltins + slot;
+                    if (!order.contains(Integer.valueOf(idx))) order.add(Integer.valueOf(idx));
+                }
             }
             StringBuilder out = new StringBuilder();
             for (int i = 0; i < order.size(); i++) {
@@ -253,6 +262,7 @@ public class BinderService extends Service {
             }
             ed.putString("style_order", out.toString());
         }
+        ed.putInt(K_STYLE_VERSION, STYLE_VERSION);
         ed.putInt(K_STYLE_LAYOUT_VERSION, STYLE_LAYOUT_VERSION).apply();
     }
 
@@ -263,11 +273,6 @@ public class BinderService extends Service {
                 sp.contains(K_STYLE) ? 1 : STYLE_VERSION);
         int raw = sp.getInt(K_STYLE, 0);
         if (version < STYLE_VERSION) {
-            // 新布局下的自定义槽位/新增内置项不再套用旧内置索引迁移，避免被 clamp 回旧范围。
-            if (raw >= BinderPresets.NEW_START) {
-                sp.edit().putInt(K_STYLE_VERSION, STYLE_VERSION).apply();
-                return raw;
-            }
             int migrated = BinderPresets.migrateStyle(raw, version);
             sp.edit()
                     .putInt(K_STYLE, migrated)

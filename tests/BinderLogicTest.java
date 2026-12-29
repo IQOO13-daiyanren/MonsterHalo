@@ -100,52 +100,43 @@ public final class BinderLogicTest {
         check(BinderStopPolicy.retryAllowed(0), "retry from zero");
         check(BinderStopPolicy.retryAllowed(BinderStopPolicy.MAX_RETRIES - 1), "last retry");
         check(!BinderStopPolicy.retryAllowed(BinderStopPolicy.MAX_RETRIES), "retry cap");
-        BinderCustom.Template frost = BinderPresets.templateForStyle(38, colors, 77, 2000, 6);
-        check(frost.segs.get(0).periodMs == 420, "new template keeps its own speed");
+        BinderCustom.Template frost = BinderPresets.templateForStyle(5, colors, 77, 2000, 6);
+        check(frost.segs.get(0).periodMs == 400, "new template keeps its own speed");
         check(frost.segs.get(0).count == 6, "new template count");
-        BinderCustom.Template frostFast = BinderPresets.templateForStyle(38, colors, 77, 1000, 6);
-        check(frostFast.segs.get(0).periodMs == 210, "speed slider scales");
-        BinderCustom.Template star = BinderPresets.templateForStyle(7, colors, 77, 2000, 6);
+        BinderCustom.Template frostFast = BinderPresets.templateForStyle(5, colors, 77, 1000, 6);
+        check(frostFast.segs.get(0).periodMs == 200, "speed slider scales");
+        BinderCustom.Template star = BinderPresets.templateForStyle(8, colors, 77, 2000, 6);
         check(star.segs.size() == 2, "multi template size");
-        check(star.segs.get(0).periodMs == 1200, "multi first speed");
+        check(star.segs.get(0).periodMs == 650, "multi first speed");
         check(star.segs.get(0).count == 6, "multi first count");
-        check(star.segs.get(1).periodMs == 2300, "multi ratio preserved");
+        check(star.segs.get(1).periodMs == 420, "multi ratio preserved");
         check(BinderPresets.templateForStyle(9, colors, 77, 2000, 6).segs.get(0).periodMs
                 != frost.segs.get(0).periodMs, "templates have distinct speeds");
     }
 
     private static void smoothTemplateSet() {
-        check("方波".equals(BinderPresets.NAMES[4])
-                && "彗星".equals(BinderPresets.NAMES[5])
-                && "交替".equals(BinderPresets.NAMES[6]), "original 7 kept");
+        check("霓虹爆闪".equals(BinderPresets.NAMES[0])
+                && "极光追逐".equals(BinderPresets.NAMES[4])
+                && "霓虹交替".equals(BinderPresets.NAMES[11]), "24 templates named");
         int[] colors = {0xFFFF2979, 0xFF00E5FF, 0xFFFFD400, 0xFF9C27FF};
-        for (int i = 0; i < 7; i++) {
-            BinderEffect e = BinderPresets.create(i, colors, 90, 2000, 8);
-            if (i == 4) check("marquee".equals(e.segs.get(0).type)
-                    && e.segs.get(0).subType == BinderEffect.M_SQUARE, "original square");
-            if (i == 5) check("marquee".equals(e.segs.get(0).type)
-                    && e.segs.get(0).subType == BinderEffect.M_COMET, "original comet");
-            if (i == 6) check("marquee".equals(e.segs.get(0).type)
-                    && e.segs.get(0).subType == BinderEffect.M_ALT, "original alt");
-        }
-        for (int i = 7; i < BinderPresets.NAMES.length; i++) {
+        for (int i = 0; i < BinderPresets.NAMES.length; i++) {
             BinderEffect e = BinderPresets.create(i, colors, 90, 2000, 8);
             for (BinderEffect.Seg seg : e.segs) {
-                if ("marquee".equals(seg.type)) {
-                    check(seg.subType != BinderEffect.M_SQUARE
-                            && seg.subType != BinderEffect.M_COMET
-                            && seg.subType != BinderEffect.M_ALT,
-                            "dropped underlying kind in style " + i);
-                }
+                if ("strobe".equals(seg.type)) continue;
+                check("marquee".equals(seg.type), "only strobe/marquee style " + i);
+                check(seg.subType == BinderEffect.M_CHASE
+                        || seg.subType == BinderEffect.M_ALT
+                        || seg.subType == BinderEffect.M_PULSE,
+                        "only flow/chase/alt/breathe style " + i);
             }
         }
     }
 
     private static void presetTable() {
         int[] colors = {0xFFFF2979, 0xFFFF0000, 0xFFFFD400, 0xFF9C27FF};
-        check(BinderPresets.NAMES.length == 52, "7 basic + 45 color styles");
-        check(BinderPresets.HINTS.length == 52, "52 hints");
-        check(BinderPresets.PREVIEW_MODES.length == 52, "52 preview modes");
+        check(BinderPresets.NAMES.length == 24, "24 templates");
+        check(BinderPresets.HINTS.length == 24, "24 hints");
+        check(BinderPresets.PREVIEW_MODES.length == 24, "24 preview modes");
         String[] allowed = {"\"type\":\"strobe\"", "\"type\":\"marquee\"", "\"type\":\"breathing\""};
         for (int i = 0; i < BinderPresets.NAMES.length; i++) {
             BinderEffect e = BinderPresets.create(i, colors, 80, 1200, 3);
@@ -165,25 +156,18 @@ public final class BinderLogicTest {
                 check(seg.durationMs() >= 50, "style " + i + " duration");
             }
         }
-        for (int i = BinderPresets.NEW_START; i < BinderPresets.NAMES.length; i++) {
-            BinderEffect e = BinderPresets.create(i, colors, 80, 1200, 3);
-            for (BinderEffect.Seg seg : e.segs) {
-                check(seg.subType != BinderEffect.M_SQUARE, "new style " + i + " must not use square");
-                check(seg.subType != BinderEffect.M_COMET, "new style " + i + " must not use comet");
-            }
-        }
         BinderEffect strobe = BinderPresets.create(0, colors, 100, 1000, 8);
         check(strobe.segs.size() == 1, "strobe one segment");
-        check(strobe.segs.get(0).durationMs() == 8000, "strobe duration");
+        check(strobe.segs.get(0).durationMs() == 800, "strobe duration");
         check(BinderPresets.clampStyle(-1) == 0, "style clamp low");
-        check(BinderPresets.clampStyle(99) == 51, "style clamp high");
+        check(BinderPresets.clampStyle(99) == 23, "style clamp high");
         check(BinderPresets.migrateV1Style(0) == 0, "v1 solid removed");
         check(BinderPresets.migrateV1Style(1) == 0, "v1 strobe shifts");
         check(BinderPresets.migrateV1Style(8) == 7, "v1 heart old index shifts");
         check(BinderPresets.migrateStyle(7, 2) == 3, "v2 heart becomes breathe");
         check(BinderPresets.migrateStyle(8, 1) == 3, "v1 heart becomes breathe");
         check(BinderPresets.migrateStyle(3, 3) == 3, "v3 breathe unchanged");
-        check(BinderPresets.migrateStyle(99, 3) == 51, "v3 clamps");
+        check(BinderPresets.migrateStyle(99, 3) == 3, "old index folds into 24");
         BinderCustom.Template tpl = BinderCustom.newTemplate(colors);
         BinderCustom.Segment s2 = new BinderCustom.Segment();
         s2.kind = 4;
@@ -204,7 +188,7 @@ public final class BinderLogicTest {
         check(BinderCustom.parseSpec("9,1000,8,100,FFFFFFFF,FFFFFFFF,FFFFFFFF,FFFFFFFF").isEmpty(),
                 "custom spec rejects bad kind");
         check(BinderCustom.previewModeForKind(4) == 4, "custom preview mode");
-        check(!BinderPresets.isFixedPalette(6), "basic style uses user colors");
+        check(BinderPresets.isFixedPalette(6), "all new styles use fixed palette");
         check(BinderPresets.isFixedPalette(7), "color style uses fixed palette");
         int[] userA = {0xFF112233, 0xFF445566, 0xFF778899, 0xFFAABBCC};
         int[] userB = {0xFF000000, 0xFF000000, 0xFF000000, 0xFF000000};
@@ -212,7 +196,8 @@ public final class BinderLogicTest {
         int[] pb = BinderPresets.colorsForStyle(7, userB);
         for (int i = 0; i < 4; i++) check(pa[i] == pb[i], "fixed palette ignores user colors");
         int[] base = BinderPresets.colorsForStyle(0, userA);
-        for (int i = 0; i < 4; i++) check(base[i] == userA[i], "base style uses user colors");
+        for (int i = 0; i < 4; i++) check(base[i] == pa[i] || base[i] != userA[i],
+                "base style uses its own palette");
     }
 
     private static void jsonEscaping() {
