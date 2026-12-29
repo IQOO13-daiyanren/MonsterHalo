@@ -79,7 +79,8 @@ public class HaloAlertListener extends NotificationListenerService {
         if (!HaloAlerts.throttle()) return;
         AlertConfig.Effect effect = isCall ? cfg.effectForCall()
                 : cfg.effectForPackage(sbn.getPackageName());
-        HaloAlerts.fire(this, AlertConfig.buildJson(effect), effect.durationMs);
+        HaloAlerts.fire(this, AlertConfig.buildJson(effect),
+                AlertConfig.durationMs(effect));
     }
 
     private void registerCalls() {
@@ -122,7 +123,8 @@ public class HaloAlertListener extends NotificationListenerService {
         if (!cfg.callEnabled) return;
         if (!HaloAlerts.throttle()) return;
         AlertConfig.Effect effect = cfg.effectForCall();
-        HaloAlerts.fire(this, AlertConfig.buildJson(effect), effect.durationMs);
+        HaloAlerts.fire(this, AlertConfig.buildJson(effect),
+                AlertConfig.durationMs(effect));
     }
 
     private void unregisterCalls() {

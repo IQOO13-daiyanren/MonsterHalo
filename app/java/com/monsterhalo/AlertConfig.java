@@ -11,10 +11,10 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -22,25 +22,35 @@ import java.util.Set;
 final class AlertConfig {
     static final String FILE = "alert_config.json";
     static final long DEFAULT_DURATION_MS = 6000L;
-    static final long MIN_DURATION_MS = 1000L;
-    static final long MAX_DURATION_MS = 15000L;
 
     static final class Effect {
-        int style;
-        int[] colors = BinderService.DEFAULT_COLORS.clone();
-        long durationMs = DEFAULT_DURATION_MS;
+        String spec;
+        String name;
+
+        Effect() {
+            int[] colors = BinderService.DEFAULT_COLORS;
+            BinderCustom.Template t = BinderCustom.newTemplate(colors);
+            spec = BinderCustom.formatSpec(t.segs);
+            name = "提醒灯效";
+        }
 
         Effect copy() {
             Effect e = new Effect();
-            e.style = style;
-            e.colors = colors == null ? BinderService.DEFAULT_COLORS.clone() : colors.clone();
-            e.durationMs = durationMs;
+            e.spec = spec;
+            e.name = name;
             return e;
         }
 
         String summary() {
-            int s = style >= 0 && style < BinderPresets.NAMES.length ? style : 0;
-            return BinderPresets.NAMES[s] + " · " + (durationMs / 1000L) + " 秒";
+            List<BinderCustom.Segment> segs = BinderCustom.parseSpec(spec);
+            if (segs.isEmpty()) return name;
+            long ms = 0;
+            for (BinderCustom.Segment s : segs) {
+                ms += (long) Math.max(100, Math.min(3000, s.periodMs))
+                        * Math.max(1, Math.min(50, s.count));
+            }
+            return name + " · " + String.format(Locale.US, "%.1f", ms / 1000f)
+                    + Lang.t(" 秒", " s");
         }
     }
 
@@ -60,13 +70,12 @@ final class AlertConfig {
         cfg.callEnabled = old.getBoolean("call_enabled", false);
         SharedPreferences sp = c.getApplicationContext()
                 .getSharedPreferences(BinderService.PREFS, Context.MODE_PRIVATE);
-        int style = BinderService.loadStyle(sp);
         int[] colors = BinderService.loadColors(sp);
-        if (style < 0 || style >= BinderPresets.NAMES.length) style = 0;
-        cfg.notify.style = style;
-        cfg.call.style = style;
-        cfg.notify.colors = colors.clone();
-        cfg.call.colors = colors.clone();
+        BinderCustom.Template t = BinderCustom.newTemplate(colors);
+        cfg.notify.spec = BinderCustom.formatSpec(t.segs);
+        cfg.call.spec = cfg.notify.spec;
+        cfg.notify.name = Lang.t("通知灯效", "Notification effect");
+        cfg.call.name = Lang.t("来电灯效", "Call effect");
         return cfg;
     }
 
@@ -78,7 +87,7 @@ final class AlertConfig {
             try (FileInputStream in = new FileInputStream(f)) {
                 byte[] b = new byte[4096];
                 int n;
-                while ((n = in.read(b)) > 0 && out.size() < 262144) out.write(b, 0, n);
+                while ((n = in.read(b)) > 0 && out.size() < 524288) out.write(b, 0, n);
             }
             JSONObject o = new JSONObject(new String(out.toByteArray(), StandardCharsets.UTF_8));
             AlertConfig cfg = defaults(c);
@@ -158,17 +167,26 @@ final class AlertConfig {
     }
 
     static String buildJson(Effect effect) {
-        Effect e = effect == null ? new Effect() : effect;
-        int style = e.style;
-        if (style < 0 || style >= BinderPresets.NAMES.length) style = 0;
-        int[] colors = e.colors == null ? BinderService.DEFAULT_COLORS.clone() : e.colors;
-        BinderEffect built = BinderPresets.create(style, colors, 100, 2000, 1);
-        if (built == null || built.segs.isEmpty()) return null;
-        BinderEffect.Seg seg = built.segs.get(0);
-        int period = Math.max(50, seg.periodMs);
-        long duration = Math.max(MIN_DURATION_MS, Math.min(MAX_DURATION_MS, e.durationMs));
-        int count = Math.max(1, (int) Math.ceil(duration / (double) period));
-        return BinderEffect.jsonFor(seg, "MonsterHalo Alert", 0, -1, count);
+        BinderEffect e = buildEffect(effect);
+        return e == null ? null : e.toJson();
+    }
+
+    static long durationMs(Effect effect) {
+        BinderEffect e = buildEffect(effect);
+        return e == null ? DEFAULT_DURATION_MS : e.totalDuration();
+    }
+
+    private static BinderEffect buildEffect(Effect effect) {
+        if (effect == null) return null;
+        List<BinderCustom.Segment> segs = BinderCustom.parseSpec(effect.spec);
+        if (segs.isEmpty()) return null;
+        BinderEffect e = BinderCustom.build(effect.name == null || effect.name.length() == 0
+                ? "MonsterHalo Alert" : effect.name, segs);
+        if (e.segs.isEmpty()) return null;
+        e.repeat = 0;
+        e.totalTimeOverride = -1;
+        e.countOverride = -1;
+        return e;
     }
 
     static String[] styleNames() {
@@ -182,25 +200,37 @@ final class AlertConfig {
 
     private static JSONObject effectTo(Effect e) throws Exception {
         JSONObject o = new JSONObject();
-        o.put("style", e.style);
-        JSONArray a = new JSONArray();
-        for (int i = 0; i < 4; i++) a.put(e.colors != null && i < e.colors.length ? e.colors[i] : 0);
-        o.put("colors", a);
-        o.put("duration_ms", e.durationMs);
+        o.put("spec", e.spec == null ? "" : e.spec);
+        o.put("name", e.name == null ? "" : e.name);
         return o;
     }
 
     private static Effect effectFrom(JSONObject o, Effect fallback) {
         if (o == null) return fallback.copy();
         Effect e = fallback.copy();
-        e.style = o.optInt("style", e.style);
-        if (e.style < 0 || e.style >= BinderPresets.NAMES.length) e.style = 0;
-        e.durationMs = Math.max(MIN_DURATION_MS, Math.min(MAX_DURATION_MS,
-                o.optLong("duration_ms", e.durationMs)));
-        JSONArray a = o.optJSONArray("colors");
-        if (a != null && a.length() >= 4) {
-            for (int i = 0; i < 4; i++) e.colors[i] = a.optInt(i, e.colors[i]);
+        String spec = o.optString("spec", null);
+        if (spec != null && !spec.isEmpty()) {
+            e.spec = spec;
+        } else if (o.has("style")) {
+            // 兼容 DEV 的旧配置：style + colors + duration_ms。
+            int style = Math.max(0, Math.min(BinderPresets.NAMES.length - 1, o.optInt("style", 0)));
+            int[] colors = BinderService.DEFAULT_COLORS.clone();
+            JSONArray ca = o.optJSONArray("colors");
+            if (ca != null && ca.length() >= 4) {
+                for (int i = 0; i < 4; i++) colors[i] = ca.optInt(i, colors[i]);
+            }
+            BinderEffect built = BinderPresets.create(style, colors, 100, 2000, 1);
+            if (built != null && !built.segs.isEmpty()) {
+                BinderEffect.Seg s = built.segs.get(0);
+                BinderCustom.Template t = BinderCustom.newTemplate(s.colors);
+                t.segs.get(0).kind = Math.max(0, Math.min(6, s.subType < 0 ? 0 : s.subType + 1));
+                t.segs.get(0).periodMs = Math.max(100, Math.min(3000, s.periodMs));
+                t.segs.get(0).count = 8;
+                t.segs.get(0).brightness = s.brightness;
+                e.spec = BinderCustom.formatSpec(t.segs);
+            }
         }
+        e.name = o.optString("name", e.name);
         return e;
     }
 }

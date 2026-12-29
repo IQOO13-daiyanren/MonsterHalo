@@ -114,7 +114,8 @@ public class AlertSettingsActivity extends Activity {
         TextView test = ui.chip(Lang.t("测试通知灯效", "Test alert"), false);
         test.setOnClickListener(v -> {
             if (!HaloAlerts.throttle()) return;
-            HaloAlerts.fire(this, AlertConfig.buildJson(cfg.notify), cfg.notify.durationMs);
+            HaloAlerts.fire(this, AlertConfig.buildJson(cfg.notify),
+                    AlertConfig.durationMs(cfg.notify));
         });
         Fx.pressable(test, Haptics.LIGHT);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ui.dp(40), 1f);
