@@ -176,6 +176,9 @@ public class SettingsActivity extends Activity {
         TextView foot = ui.text(Lang.tr("Monster Halo · 控制方式可随时切换"), 10f, Ui.FAINT);
         foot.setGravity(Gravity.CENTER);
         root.addView(foot, ui.lp(-1, -2, 20, 0));
+        TextView newYear = ui.text(Lang.tr("祝全体用户新年快乐！"), 10.5f, Ui.SUB);
+        newYear.setGravity(Gravity.CENTER);
+        root.addView(newYear, ui.lp(-1, -2, 4, 0));
 
         TextView contact = ui.text(Lang.t(
                 "抖音：69499082970\nTelegram：@fadelQ13（t.me/fadelQ13）\n"

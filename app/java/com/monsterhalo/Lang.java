@@ -731,6 +731,7 @@ public final class Lang {
         EN_TEXT.put("‹ 返回", "‹ Back");
         EN_TEXT.put("控制方式、后台运行与版本", "Control mode, background running, and version");
         EN_TEXT.put("Monster Halo · 控制方式可随时切换", "Monster Halo · Control mode can be changed anytime");
+        EN_TEXT.put("祝全体用户新年快乐！", "Happy New Year to all users!");
         EN_TEXT.put("控制方式", "Control mode");
         EN_TEXT.put("Root 完整模式", "Root full mode");
         EN_TEXT.put("免 root（Binder）", "No-root (Binder)");

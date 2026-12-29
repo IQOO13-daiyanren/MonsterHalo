@@ -1073,6 +1073,9 @@ public class BinderActivity extends Activity {
                 10f, Ui.FAINT);
         fVer.setGravity(Gravity.CENTER);
         foot.addView(fVer, ui.lp(-1, -2, 3, 0));
+        TextView fGreet = ui.text(Lang.tr("祝全体用户新年快乐！"), 10.5f, Ui.SUB);
+        fGreet.setGravity(Gravity.CENTER);
+        foot.addView(fGreet, ui.lp(-1, -2, 6, 0));
         page.addView(foot, ui.lp(-1, -2, 22, 0));
 
 
