@@ -3875,6 +3875,34 @@ public class MainActivity extends Activity {
         attachTap(add, Haptics.MEDIUM);
         card.addView(add, ui.lp(-1, ui.dp(40), 10, 0));
 
+        TextView playStages = ui.chip(Lang.tr("▶ 播放多段编排"), true);
+        playStages.setTextSize(12.5f);
+        playStages.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (stages.isEmpty()) {
+                    Toast.makeText(MainActivity.this, Lang.tr("先添加至少一段"),
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                stopTour();
+                workModeOn = false;
+                stagesOn = true;
+                if (mode == 11) {
+                    int base = usableLastMode();
+                    mode = base == 11 ? 0 : base;
+                }
+                save();
+                flushSave();
+                buildStages();
+                refreshState();
+                Toast.makeText(MainActivity.this, Lang.tr("已开始播放多段编排"),
+                        Toast.LENGTH_SHORT).show();
+            }
+        });
+        attachTap(playStages, Haptics.MEDIUM);
+        card.addView(playStages, ui.lp(-1, ui.dp(42), 6, 0));
+
         buildStages();
         return card;
     }

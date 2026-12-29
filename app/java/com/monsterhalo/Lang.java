@@ -605,6 +605,9 @@ public final class Lang {
         EN_TEXT.put("循环 · 关", "Loop · Off");
         EN_TEXT.put("+ 添加一段", "+ Add stage");
         EN_TEXT.put("最多 8 段", "Up to 8 stages");
+        EN_TEXT.put("▶ 播放多段编排", "▶ Play stage sequence");
+        EN_TEXT.put("先添加至少一段", "Add at least one stage first");
+        EN_TEXT.put("已开始播放多段编排", "Stage sequence started");
         EN_TEXT.put("硬件参数", "Hardware parameters");
         EN_TEXT.put("周期微调", "Period fine-tune");
         EN_TEXT.put("停止执行器（归还系统控制）", "Stop executor (return system control)");
