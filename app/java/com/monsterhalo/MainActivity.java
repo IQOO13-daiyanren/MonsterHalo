@@ -914,6 +914,21 @@ public class MainActivity extends Activity {
         entranceStageCard = stageCard();
         pageControl.addView(entranceStageCard, ui.lp(-1, -2, 0, 0));
 
+        LinearLayout controlFoot = new LinearLayout(this);
+        controlFoot.setOrientation(LinearLayout.VERTICAL);
+        controlFoot.setGravity(Gravity.CENTER);
+        TextView cBrand = ui.text("Monster Halo · " + DeviceModel.current(), 10.5f, Ui.FAINT);
+        cBrand.setGravity(Gravity.CENTER);
+        controlFoot.addView(cBrand);
+        TextView cVer = ui.text(Lang.tr("版本 ") + (appVersionLabel == null ? "" : appVersionLabel),
+                10f, Ui.FAINT);
+        cVer.setGravity(Gravity.CENTER);
+        controlFoot.addView(cVer, ui.lp(-1, -2, 3, 0));
+        TextView cGreet = ui.text(Lang.tr("祝全体用户新年快乐！"), 10.5f, Ui.SUB);
+        cGreet.setGravity(Gravity.CENTER);
+        controlFoot.addView(cGreet, ui.lp(-1, -2, 6, 0));
+        pageControl.addView(controlFoot, ui.lp(-1, -2, 22, 0));
+
         // ---- Page 1: tools ---------------------------------------------------
         pageTools.addView(pageHero(Lang.tr("更多"), Lang.tr("充电、试听与高级设置")),
                 ui.lp(-1, -2, 0, 18));
