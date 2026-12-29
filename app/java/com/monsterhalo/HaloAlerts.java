@@ -117,8 +117,13 @@ final class HaloAlerts {
 
     static void fire(Context c, String source) {
         AlertConfig cfg = AlertConfig.load(c);
-        fire(c, AlertConfig.buildJson(cfg.notify),
-                AlertConfig.durationMs(cfg.notify));
+        fireEffect(c, cfg.notify);
+    }
+
+    static void fireEffect(Context c, AlertConfig.Effect effect) {
+        if (effect == null) return;
+        if (RootAlert.fire(c, effect)) return;
+        fire(c, AlertConfig.buildJson(effect), AlertConfig.durationMs(effect));
     }
 
     static void fire(Context c, String json, long ms) {

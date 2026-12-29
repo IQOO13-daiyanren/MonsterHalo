@@ -158,6 +158,8 @@ public class SettingsActivity extends Activity {
         if (ModeStore.BINDER.equals(mode)) {
             backgroundCard = backgroundCard();
             root.addView(backgroundCard, ui.lp(-1, -2, 12, 0));
+        }
+        if (ModeStore.ROOT.equals(mode) || ModeStore.BINDER.equals(mode)) {
             alertsCard = alertsCard();
             root.addView(alertsCard, ui.lp(-1, -2, 12, 0));
         }

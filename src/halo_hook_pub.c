@@ -74,7 +74,7 @@ static void on_sig(int s) { (void)s; g_stop = 1; }
 #define CMD_SET_V6 0xc1307612UL   /* Android 15/16 / OriginOS 5/6：304 字节包 */
 #define CMD_STOP   0x0000760fUL
 #define SZ 312
-#define HALO_VERSION "26.2"
+#define HALO_VERSION "26.3"
 #ifndef HALO_SOURCE_SHA
 #define HALO_SOURCE_SHA "unknown"
 #endif
@@ -100,6 +100,7 @@ static int g_proto_strict_312 = 0;  // 1=V2505A：只接受 312，不回退 304
 #endif
 #define PREFS_LOST_GRACE_MS 5000
 #define PREFS_MAX 262144
+#define ALERT_PATH "/data/user/0/com.monsterhalo.pub/files/root_alert.txt"
 #define VLIGHT_EXE "/vendor/bin/hw/vendor.vivo.hardware.vlight-service"
 #define VLIGHT_UID 1000
 
@@ -324,6 +325,39 @@ static stage_item g_stages[MAX_STAGES];
 static int stage_loop = 1;
 static int stages_on = 1;    // 多段总开关；App 可在手动选效果/试听时暂停它
 
+// 临时提醒：由 :halo 进程写入文件，执行器自己计时并在结束后恢复原效果。
+// 不修改 App 的用户配置，所以清理/崩溃后仍按 prefs 正常恢复。
+typedef struct {
+    int kind;
+    int period;
+    int count;
+    int brightness;
+    uint32_t colors[4];
+} alert_item;
+static struct {
+    int active;
+    int n;
+    int idx;
+    long long seg_at;
+    long long until;
+    alert_item items[MAX_STAGES];
+    unsigned long long seq;
+} g_alert;
+
+/** Binder 模板动作与 Root 预设的对应关系：0=流光…6=交替。 */
+static int alert_root_mode(int kind) {
+    switch (kind) {
+        case 0: return 12; // 流光/strobe
+        case 1: return 13; // 追逐
+        case 2: return 14; // 双闪
+        case 3: return 1;  // 呼吸
+        case 4: return 16; // 方波
+        case 5: return 17; // 彗星
+        case 6: return 18; // 交替
+        default: return 12;
+    }
+}
+
 // ---------- 充电灯效 ----------
 #define MAX_CHARGE_RULES 12
 #define CHARGE_FULL_SLOT MAX_CHARGE_RULES
@@ -394,6 +428,13 @@ static long long now_ms(void) {
 static const charge_effect *charge_slot_effect_locked(int slot);
 static int effective_mode_snapshot(void) {
     pthread_mutex_lock(&g_lock);
+    if (g_alert.active && g_alert.n > 0) {
+        int ai = g_alert.idx;
+        if (ai < 0 || ai >= g_alert.n) ai = 0;
+        int am = alert_root_mode(g_alert.items[ai].kind);
+        pthread_mutex_unlock(&g_lock);
+        return am;
+    }
     int m = mode_code;
     // 充电效果可覆盖普通灯效，包括主控关闭（mode=11）；
     // 只有“强制停止”才通过关闭充电设置 + 停止执行器来彻底停掉。
@@ -1555,6 +1596,24 @@ static void apply_effective(const char *why) {
                     ? "charge-full-stage" : "charge-stage";
         }
     }
+    if (g_alert.active && g_alert.n > 0) {
+        int ai = g_alert.idx;
+        if (ai < 0 || ai >= g_alert.n) ai = 0;
+        const alert_item *a = &g_alert.items[ai];
+        cfg.mode = alert_root_mode(a->kind);
+        memcpy(cfg.colors, a->colors, sizeof(cfg.colors));
+        cfg.period = a->period >= 300 ? a->period : 2000;
+        for (int i = 0; i < 4; i++) {
+            cfg.bright[i] = a->brightness;
+        }
+        cfg.amp = 100;
+        cfg.u18_ms = 0;
+        cfg.lamp_off_mask = 0;
+        cfg.work_mode_on = 0;
+        cfg.work_mode = 0;
+        cfg.work_timing_on = 0;
+        tag = "alert";
+    }
     int previous_apply_ok = g_apply_ok;
     int force = g_force_reapply;
     g_force_reapply = 0;
@@ -1917,6 +1976,127 @@ static int parse_stages2(const char *s) {
     memcpy(g_stages, tmp, sizeof(tmp));
     stages_n = n;
     return 0;
+}
+
+static unsigned long long g_alert_seen_seq = 0;
+
+static int parse_alert_spec(const char *s, alert_item *out, int *out_n) {
+    if (!s || !*s || strlen(s) >= 4096) return -1;
+    char buf[4096];
+    snprintf(buf, sizeof(buf), "%s", s);
+    alert_item tmp[MAX_STAGES];
+    memset(tmp, 0, sizeof(tmp));
+    int n = 0;
+    char *tok = buf;
+    while (tok) {
+        char *seg = strsep(&tok, ";");
+        if (!seg || !*seg) return -1;
+        char *f[9];
+        int nf = 0;
+        char *q = seg;
+        while (q != NULL) {
+            if (nf >= 9) return -1;
+            f[nf] = strsep(&q, ",");
+            if (f[nf][0] == 0) return -1;
+            nf++;
+        }
+        if (nf != 9 || n >= MAX_STAGES) return -1;
+        long kind, period, count, bright;
+        if (parse_num_field(f[0], 10, 0, 6, &kind) != 0 ||
+            parse_num_field(f[1], 10, 100, 3000, &period) != 0 ||
+            parse_num_field(f[2], 10, 1, 50, &count) != 0 ||
+            parse_num_field(f[3], 10, 1, 100, &bright) != 0) return -1;
+        alert_item *a = &tmp[n];
+        a->kind = (int)kind;
+        a->period = (int)period;
+        a->count = (int)count;
+        a->brightness = (int)bright;
+        for (int i = 0; i < 4; i++) {
+            long c;
+            if (parse_num_field(f[4 + i], 16, 0, 0xFFFFFFFFL, &c) != 0) return -1;
+            a->colors[i] = (uint32_t)c;
+        }
+        n++;
+    }
+    if (n == 0) return -1;
+    memcpy(out, tmp, sizeof(tmp));
+    *out_n = n;
+    return 0;
+}
+
+/** 读取 :halo 写入的临时提醒文件；执行器自己负责计时和恢复。 */
+static int poll_root_alert(long long now) {
+    int fd = open(ALERT_PATH, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    char buf[4097];
+    int n = 0;
+    while (n < 4096) {
+        ssize_t r = read(fd, buf + n, 4096 - n);
+        if (r <= 0) break;
+        n += (int)r;
+    }
+    close(fd);
+    unlink(ALERT_PATH);
+    if (n <= 0) return 0;
+    buf[n] = 0;
+    char *p1 = strchr(buf, '|');
+    if (!p1) return 0;
+    *p1 = 0;
+    char *p2 = strchr(p1 + 1, '|');
+    if (!p2) return 0;
+    *p2 = 0;
+    char *p3 = strchr(p2 + 1, '|');
+    if (!p3) return 0;
+    *p3 = 0;
+    char *ep = NULL;
+    unsigned long long seq = strtoull(buf, &ep, 10);
+    if (ep == buf) return 0;
+    long long uptime = strtoll(p1 + 1, NULL, 10);
+    long duration = strtol(p2 + 1, NULL, 10);
+    if (duration < 1000) duration = 1000;
+    if (duration > 15000) duration = 15000;
+    // 旧文件（执行器没运行时留下的）不要补播。
+    if (uptime > 0 && (now < uptime - 5000 || now > uptime + 15000)) return 0;
+    alert_item items[MAX_STAGES];
+    int count = 0;
+    if (parse_alert_spec(p3 + 1, items, &count) != 0) return 0;
+    pthread_mutex_lock(&g_lock);
+    if (seq != g_alert_seen_seq) {
+        g_alert_seen_seq = seq;
+        g_alert.n = count;
+        memcpy(g_alert.items, items, sizeof(items));
+        g_alert.idx = 0;
+        g_alert.seg_at = now;
+        g_alert.until = now + duration;
+        g_alert.seq = seq;
+        g_alert.active = 1;
+        pthread_mutex_unlock(&g_lock);
+        return 1;
+    }
+    pthread_mutex_unlock(&g_lock);
+    return 0;
+}
+
+static int alert_tick(long long now) {
+    int apply = 0;
+    pthread_mutex_lock(&g_lock);
+    if (g_alert.active) {
+        if (g_alert.n <= 0 || now >= g_alert.until) {
+            g_alert.active = 0;
+            apply = 1;
+        } else {
+            if (g_alert.idx < 0 || g_alert.idx >= g_alert.n) g_alert.idx = 0;
+            alert_item *a = &g_alert.items[g_alert.idx];
+            long long segdur = (long long) a->period * a->count;
+            if (now - g_alert.seg_at >= segdur) {
+                g_alert.idx = (g_alert.idx + 1) % g_alert.n;
+                g_alert.seg_at = now;
+                apply = 1;
+            }
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    return apply;
 }
 
 // ---------- 充电规则 prefs ----------
@@ -2593,6 +2773,12 @@ static void *watcher(void *arg) {
                     fprintf(stderr, "[charge] battery read failed\n");
                 }
             }
+        }
+        long long alert_now = now_ms();
+        if (poll_root_alert(alert_now)) {
+            apply_effective("alert");
+        } else if (alert_tick(alert_now)) {
+            apply_effective("alert-tick");
         }
         // stages 到点切段。stage_loop=0 时只播一轮，停在最后一段。
         // 充电自定义效果生效时推进它自己的段，普通段暂停；不在自定义效果中
