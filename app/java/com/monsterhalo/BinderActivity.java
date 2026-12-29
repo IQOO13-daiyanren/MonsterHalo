@@ -10,6 +10,7 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
@@ -495,6 +496,14 @@ public class BinderActivity extends Activity {
             TextView name = ui.text(customTpl[slot].name, 13f, Ui.TEXT);
             name.setTypeface(Ui.MEDIUM);
             head.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView copy = ui.text(Lang.tr("复制"), 11.5f, Ui.PINK);
+            copy.setPadding(ui.dp(8), ui.dp(5), ui.dp(4), ui.dp(5));
+            copy.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    copyBinderConfig(s);
+                }
+            });
+            head.addView(copy);
             TextView del = ui.text(Lang.tr("删除"), 11.5f, Ui.SUB);
             del.setPadding(ui.dp(8), ui.dp(5), ui.dp(4), ui.dp(5));
             del.setOnClickListener(new View.OnClickListener() {
@@ -542,6 +551,18 @@ public class BinderActivity extends Activity {
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, ui.dp(38));
         alp.topMargin = ui.dp(12);
         box.addView(add, alp);
+        TextView importCode = ui.chip(Lang.tr("导入配置码"), false);
+        importCode.setTextSize(12f);
+        importCode.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (holder[0] != null) holder[0].dismiss();
+                showImportBinderCodeDialog();
+            }
+        });
+        attachTap(importCode, Haptics.LIGHT);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(-1, ui.dp(38));
+        ilp.topMargin = ui.dp(8);
+        box.addView(importCode, ilp);
         TextView reset = ui.chip(Lang.tr("恢复默认模块"), false);
         reset.setTextSize(12f);
         reset.setOnClickListener(new View.OnClickListener() {
@@ -564,6 +585,86 @@ public class BinderActivity extends Activity {
         holder[0] = d;
         d.show();
         Ui.applyDialogBlur(d);
+    }
+
+    private void copyBinderConfig(int slot) {
+        if (slot < 0 || slot >= customTpl.length || customTpl[slot] == null) return;
+        String code = BinderCodeCodec.encode(customTpl[slot].name, customTpl[slot].segs);
+        if (code.length() == 0) return;
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm == null) {
+            Toast.makeText(this, Lang.tr("剪贴板不可用"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        cm.setPrimaryClip(ClipData.newPlainText("Monster Halo Binder 配置码", code));
+        Toast.makeText(this, Lang.tr("配置码已复制，发到 QQ 让对方粘贴导入"),
+                Toast.LENGTH_SHORT).show();
+    }
+
+    private void showImportBinderCodeDialog() {
+        final EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setHint(Lang.tr("粘贴 MH1B:... 配置码"));
+        input.setHintTextColor(Ui.FAINT);
+        input.setTextColor(Ui.TEXT);
+        input.setTextSize(12f);
+        input.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
+        input.setBackground(ui.round(Ui.INSET, 10));
+        final AlertDialog d = new AlertDialog.Builder(this)
+                .setTitle(Lang.tr("导入配置码"))
+                .setView(input)
+                .setPositiveButton(Lang.tr("导入"), null)
+                .setNegativeButton(Lang.tr("取消"), null)
+                .create();
+        d.show();
+        Ui.applyDialogBlur(d);
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        BinderCodeCodec.Decoded dec =
+                                BinderCodeCodec.decode(input.getText().toString());
+                        if (dec == null) {
+                            Toast.makeText(BinderActivity.this,
+                                    Lang.tr("配置码无效或不是本软件的配置码"),
+                                    Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        if (!importBinderDecoded(dec)) return;
+                        d.dismiss();
+                    }
+                });
+    }
+
+    private boolean importBinderDecoded(BinderCodeCodec.Decoded dec) {
+        int free = -1;
+        for (int i = 0; i < customTpl.length; i++) {
+            if (customTpl[i] == null) { free = i; break; }
+        }
+        if (free < 0) {
+            Toast.makeText(this, Lang.tr("最多保存 8 个自制光效"),
+                    Toast.LENGTH_SHORT).show();
+            return false;
+        }
+        BinderCustom.Template t = new BinderCustom.Template();
+        t.name = dec.name == null || dec.name.length() == 0
+                ? Lang.tr("自制 ") + (free + 1) : dec.name;
+        t.segs = dec.segs;
+        sp.edit()
+                .putString("custom_style_" + free + "_spec",
+                        BinderCustom.formatSpec(t.segs))
+                .putString("custom_style_" + free + "_name", t.name)
+                .apply();
+        customTpl[free] = t;
+        style = BinderPresets.NAMES.length + free;
+        ensureStyleInOrder(style);
+        saveState();
+        buildStyleGrid();
+        refreshAll();
+        if (active) scheduleApply();
+        Toast.makeText(this, Lang.tr("已导入自制光效：") + t.name,
+                Toast.LENGTH_SHORT).show();
+        return true;
     }
 
     private void styleChip(TextView t, boolean primary) {

@@ -1,6 +1,6 @@
 # 构建与测试
 
-当前版本 **V28.5**（versionCode 351），内置执行器 **26.7**。V26.0 起 App 有 Root 完整模式与免 root（Binder）模式两条路线；构建产物仍是同一个 APK 与同一个 root 执行器。
+当前版本 **V28.5**（versionCode 352），内置执行器 **26.7**。V26.0 起 App 有 Root 完整模式与免 root（Binder）模式两条路线；构建产物仍是同一个 APK 与同一个 root 执行器。
 
 ## 1. 环境要求
 
