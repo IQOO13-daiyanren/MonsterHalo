@@ -26,6 +26,7 @@ public class AlertSettingsActivity extends Activity {
     private Switch notifySwitch;
     private Switch callSwitch;
     private boolean refreshing;
+    private boolean rootMode;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -35,6 +36,7 @@ public class AlertSettingsActivity extends Activity {
         Ui.applySystemBars(this);
         ui = new Ui(this);
         cfg = AlertConfig.load(this);
+        rootMode = ModeStore.ROOT.equals(ModeStore.getMode(this));
         buildUi();
     }
 
@@ -134,10 +136,12 @@ public class AlertSettingsActivity extends Activity {
         final TextView value = row(parent, label, "");
         value.setOnClickListener(v -> {
             AlertConfig.Effect effect = call ? cfg.call : cfg.notify;
-            AlertEffectUi.open(this, effect, label, () -> {
+            Runnable changed = () -> {
                 cfg.save(this);
                 refreshUi();
-            });
+            };
+            if (rootMode) RootAlertEffectUi.open(this, effect, label, changed);
+            else AlertEffectUi.open(this, effect, label, changed);
         });
         return value;
     }
@@ -161,8 +165,12 @@ public class AlertSettingsActivity extends Activity {
         if (notifySwitch != null) notifySwitch.setChecked(cfg.notifyEnabled);
         if (callSwitch != null) callSwitch.setChecked(cfg.callEnabled);
         refreshing = false;
-        if (notifySummary != null) notifySummary.setText(cfg.notify.summary());
-        if (callSummary != null) callSummary.setText(cfg.call.summary());
+        if (notifySummary != null) {
+            notifySummary.setText(rootMode ? cfg.notify.rootSummary(this) : cfg.notify.summary());
+        }
+        if (callSummary != null) {
+            callSummary.setText(rootMode ? cfg.call.rootSummary(this) : cfg.call.summary());
+        }
         if (scopeSummary != null) {
             scopeSummary.setText(cfg.allApps
                     ? Lang.t("全部 App", "All apps")

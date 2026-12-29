@@ -5,12 +5,11 @@ import android.os.SystemClock;
 
 import java.io.File;
 import java.io.FileOutputStream;
-import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Root 路线的临时提醒：把 Binder 模板动作写入 root_alert.txt，
- * 由 halo_hook_pub 自己计时、播放并在结束后恢复用户原灯效。
+ * Root 路线的临时提醒：把“自定义 Plus”槽位及提醒自己的速度/亮度
+ * 写入 root_alert.txt，由 halo_hook_pub 自己计时、播放并恢复原灯效。
  * 不依赖 App 主进程存活，也不改任何分区。
  */
 final class RootAlert {
@@ -25,12 +24,13 @@ final class RootAlert {
         try {
             if (!ModeStore.ROOT.equals(ModeStore.getMode(c))) return false;
             if (!RootHook.executorLooksRunning(c)) return false;
-            List<BinderCustom.Segment> segs = BinderCustom.parseSpec(effect.spec);
-            if (segs.isEmpty()) return false;
+            int slot = effect.rootPlusSlot;
+            if (slot < 0 || !RootPlus.exists(c, slot)) return false;
             long duration = AlertConfig.durationMs(effect);
             long uptime = SystemClock.uptimeMillis();
             long seq = SEQ.incrementAndGet();
-            String data = seq + "|" + uptime + "|" + duration + "|" + effect.spec;
+            String data = seq + "|" + uptime + "|" + duration + "|P|" + slot + "|"
+                    + effect.rootSpeedMs + "|" + effect.rootBrightness;
             File dir = c.getFilesDir();
             if (dir == null) return false;
             File tmp = new File(dir, FILE + ".tmp");

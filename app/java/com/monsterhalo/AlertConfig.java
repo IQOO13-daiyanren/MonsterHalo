@@ -28,6 +28,10 @@ final class AlertConfig {
         String name;
         /** 提醒总时长；0 表示按模板自身的周期×次数计算。 */
         long durationMs;
+        /** Root 路线：引用 Root 主页的自定义 Plus 槽位，以及提醒自己的速度/亮度。 */
+        int rootPlusSlot = -1;
+        int rootSpeedMs = 2000;
+        int rootBrightness = 100;
 
         Effect() {
             int[] colors = BinderService.DEFAULT_COLORS;
@@ -41,6 +45,9 @@ final class AlertConfig {
             e.spec = spec;
             e.name = name;
             e.durationMs = durationMs;
+            e.rootPlusSlot = rootPlusSlot;
+            e.rootSpeedMs = rootSpeedMs;
+            e.rootBrightness = rootBrightness;
             return e;
         }
 
@@ -50,6 +57,18 @@ final class AlertConfig {
             long ms = durationMs > 0 ? durationMs : computedMs(segs);
             return name + " · " + String.format(Locale.US, "%.1f", ms / 1000f)
                     + Lang.t(" 秒", " s");
+        }
+
+        String rootSummary(Context c) {
+            if (rootPlusSlot < 0 || !RootPlus.exists(c, rootPlusSlot)) {
+                return Lang.t("未选择自定义 Plus", "No Custom Plus selected");
+            }
+            return RootPlus.name(c, rootPlusSlot)
+                    + " · " + String.format(Locale.US, "%.1f", durationMs / 1000f)
+                    + Lang.t(" 秒", " s")
+                    + " · " + String.format(Locale.US, "%.1f", rootSpeedMs / 1000f)
+                    + Lang.t(" 秒/圈", " s/loop")
+                    + " · " + rootBrightness + "%";
         }
     }
 
@@ -220,6 +239,9 @@ final class AlertConfig {
         o.put("spec", e.spec == null ? "" : e.spec);
         o.put("name", e.name == null ? "" : e.name);
         o.put("duration_ms", e.durationMs);
+        o.put("root_plus_slot", e.rootPlusSlot);
+        o.put("root_speed_ms", e.rootSpeedMs);
+        o.put("root_brightness", e.rootBrightness);
         return o;
     }
 
@@ -250,6 +272,9 @@ final class AlertConfig {
         }
         e.name = o.optString("name", e.name);
         e.durationMs = Math.max(0L, o.optLong("duration_ms", 0L));
+        e.rootPlusSlot = o.optInt("root_plus_slot", e.rootPlusSlot);
+        e.rootSpeedMs = Math.max(100, Math.min(3000, o.optInt("root_speed_ms", 2000)));
+        e.rootBrightness = Math.max(1, Math.min(100, o.optInt("root_brightness", 100)));
         return e;
     }
 

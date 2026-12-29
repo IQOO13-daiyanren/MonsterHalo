@@ -74,7 +74,7 @@ static void on_sig(int s) { (void)s; g_stop = 1; }
 #define CMD_SET_V6 0xc1307612UL   /* Android 15/16 / OriginOS 5/6：304 字节包 */
 #define CMD_STOP   0x0000760fUL
 #define SZ 312
-#define HALO_VERSION "26.4"
+#define HALO_VERSION "26.5"
 #ifndef HALO_SOURCE_SHA
 #define HALO_SOURCE_SHA "unknown"
 #endif
@@ -338,6 +338,9 @@ static struct {
     int active;
     int n;
     int idx;
+    int custom_slot;
+    int speed_ms;
+    int brightness;
     long long seg_at;
     long long until;
     alert_item items[MAX_STAGES];
@@ -428,6 +431,12 @@ static long long now_ms(void) {
 static const charge_effect *charge_slot_effect_locked(int slot);
 static int effective_mode_snapshot(void) {
     pthread_mutex_lock(&g_lock);
+    if (g_alert.active && g_alert.custom_slot >= 0
+            && g_alert.custom_slot < CUSTOM_FX_MAX) {
+        int am = CUSTOM_FX_START + g_alert.custom_slot;
+        pthread_mutex_unlock(&g_lock);
+        return am;
+    }
     if (g_alert.active && g_alert.n > 0) {
         int ai = g_alert.idx;
         if (ai < 0 || ai >= g_alert.n) ai = 0;
@@ -1596,7 +1605,18 @@ static void apply_effective(const char *why) {
                     ? "charge-full-stage" : "charge-stage";
         }
     }
-    if (g_alert.active && g_alert.n > 0) {
+    if (g_alert.active && g_alert.custom_slot >= 0) {
+        cfg.mode = CUSTOM_FX_START + g_alert.custom_slot;
+        cfg.period = g_alert.speed_ms >= 300 ? g_alert.speed_ms : 2000;
+        for (int i = 0; i < 4; i++) cfg.bright[i] = g_alert.brightness;
+        cfg.amp = 100;
+        cfg.u18_ms = 0;
+        cfg.lamp_off_mask = 0;
+        cfg.work_mode_on = 0;
+        cfg.work_mode = 0;
+        cfg.work_timing_on = 0;
+        tag = "alert-plus";
+    } else if (g_alert.active && g_alert.n > 0) {
         int ai = g_alert.idx;
         if (ai < 0 || ai >= g_alert.n) ai = 0;
         const alert_item *a = &g_alert.items[ai];
@@ -2059,12 +2079,37 @@ static int poll_root_alert(long long now) {
     if (uptime > 0 && (now < uptime - 5000 || now > uptime + 15000)) return 0;
     alert_item items[MAX_STAGES];
     int count = 0;
-    if (parse_alert_spec(p3 + 1, items, &count) != 0) return 0;
+    int custom_slot = -1;
+    int speed_ms = 2000;
+    int brightness = 100;
+    char *payload = p3 + 1;
+    if (payload[0] == 'P' && payload[1] == '|') {
+        char *q = payload + 2;
+        char *s1 = strchr(q, '|');
+        if (!s1) return 0;
+        *s1 = 0;
+        char *s2 = strchr(s1 + 1, '|');
+        if (!s2) return 0;
+        *s2 = 0;
+        custom_slot = (int) strtol(q, NULL, 10);
+        speed_ms = (int) strtol(s1 + 1, NULL, 10);
+        brightness = (int) strtol(s2 + 1, NULL, 10);
+        if (custom_slot < 0 || custom_slot >= CUSTOM_FX_MAX) return 0;
+        if (speed_ms < 100) speed_ms = 100;
+        if (speed_ms > 3000) speed_ms = 3000;
+        if (brightness < 1) brightness = 1;
+        if (brightness > 100) brightness = 100;
+    } else if (parse_alert_spec(payload, items, &count) != 0) {
+        return 0;
+    }
     pthread_mutex_lock(&g_lock);
     if (seq != g_alert_seen_seq) {
         g_alert_seen_seq = seq;
         g_alert.n = count;
         memcpy(g_alert.items, items, sizeof(items));
+        g_alert.custom_slot = custom_slot;
+        g_alert.speed_ms = speed_ms;
+        g_alert.brightness = brightness;
         g_alert.idx = 0;
         g_alert.seg_at = now;
         g_alert.until = now + duration;
@@ -2081,7 +2126,7 @@ static int alert_tick(long long now) {
     int apply = 0;
     pthread_mutex_lock(&g_lock);
     if (g_alert.active) {
-        if (g_alert.n <= 0 || now >= g_alert.until) {
+        if (now >= g_alert.until || (g_alert.n <= 0 && g_alert.custom_slot < 0)) {
             g_alert.active = 0;
             apply = 1;
         } else {

@@ -26,6 +26,7 @@ public class AlertAppsActivity extends Activity {
     private final List<String> packages = new ArrayList<>();
     private CheckBox allBox;
     private boolean refreshing;
+    private boolean rootMode;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -35,6 +36,7 @@ public class AlertAppsActivity extends Activity {
         Ui.applySystemBars(this);
         ui = new Ui(this);
         cfg = AlertConfig.load(this);
+        rootMode = ModeStore.ROOT.equals(ModeStore.getMode(this));
         buildUi();
     }
 
@@ -125,11 +127,13 @@ public class AlertAppsActivity extends Activity {
                 AlertConfig.Effect base = cfg.appEffects.get(app.pkg);
                 if (base == null) base = cfg.notify.copy();
                 final AlertConfig.Effect effect = base;
-                AlertEffectUi.open(this, effect, app.label, () -> {
+                Runnable changed = () -> {
                     cfg.appEffects.put(app.pkg, effect);
                     cfg.save(this);
                     summary.setText(appEffectSummary(app.pkg));
-                });
+                };
+                if (rootMode) RootAlertEffectUi.open(this, effect, app.label, changed);
+                else AlertEffectUi.open(this, effect, app.label, changed);
             });
             row.addView(textBox, new LinearLayout.LayoutParams(0, -2, 1f));
             list.addView(row, ui.lp(-1, -2, 2, 0));
