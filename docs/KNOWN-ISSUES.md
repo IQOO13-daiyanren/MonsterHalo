@@ -1,8 +1,8 @@
 # 已知问题与限制
 
-当前版本 **V28.2**（versionCode 348），内置执行器 **26.7**。V26.0 起有 Root 完整模式与免 root（Binder）模式两条路线；V26.1 改命名，V26.2 新增英文界面、浏览器检查更新与联系信息，执行器逻辑未变。
+当前版本 **V28.3**（versionCode 349），内置执行器 **26.7**。V26.0 起有 Root 完整模式与免 root（Binder）模式两条路线；V26.1 改命名，V26.2 新增英文界面、浏览器检查更新与联系信息，执行器逻辑未变。
 
-## 1. V28.2 的验证范围
+## 1. V28.3 的验证范围
 
 - 已通过的本地验证：`prefs + interface tests: OK`、`runtime: off / retry / recovery OK`、`halo logic tests: OK (688 checks)`、`binder logic tests: OK (289 checks)`、Android 源码全量编译、签名 APK 与资产/证书校验。
 - V26.1 仅把单色呼吸引擎选项改名为「单色呼吸」并同步说明；V26.2 新增英文切换、检查更新按钮和联系信息；执行器仍为 26.0。

@@ -1,6 +1,6 @@
 # FAQ
 
-当前版本 **V28.2**（versionCode 348），内置执行器 **26.7**。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，操作细节见 [USAGE.md](USAGE.md)。
+当前版本 **V28.3**（versionCode 349），内置执行器 **26.7**。兼容范围见 [COMPATIBILITY.md](COMPATIBILITY.md)，已知问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)，操作细节见 [USAGE.md](USAGE.md)。
 
 ### 安全里的“移除执行器”会做什么？
 
@@ -22,6 +22,10 @@ Binder 基础 7 个光效恢复默认四色；固定配色（霓虹、星云等�
 ### Binder 灯效为什么划掉 App 就灭了？
 
 **Binder 灯效依赖 App 进程存活，应用必须保留在后台且不被系统杀掉，否则灯会灭。** 从最近任务划掉、系统清理后台、强行停止 App 或重启手机都会熄灭。建议设置电池白名单、允许后台运行、锁定最近任务。Root 路线由独立执行器驱动，不受此限制。
+
+### 调色盘的「明度」是不是能调出更多颜色？
+
+不是。后盖 LED 硬件不支持那么多颜色/灰度分级，明度滑块主要影响亮暗；调低明度通常只是变暗，不一定能得到明显不同的新颜色。色轮、色板和白色选项仍可用，实际以真机效果为准。
 
 ### V27.1 的执行器入口在哪里？
 
@@ -68,7 +72,7 @@ pm install -r -t /data/local/tmp/h.apk
 - 同包名（`com.monsterhalo.pub`）的后续版本可直接覆盖安装。模块、多段与设置保存在 SharedPreferences 中，覆盖安装不丢失。
 - v21.17 起包名与签名证书更换。v21.16 及更早版本不能直接覆盖到新包，需安装新包；旧包中的模块与配置不迁移。
 - Root 路线升级前先关闭光环并等灯灭（若开启充电灯效，同时拔掉充电器）；升级 App 后启动会弹「重装执行器」提示，也可在 设置 → 执行器 里处理。Binder 路线升级后重新进入 App 即可，不需要 root 执行器。
-- 当前版本 V28.2，versionCode 348，内置执行器 26.7。APK 哈希与仓库根目录 `SHA256SUMS` 对照。
+- 当前版本 V28.3，versionCode 349，内置执行器 26.7。APK 哈希与仓库根目录 `SHA256SUMS` 对照。
 
 ## 执行器与系统控制
 
