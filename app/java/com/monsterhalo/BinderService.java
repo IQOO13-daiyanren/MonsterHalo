@@ -43,7 +43,7 @@ public class BinderService extends Service {
     static final String K_NOTIF_ASKED = "notif_asked";
     static final String K_PENDING_STOP = "pending_stop";
     static final String K_STYLE_LAYOUT_VERSION = "style_layout_version";
-    static final int STYLE_LAYOUT_VERSION = 5;
+    static final int STYLE_LAYOUT_VERSION = 6;
 
     static final String ACTION_APPLY = "com.monsterhalo.action.BINDER_APPLY";
     static final String ACTION_STOP = "com.monsterhalo.action.BINDER_STOP";
@@ -210,7 +210,9 @@ public class BinderService extends Service {
         if (sp.getInt(K_STYLE_LAYOUT_VERSION, 1) >= STYLE_LAYOUT_VERSION) return;
         SharedPreferences.Editor ed = sp.edit();
         final int layout = sp.getInt(K_STYLE_LAYOUT_VERSION, 1);
-        final int oldBuiltins = layout >= 4 ? 52 : (layout >= 3 ? 48 : (layout >= 2 ? 36 : 17));
+        final boolean layout24 = layout == 5;
+        final int oldBuiltins = layout24 ? 24
+                : (layout >= 4 ? 52 : (layout >= 3 ? 48 : (layout >= 2 ? 36 : 17)));
         final int newBuiltins = BinderPresets.NAMES.length;
         final int styleVersion = sp.getInt(K_STYLE_VERSION,
                 sp.contains(K_STYLE) ? 1 : STYLE_VERSION);
@@ -223,7 +225,11 @@ public class BinderService extends Service {
                 ed.putInt(K_STYLE, 0);
             }
         } else if (current >= 0) {
-            ed.putInt(K_STYLE, BinderPresets.migrateStyle(current, styleVersion));
+            if (layout24 && current < 24) {
+                ed.putInt(K_STYLE, BinderPresets.NEW_START + current);
+            } else {
+                ed.putInt(K_STYLE, BinderPresets.migrateStyle(current, styleVersion));
+            }
         }
         String rawOrder = sp.getString("style_order", "");
         if (rawOrder != null && rawOrder.length() > 0) {
@@ -237,7 +243,11 @@ public class BinderService extends Service {
                         if (!sp.contains("custom_style_" + slot + "_spec")) continue;
                         mapped = newBuiltins + slot;
                     } else if (idx >= 0) {
-                        mapped = BinderPresets.migrateStyle(idx, styleVersion);
+                        if (layout24 && idx < 24) {
+                            mapped = BinderPresets.NEW_START + idx;
+                        } else {
+                            mapped = BinderPresets.migrateStyle(idx, styleVersion);
+                        }
                     }
                     if (mapped >= 0 && mapped < newBuiltins
                             && !order.contains(Integer.valueOf(mapped))) {

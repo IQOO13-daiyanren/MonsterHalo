@@ -9,6 +9,7 @@ package com.monsterhalo;
 final class BinderPresets {
 
     static final String[] NAMES = {
+            "流光", "追逐", "双闪", "呼吸", "方波", "彗星", "交替",
             "霓虹爆闪", "紫电爆闪", "赤焰爆闪", "冰火爆闪",
             "极光追逐", "海啸追逐", "蜜桃追逐", "冰蓝追逐", "紫电追逐", "熔岩追逐", "星云追逐",
             "霓虹交替", "电光交替", "冰火交替", "赛博交替", "日落交替",
@@ -17,6 +18,7 @@ final class BinderPresets {
     };
 
     static final String[] HINTS = {
+            "短周期流动 · 非 FLASH", "四灯依次追光", "两两交替", "四灯柔和明暗", "全亮全灭", "短闪长尾", "两组颜色轮换",
             "红青黄品红 · 高速爆闪", "紫黄青红 · 高速爆闪", "白红橙蓝 · 高速爆闪", "青橙白红 · 高速爆闪",
             "绿红黄紫 · 慢速追逐", "青白橙红 · 中速追逐", "粉黄青绿 · 中速追逐", "浅蓝白橙红 · 中速追逐",
             "紫黄青红 · 中慢追逐", "红黄白青 · 中慢追逐", "粉青黄绿 · 慢速追逐",
@@ -26,15 +28,26 @@ final class BinderPresets {
     };
 
     static final int[] PREVIEW_MODES = {
+            5, 5, 2, 1, 4, 5, 6,
             5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,
             6, 6, 6, 6, 6,
             1, 1, 1, 1,
             5, 5, 5, 5
     };
 
-    static final int FIXED_START = 0;
-    static final int NEW_START = 0;
+    static final int FIXED_START = 7;
+    static final int NEW_START = 7;
     static final int NEW_COUNT = 24;
+
+    private static final int[][] BASE_GRADIENTS = {
+            {0xFFFF1744, 0xFFFF8A00, 0xFFFFD600},
+            {0xFF00E5FF, 0xFF2979FF, 0xFF7C4DFF},
+            {0xFFD500F9, 0xFFFF4081, 0xFFFFAB40},
+            {0xFF00E676, 0xFF00BFA5, 0xFF00E5FF},
+            {0xFFFFEA00, 0xFFFF6D00, 0xFFFF1744},
+            {0xFF304FFE, 0xFF00B0FF, 0xFF00E5FF},
+            {0xFFFF4081, 0xFF7C4DFF, 0xFF00E5FF}
+    };
 
     private static final int[][] PALETTES = {
             {0xFFFF1744, 0xFF00E5FF, 0xFFFFE600, 0xFFFF00A8},
@@ -109,7 +122,7 @@ final class BinderPresets {
 
     private static BinderCustom.Template tpl(int styleIndex, BinderCustom.Segment... segs) {
         BinderCustom.Template t = new BinderCustom.Template();
-        t.name = NAMES[styleIndex];
+        t.name = NAMES[NEW_START + styleIndex];
         for (BinderCustom.Segment s : segs) if (s != null) t.segs.add(s);
         return t;
     }
@@ -119,7 +132,11 @@ final class BinderPresets {
 
     static int[] gradientForStyle(int style) {
         int s = clampStyle(style);
-        return new int[]{PALETTES[s][0], PALETTES[s][1], PALETTES[s][3]};
+        if (s < FIXED_START) {
+            return BASE_GRADIENTS[s].clone();
+        }
+        int[] p = PALETTES[s - NEW_START];
+        return new int[]{p[0], p[1], p[3]};
     }
 
     static int clampStyle(int style) {
@@ -127,11 +144,15 @@ final class BinderPresets {
     }
 
     static boolean isFixedPalette(int style) {
-        return true;
+        return clampStyle(style) >= FIXED_START;
     }
 
     static int[] colorsForStyle(int style, int[] userColors) {
-        return PALETTES[clampStyle(style)].clone();
+        int s = clampStyle(style);
+        if (s < FIXED_START) {
+            return BinderEffect.copyColors(userColors);
+        }
+        return PALETTES[s - NEW_START].clone();
     }
 
     static int migrateV1Style(int oldStyle) {
@@ -144,12 +165,14 @@ final class BinderPresets {
         if (version <= 1) style = migrateV1Style(style);
         if (version <= 2 && style == 7) style = 3;
         if (style < 0) return 0;
-        return style % NAMES.length;
+        if (style < NEW_START) return style;
+        return NEW_START + ((style - NEW_START) % NEW_COUNT);
     }
 
     static BinderCustom.Template templateForStyle(int styleIndex, int[] userColors,
                                                   int brightness, int periodMs, int count) {
-        int s = clampStyle(styleIndex);
+        int s = Math.max(NEW_START, styleIndex) - NEW_START;
+        s = Math.max(0, Math.min(TEMPLATES.length - 1, s));
         BinderCustom.Template t = TEMPLATES[s].copy();
         applyTuning(t, brightness, periodMs, count);
         return t;
@@ -158,14 +181,50 @@ final class BinderPresets {
     static BinderEffect create(int styleIndex, int[] colors, int brightness,
                                int periodMs, int count) {
         int s = clampStyle(styleIndex);
-        BinderCustom.Template t = templateForStyle(s, colors, brightness, periodMs, count);
-        t.name = Lang.tr(NAMES[s]);
-        return BinderCustom.build(t.name, t.segs);
+        if (s >= NEW_START) {
+            BinderCustom.Template t = templateForStyle(s, colors, brightness, periodMs, count);
+            t.name = Lang.tr(NAMES[s]);
+            return BinderCustom.build(t.name, t.segs);
+        }
+        int period = Math.max(100, Math.min(3000, periodMs));
+        int n = Math.max(1, Math.min(50, count));
+        int[] c = colorsForStyle(s, colors);
+        BinderEffect e;
+        switch (s) {
+            case 0:
+                e = BinderEffect.of("strobe", BinderEffect.strobe(c, period, n));
+                break;
+            case 1:
+                e = BinderEffect.of("chase",
+                        BinderEffect.marquee(BinderEffect.M_CHASE, c, period, n));
+                break;
+            case 2:
+                e = BinderEffect.of("pair_flip",
+                        BinderEffect.marquee(BinderEffect.M_PAIR, c, period, n));
+                break;
+            case 3:
+                e = BinderEffect.of("breathe", BinderEffect.breathe(c, period, n));
+                break;
+            case 4:
+                e = BinderEffect.of("square",
+                        BinderEffect.marquee(BinderEffect.M_SQUARE, c, period, n));
+                break;
+            case 5:
+                e = BinderEffect.of("comet",
+                        BinderEffect.marquee(BinderEffect.M_COMET, c, period, n));
+                break;
+            default:
+                e = BinderEffect.of("alt_flow",
+                        BinderEffect.marquee(BinderEffect.M_ALT, c, period, n));
+                break;
+        }
+        for (BinderEffect.Seg seg : e.segs) seg.brightness = BinderEffect.clamp(brightness, 1, 100);
+        return e;
     }
 
     /** 新模板列表全部替换旧内容，旧的内置覆盖不再沿用。 */
     static boolean isReplacedStyle(int style) {
-        return style >= 0 && style < NAMES.length;
+        return style >= NEW_START && style < NAMES.length;
     }
 
     private static void applyTuning(BinderCustom.Template t, int brightness,
