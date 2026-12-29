@@ -1580,8 +1580,9 @@ public class BinderActivity extends Activity {
                 TextView n = ui.text(cellName, 13f, 0xFFFFFFFF);
                 n.setTypeface(Ui.MEDIUM);
                 n.setGravity(Gravity.CENTER);
-                n.setSingleLine(true);
-                n.setEllipsize(TextUtils.TruncateAt.END);
+                n.setSingleLine(false);
+                n.setMaxLines(2);
+                n.setEllipsize(null);
                 n.setShadowLayer(2f, 0f, 1f, 0x99000000);
                 cell.addView(n);
                 TileGradient.apply(cell, cell.gradient, 0f, ui);
