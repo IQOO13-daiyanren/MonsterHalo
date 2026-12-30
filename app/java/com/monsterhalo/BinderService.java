@@ -479,6 +479,7 @@ public class BinderService extends Service {
     }
 
     private void beginFromPrefs() {
+        KplService.release(getApplicationContext());
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         handler.removeCallbacks(stopRetry);
         stopRetries = 0;

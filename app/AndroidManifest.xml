@@ -83,6 +83,15 @@
                 android:value="rear LED effect control via the system lighting service" />
         </service>
         <service
+            android:name="com.monsterhalo.KplService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="KPL preset light effect via the system game light interface" />
+        </service>
+        <service
             android:name="com.monsterhalo.HaloAlertListener"
             android:exported="true"
             android:process=":halo"

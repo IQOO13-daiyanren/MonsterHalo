@@ -747,6 +747,7 @@ public class MainActivity extends Activity {
     /** 机型/版本检查通过后，真正用 root 部署并启动执行器。 */
     private boolean reallyStartHook() {
         if (!RootOps.acquire(false)) return false;
+        KplService.release(getApplicationContext());
         // 执行器只认 SharedPreferences。首次使用（还没改过任何设置）时
         // halo.xml 可能还不存在，启动前先把当前界面状态落盘，避免被当成无配置。
         uiThread.removeCallbacks(saveTask);
@@ -911,6 +912,7 @@ public class MainActivity extends Activity {
         // Control and effects belong together; they stay on the same page.
         entranceEffectCard = effectCard();
         pageControl.addView(entranceEffectCard, ui.lp(-1, -2, 0, 12));
+        pageControl.addView(kplCard(), ui.lp(-1, -2, 0, 0));
         entranceStageCard = stageCard();
         pageControl.addView(entranceStageCard, ui.lp(-1, -2, 0, 0));
 
@@ -2417,6 +2419,67 @@ public class MainActivity extends Activity {
         entranceStageCard = stageCard();
         root.addView(entranceStageCard, ui.lp(-1, -2, 0, 12));
         addChargeEditActions(root, false);
+    }
+
+    private View kplCard() {
+        LinearLayout card = ui.card();
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(ui.label(Lang.tr("KPL 灯效")), new LinearLayout.LayoutParams(0, -2, 1f));
+        head.addView(ui.text(Lang.tr("系统游戏预设"), 12f, Ui.PINK));
+        card.addView(head);
+        card.addView(ui.text(Lang.tr("KPL 1/2 是混合节奏，KPL 3 是单流动"), 10f, Ui.SUB),
+                ui.lp(-1, -2, 6, 0));
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        for (int i = 1; i <= 3; i++) {
+            final int subtype = i;
+            TextView b = ui.chip("KPL " + i, false);
+            b.setTextSize(12f);
+            b.setOnClickListener(v -> startKpl(subtype));
+            attachTap(b, Haptics.LIGHT);
+            row.addView(b, ui.lp(0, ui.dp(40), 0, i < 3 ? 8 : 0));
+        }
+        card.addView(row, ui.lp(-1, -2, 8, 0));
+        TextView stop = ui.chip(Lang.tr("停止 KPL"), false);
+        stop.setTextSize(12f);
+        stop.setOnClickListener(v -> {
+            KplService.stop(MainActivity.this);
+            Toast.makeText(MainActivity.this, Lang.tr("KPL 灯效已停止"), Toast.LENGTH_SHORT).show();
+        });
+        card.addView(stop, ui.lp(-1, ui.dp(38), 6, 0));
+        return card;
+    }
+
+    private void startKpl(final int subtype) {
+        if (RootOps.isBusy()) {
+            Toast.makeText(this, Lang.tr("正在处理，请稍候"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Toast.makeText(this, Lang.tr("正在切换 KPL…"), Toast.LENGTH_SHORT).show();
+        final Context app = getApplicationContext();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    if (BinderService.isRunning()) BinderService.stopForRouteSwitch(app);
+                    if (RootHook.hasInstalledExecutor(app)) {
+                        RootHook.stop(app);
+                    }
+                } catch (Throwable ignored) {
+                }
+                KplService.start(app, subtype);
+                uiThread.post(new Runnable() {
+                    @Override public void run() {
+                        if (!isFinishing() && !isDestroyed()) {
+                            Toast.makeText(MainActivity.this, Lang.tr("KPL 灯效已启动"),
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
+            }
+        }, "kpl-root-switch").start();
     }
 
     private View effectCard() {

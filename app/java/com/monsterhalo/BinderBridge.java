@@ -32,6 +32,8 @@ final class BinderBridge {
     private static final int TX_STOP_LIGHT_BY_TYPE = 7;
     private static final int TX_STOP_LIGHT_ALL = 8;
     private static final int TX_UPDATE_BRIGHTNESS_BY_ID = 9;
+    private static final int TX_START_LIGHT_FOR_GAME = 6;
+    private static final int TX_STOP_LIGHT_ALL_FROM_USER = 10;
 
     private IBinder binder;
     private final Binder callback = new Binder();
@@ -154,6 +156,22 @@ final class BinderBridge {
 
     boolean stopAll() {
         return voidCall(TX_STOP_LIGHT_ALL, null);
+    }
+
+    /** 系统游戏灯效：GameJson 由系统解析，效果配置在系统里；不经过 JSON/多段。 */
+    int startLightForGame(final String pkg, final String json) {
+        return intCall(TX_START_LIGHT_FOR_GAME, new Writer() {
+            @Override public void write(Parcel p) {
+                p.writeStrongBinder(callback);
+                p.writeString(pkg == null ? "" : pkg);
+                p.writeString(json == null ? "{}" : json);
+            }
+        });
+    }
+
+    /** stopLightAllFromUser，事务码 10；停止后台 KPL 服务。 */
+    boolean stopAllFromUser() {
+        return voidCall(TX_STOP_LIGHT_ALL_FROM_USER, null);
     }
 
     int updateBrightness(final int id, final int level) {

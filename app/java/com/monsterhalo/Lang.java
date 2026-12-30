@@ -71,6 +71,13 @@ public final class Lang {
                 "Root full mode:\n4 engines, per-lamp timing, multi-stage, charging effects, custom Plus/Ultra, official scene takeover.\n\nNo-root (Binder):\n17 built-in effects, four-lamp colors, brightness/speed/loop, 1–8 stage custom templates; no root needed.");
         EN_TEXT.put("官方灯效不接管", "Official effects won't take over");
         EN_TEXT.put("官方灯效结束后恢复", "Resumes after official effects end");
+        EN_TEXT.put("KPL 灯效", "KPL effects");
+        EN_TEXT.put("系统游戏预设", "System game presets");
+        EN_TEXT.put("KPL 1/2 是混合节奏，KPL 3 是单流动", "KPL 1/2 are mixed rhythms; KPL 3 is flowing");
+        EN_TEXT.put("停止 KPL", "Stop KPL");
+        EN_TEXT.put("KPL 灯效已启动", "KPL effect started");
+        EN_TEXT.put("KPL 灯效已停止", "KPL effect stopped");
+        EN_TEXT.put("正在切换 KPL…", "Switching to KPL…");
         EN_TEXT.put("长按模块管理", "Long-press to manage");
         EN_TEXT.put("控制", "Control");
         EN_TEXT.put("灯效", "Effects");

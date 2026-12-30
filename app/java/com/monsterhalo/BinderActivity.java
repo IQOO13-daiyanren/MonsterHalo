@@ -1163,6 +1163,7 @@ public class BinderActivity extends Activity {
         page.addView(entrancePowerCard, ui.lp(-1, -2, 0, 12));
         entranceEffectCard = effectCard();
         page.addView(entranceEffectCard, ui.lp(-1, -2, 0, 0));
+        page.addView(kplCard(), ui.lp(-1, -2, 0, 12));
 
         LinearLayout foot = new LinearLayout(this);
         foot.setOrientation(LinearLayout.VERTICAL);
@@ -1442,6 +1443,62 @@ public class BinderActivity extends Activity {
 
         card.addView(row);
         return card;
+    }
+
+    private View kplCard() {
+        LinearLayout card = ui.card();
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(ui.label(Lang.tr("KPL 灯效")), new LinearLayout.LayoutParams(0, -2, 1f));
+        head.addView(ui.text(Lang.tr("系统游戏预设"), 12f, Ui.PINK));
+        card.addView(head);
+        card.addView(ui.text(Lang.tr("KPL 1/2 是混合节奏，KPL 3 是单流动"), 10f, Ui.SUB),
+                ui.lp(-1, -2, 6, 0));
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        for (int i = 1; i <= 3; i++) {
+            final int subtype = i;
+            TextView b = ui.chip("KPL " + i, false);
+            b.setTextSize(12f);
+            b.setOnClickListener(v -> startKpl(subtype));
+            attachTap(b, Haptics.LIGHT);
+            row.addView(b, ui.lp(0, ui.dp(40), 0, i < 3 ? 8 : 0));
+        }
+        card.addView(row, ui.lp(-1, -2, 8, 0));
+        TextView stop = ui.chip(Lang.tr("停止 KPL"), false);
+        stop.setTextSize(12f);
+        stop.setOnClickListener(v -> {
+            KplService.stop(BinderActivity.this);
+            Toast.makeText(BinderActivity.this, Lang.tr("KPL 灯效已停止"), Toast.LENGTH_SHORT).show();
+        });
+        card.addView(stop, ui.lp(-1, ui.dp(38), 6, 0));
+        return card;
+    }
+
+    private void startKpl(final int subtype) {
+        Toast.makeText(this, Lang.tr("正在切换 KPL…"), Toast.LENGTH_SHORT).show();
+        final Context app = getApplicationContext();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                if (BinderService.isRunning()) {
+                    BinderService.stopForRouteSwitch(app);
+                    for (int i = 0; i < 20 && BinderService.isRunning(); i++) {
+                        try { Thread.sleep(100L); } catch (InterruptedException e) { break; }
+                    }
+                }
+                KplService.start(app, subtype);
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (!isFinishing() && !isDestroyed()) {
+                            Toast.makeText(BinderActivity.this, Lang.tr("KPL 灯效已启动"),
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
+            }
+        }, "kpl-binder-switch").start();
     }
 
     private View effectCard() {
