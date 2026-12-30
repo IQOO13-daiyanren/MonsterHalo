@@ -2,8 +2,8 @@
 
 ### v28.6（versionCode 353 / 执行器 26.7）- 2026-12-31
 
-- **KPL 灯效**：新增 KPL 1/2/3 三个预设，Root 光环页与 Binder 页都有入口；直接调用系统游戏灯效接口，效果为系统游戏默认 1/2/3，和之前的测试包一致。
-- **KPL 切换**：Root 选 KPL 会先停掉执行器；Binder 选 KPL 会先停掉 Binder 服务；KPL 使用独立前台服务，通知里有熄灭按钮。
+- **KPL 灯效**：Binder 预设网格新增 KPL 1/2/3 三个预设，直接调用系统游戏灯效接口，效果为系统游戏默认 1/2/3；Root 路线不提供 KPL。
+- **KPL 切换**：Binder 选 KPL 会先停掉 Binder 服务；KPL 使用独立前台服务，通知里有熄灭按钮。
 - **Root 模块长按菜单**：长按模块不再直接改名，而是弹出管理菜单；支持重命名、删除，Custom Plus / Ultra 模块可进入编辑参数（之前只在 Beta 分支）。
 - **版本**：App 28.6 / versionCode 353；内置执行器 26.7。
 - **测试**：`prefs + interface tests: OK`、`runtime: off / retry / recovery OK`、`halo logic tests: OK (688 checks)`、`binder logic tests: OK (289 checks)`；签名与 SHA 校验通过。

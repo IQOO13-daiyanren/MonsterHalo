@@ -4485,7 +4485,7 @@ public class MainActivity extends Activity {
     }
 
     private boolean isValidModuleToken(String token) {
-        return presetModeOf(token) >= 0 || customTypeOf(token) >= 0 || isKplToken(token);
+        return presetModeOf(token) >= 0 || customTypeOf(token) >= 0;
     }
 
     private static final String[] KPL_TOKENS = {"k1", "k2", "k3"};
@@ -4650,16 +4650,6 @@ public class MainActivity extends Activity {
             if (libraryVersion < 5) {
                 // v5 删除 p31（阶梯），让默认效果网格保持 4 列整齐。
                 moduleOrder.remove("p31");
-            }
-            if (libraryVersion < 6) {
-                // v6 加入 KPL 1/2/3 三个系统游戏灯效预设，统一放到“关闭”前面。
-                int closeIndex = moduleOrder.indexOf("p11");
-                for (String k : KPL_TOKENS) {
-                    if (!moduleOrder.contains(k)) {
-                        if (closeIndex >= 0) moduleOrder.add(closeIndex++, k);
-                        else moduleOrder.add(k);
-                    }
-                }
             }
             changed = true;
         }
