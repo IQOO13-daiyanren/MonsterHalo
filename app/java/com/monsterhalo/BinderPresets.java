@@ -8,6 +8,37 @@ package com.monsterhalo;
  */
 final class BinderPresets {
 
+    /** KPL 使用系统游戏灯效，不占用内置/自制模板编号。 */
+    static final int KPL_STYLE_START = 1000;
+    static final int KPL_STYLE_COUNT = 3;
+
+    static boolean isKplStyle(int style) {
+        return style >= KPL_STYLE_START && style < KPL_STYLE_START + KPL_STYLE_COUNT;
+    }
+
+    static int kplSubtype(int style) {
+        return style - KPL_STYLE_START + 1;
+    }
+
+    static String kplName(int style) {
+        int sub = kplSubtype(style);
+        return sub >= 1 && sub <= 3 ? "KPL " + sub : "KPL";
+    }
+
+    static String kplHint(int style) {
+        int sub = kplSubtype(style);
+        if (sub == 1) return "系统游戏灯效 · 混合节奏 1";
+        if (sub == 2) return "系统游戏灯效 · 混合节奏 2";
+        return "系统游戏灯效 · 单流动";
+    }
+
+    static int[] kplGradient(int style) {
+        int sub = kplSubtype(style);
+        if (sub == 1) return new int[]{0xFFFF1744, 0xFFFF8A00, 0xFFFFD600};
+        if (sub == 2) return new int[]{0xFF00E5FF, 0xFF7C4DFF, 0xFFFF4081};
+        return new int[]{0xFF00E676, 0xFF00BFA5, 0xFF00E5FF};
+    }
+
     static final String[] NAMES = {
             "流光", "追逐", "双闪", "呼吸", "方波", "彗星", "交替",
             "爆闪", "红蓝爆闪", "星澜", "紫电", "赤焰", "朔望",
@@ -132,6 +163,7 @@ final class BinderPresets {
     }
 
     static int[] gradientForStyle(int style) {
+        if (isKplStyle(style)) return kplGradient(style);
         int s = clampStyle(style);
         if (s < FIXED_START) return BASE_GRADIENTS[s].clone();
         if (s == 7) return new int[]{0xFFFF1744, 0xFF00E5FF, 0xFFFFE600};
@@ -145,10 +177,15 @@ final class BinderPresets {
     }
 
     static boolean isFixedPalette(int style) {
-        return clampStyle(style) >= FIXED_START;
+        return isKplStyle(style) || clampStyle(style) >= FIXED_START;
     }
 
     static int[] colorsForStyle(int style, int[] userColors) {
+        if (isKplStyle(style)) {
+            if (kplSubtype(style) == 1) return new int[]{0xFFFF1744, 0xFFFF8A00, 0xFFFFD600, 0xFF00FF66};
+            if (kplSubtype(style) == 2) return new int[]{0xFF00E5FF, 0xFF7C4DFF, 0xFFFF4081, 0xFFFFE600};
+            return new int[]{0xFF00E676, 0xFF00BFA5, 0xFF00E5FF, 0xFFFFFFFF};
+        }
         int s = clampStyle(style);
         if (s < FIXED_START) return BinderEffect.copyColors(userColors);
         if (s == 7) {
@@ -176,6 +213,7 @@ final class BinderPresets {
 
     static BinderCustom.Template templateForStyle(int styleIndex, int[] userColors,
                                                   int brightness, int periodMs, int count) {
+        if (isKplStyle(styleIndex)) return null;
         int s = Math.max(NEW_START, styleIndex) - NEW_START;
         s = Math.max(0, Math.min(TEMPLATES.length - 1, s));
         BinderCustom.Template t = TEMPLATES[s].copy();
@@ -185,6 +223,7 @@ final class BinderPresets {
 
     static BinderEffect create(int styleIndex, int[] colors, int brightness,
                                int periodMs, int count) {
+        if (isKplStyle(styleIndex)) return null;
         int s = clampStyle(styleIndex);
         if (s >= NEW_START) {
             BinderCustom.Template t = templateForStyle(s, colors, brightness, periodMs, count);

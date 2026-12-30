@@ -375,6 +375,10 @@ public class BinderActivity extends Activity {
                 styleOrder.add(Integer.valueOf(idx));
             }
         }
+        for (int k = BinderPresets.KPL_STYLE_START;
+             k < BinderPresets.KPL_STYLE_START + BinderPresets.KPL_STYLE_COUNT; k++) {
+            if (!styleOrder.contains(Integer.valueOf(k))) styleOrder.add(Integer.valueOf(k));
+        }
         if (styleOrder.isEmpty()) {
             for (int i = 0; i < BinderPresets.NAMES.length; i++) {
                 styleOrder.add(Integer.valueOf(i));
@@ -383,7 +387,8 @@ public class BinderActivity extends Activity {
     }
 
     private boolean isValidStyleIndex(int idx) {
-        return (idx >= 0 && idx < BinderPresets.NAMES.length) || isCustomStyle(idx);
+        return (idx >= 0 && idx < BinderPresets.NAMES.length) || isCustomStyle(idx)
+                || BinderPresets.isKplStyle(idx);
     }
 
     private void ensureStyleInOrder(int idx) {
@@ -401,6 +406,7 @@ public class BinderActivity extends Activity {
     }
 
     private boolean hasTemplate(int idx) {
+        if (BinderPresets.isKplStyle(idx)) return false;
         if (idx >= 0 && idx < BinderPresets.NAMES.length) return builtinTpl[idx] != null;
         return isCustomStyle(idx);
     }
@@ -427,12 +433,14 @@ public class BinderActivity extends Activity {
 
     private int clampStyleAny(int idx) {
         if (idx < 0) return 0;
+        if (BinderPresets.isKplStyle(idx)) return idx;
         if (idx < BinderPresets.NAMES.length) return BinderPresets.clampStyle(idx);
         if (isCustomStyle(idx)) return idx;
         return 0;
     }
 
     private String styleName(int idx) {
+        if (BinderPresets.isKplStyle(idx)) return BinderPresets.kplName(idx);
         if (idx >= 0 && idx < BinderPresets.NAMES.length) {
             String n = builtinNames[idx];
             if (n != null && n.length() > 0) return n;
@@ -1013,6 +1021,16 @@ public class BinderActivity extends Activity {
         idx = clampStyleAny(idx);
         if (idx == style) return;
         style = idx;
+        if (BinderPresets.isKplStyle(idx)) {
+            active = false;
+            saveState();
+            refreshStyleCells();
+            refreshLamps();
+            refreshPreview();
+            updateValueLabels();
+            startKpl(BinderPresets.kplSubtype(idx));
+            return;
+        }
         saveState();
         refreshStyleCells();
         refreshLamps();
@@ -1022,6 +1040,12 @@ public class BinderActivity extends Activity {
     }
 
     private void setPower(boolean on) {
+        if (BinderPresets.isKplStyle(style)) {
+            if (power != null) power.setChecked(active);
+            if (on) startKpl(BinderPresets.kplSubtype(style));
+            else KplService.stop(this);
+            return;
+        }
         if (active == on) {
             if (power != null) power.setChecked(active);
             refreshStatus();
@@ -1163,7 +1187,6 @@ public class BinderActivity extends Activity {
         page.addView(entrancePowerCard, ui.lp(-1, -2, 0, 12));
         entranceEffectCard = effectCard();
         page.addView(entranceEffectCard, ui.lp(-1, -2, 0, 0));
-        page.addView(kplCard(), ui.lp(-1, -2, 0, 12));
 
         LinearLayout foot = new LinearLayout(this);
         foot.setOrientation(LinearLayout.VERTICAL);
@@ -1698,6 +1721,7 @@ public class BinderActivity extends Activity {
     }
 
     private String styleHint(int idx) {
+        if (BinderPresets.isKplStyle(idx)) return BinderPresets.kplHint(idx);
         BinderCustom.Template t = templateFor(idx);
         if (idx >= 0 && idx < BinderPresets.NAMES.length) {
             if (builtinTpl[idx] == null) return Lang.tr(BinderPresets.HINTS[idx]);
@@ -1967,7 +1991,7 @@ public class BinderActivity extends Activity {
     }
 
     private void showStyleMenu(final int idx) {
-        if (isFinishing() || isDestroyed()) return;
+        if (isFinishing() || isDestroyed() || BinderPresets.isKplStyle(idx)) return;
         final boolean builtin = idx >= 0 && idx < BinderPresets.NAMES.length;
         final boolean canReset = builtin && (builtinTpl[idx] != null
                 || (builtinNames[idx] != null && builtinNames[idx].length() > 0));

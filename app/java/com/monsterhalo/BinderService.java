@@ -312,6 +312,7 @@ public class BinderService extends Service {
             return migrated;
         }
         if (raw < 0) raw = 0;
+        if (BinderPresets.isKplStyle(raw)) return raw;
         if (raw < BinderPresets.NAMES.length) return BinderPresets.clampStyle(raw);
         int slot = raw - BinderPresets.NAMES.length;
         if (slot >= 0 && slot < BinderCustom.MAX_TEMPLATES
@@ -322,6 +323,7 @@ public class BinderService extends Service {
     }
 
     static String styleName(SharedPreferences sp, int style) {
+        if (BinderPresets.isKplStyle(style)) return BinderPresets.kplName(style);
         if (style >= 0 && style < BinderPresets.NAMES.length) {
             if (BinderPresets.isReplacedStyle(style)) return Lang.tr(BinderPresets.NAMES[style]);
             String n = sp.getString("builtin_style_" + style + "_name", "");

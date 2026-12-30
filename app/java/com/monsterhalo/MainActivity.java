@@ -104,7 +104,7 @@ public class MainActivity extends Activity {
             "自研", "自研", "自研", "自研",
             "全灭"
     };
-    private static final int PRESET_LIBRARY_VERSION = 5;
+    private static final int PRESET_LIBRARY_VERSION = 6;
     /** Root 模块方块的代表渐变，顺序与 EFF_MODE / EFF_NAME 一致。 */
     private static final int[][] PRESET_GRADIENTS = {
             {0xFFFFB300, 0xFFFF6F00, 0xFFFFF176},
@@ -912,7 +912,6 @@ public class MainActivity extends Activity {
         // Control and effects belong together; they stay on the same page.
         entranceEffectCard = effectCard();
         pageControl.addView(entranceEffectCard, ui.lp(-1, -2, 0, 12));
-        pageControl.addView(kplCard(), ui.lp(-1, -2, 0, 0));
         entranceStageCard = stageCard();
         pageControl.addView(entranceStageCard, ui.lp(-1, -2, 0, 0));
 
@@ -4486,7 +4485,36 @@ public class MainActivity extends Activity {
     }
 
     private boolean isValidModuleToken(String token) {
-        return presetModeOf(token) >= 0 || customTypeOf(token) >= 0;
+        return presetModeOf(token) >= 0 || customTypeOf(token) >= 0 || isKplToken(token);
+    }
+
+    private static final String[] KPL_TOKENS = {"k1", "k2", "k3"};
+    private static final String[] KPL_NAMES = {"KPL 1", "KPL 2", "KPL 3"};
+    private static final int[][] KPL_GRADIENTS = {
+            {0xFFFF1744, 0xFFFF8A00, 0xFFFFD600},
+            {0xFF00E5FF, 0xFF7C4DFF, 0xFFFF4081},
+            {0xFF00E676, 0xFF00BFA5, 0xFF00E5FF}
+    };
+
+    private static boolean isKplToken(String token) {
+        return "k1".equals(token) || "k2".equals(token) || "k3".equals(token);
+    }
+
+    private static int kplSubtypeOf(String token) {
+        if ("k1".equals(token)) return 1;
+        if ("k2".equals(token)) return 2;
+        if ("k3".equals(token)) return 3;
+        return 0;
+    }
+
+    private String kplName(String token) {
+        int sub = kplSubtypeOf(token);
+        return sub >= 1 && sub <= 3 ? KPL_NAMES[sub - 1] : "KPL";
+    }
+
+    private int[] kplGradient(String token) {
+        int sub = kplSubtypeOf(token);
+        return sub >= 1 && sub <= 3 ? KPL_GRADIENTS[sub - 1] : KPL_GRADIENTS[0];
     }
 
     private String presetName(int m) {
@@ -4504,6 +4532,7 @@ public class MainActivity extends Activity {
     }
 
     private String moduleName(String token) {
+        if (isKplToken(token)) return kplName(token);
         int m = presetModeOf(token);
         if (m >= 0) return presetName(m);
         int t = customTypeOf(token);
@@ -4621,6 +4650,16 @@ public class MainActivity extends Activity {
             if (libraryVersion < 5) {
                 // v5 删除 p31（阶梯），让默认效果网格保持 4 列整齐。
                 moduleOrder.remove("p31");
+            }
+            if (libraryVersion < 6) {
+                // v6 加入 KPL 1/2/3 三个系统游戏灯效预设，统一放到“关闭”前面。
+                int closeIndex = moduleOrder.indexOf("p11");
+                for (String k : KPL_TOKENS) {
+                    if (!moduleOrder.contains(k)) {
+                        if (closeIndex >= 0) moduleOrder.add(closeIndex++, k);
+                        else moduleOrder.add(k);
+                    }
+                }
             }
             changed = true;
         }
@@ -4819,6 +4858,7 @@ public class MainActivity extends Activity {
     }
 
     private int[] moduleGradient(int presetMode, int customType) {
+        if (presetMode < 0 && customType < 0) return KPL_GRADIENTS[0];
         if (presetMode < 0) {
             if (customType >= 0 && customType < TYPE_GRADIENTS.length) return TYPE_GRADIENTS[customType];
             return PRESET_GRADIENTS[0];
@@ -4864,18 +4904,21 @@ public class MainActivity extends Activity {
                     addEffectBlank(line);
                     continue;
                 }
+                final boolean kpl = isKplToken(cellToken);
+                final int kplSubtype = kpl ? kplSubtypeOf(cellToken) : 0;
                 int presetMode = presetModeOf(cellToken);
-                boolean custom = presetMode < 0;
+                boolean custom = !kpl && presetMode < 0;
                 int customType = custom ? customTypeOf(cellToken) : -1;
-                final int cellMode = custom ? 100 + customType : presetMode;
-                String cellName = custom ? workModeName(customType) : presetName(presetMode);
+                final int cellMode = kpl ? 200 + kplSubtype : (custom ? 100 + customType : presetMode);
+                String cellName = kpl ? kplName(cellToken)
+                        : (custom ? workModeName(customType) : presetName(presetMode));
 
                 final ModuleCell cell = new ModuleCell(cellToken);
                 cell.setOrientation(LinearLayout.VERTICAL);
                 cell.setGravity(Gravity.CENTER);
                 cell.setPadding(ui.dp(3), ui.dp(4), ui.dp(3), ui.dp(4));
                 cell.setTag(Integer.valueOf(cellMode));
-                cell.gradient = moduleGradient(presetMode, customType);
+                cell.gradient = kpl ? kplGradient(cellToken) : moduleGradient(presetMode, customType);
 
                 TextView n = ui.text(cellName, 13f, 0xFFFFFFFF);
                 n.setTypeface(Ui.MEDIUM);
@@ -4891,7 +4934,9 @@ public class MainActivity extends Activity {
                 cell.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        if (cellMode >= 100) {
+                        if (kpl) {
+                            startKpl(kplSubtype);
+                        } else if (cellMode >= 100) {
                             applyWorkMode(cellMode - 100);
                         } else {
                             stopTour();
@@ -5044,7 +5089,7 @@ public class MainActivity extends Activity {
 
     /** 长按模块后的管理菜单；Plus/Ultra 的“编辑参数”进入对应编辑器。 */
     private void showModuleMenu(final String token) {
-        if (chargeEditActive || isFinishing() || isDestroyed()) return;
+        if (chargeEditActive || isFinishing() || isDestroyed() || isKplToken(token)) return;
         final int pm = presetModeOf(token);
         final int customType = customTypeOf(token);
         final boolean canEdit = (pm >= StageCodec.CUSTOM_MODE_START
