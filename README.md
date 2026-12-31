@@ -198,3 +198,7 @@ MIT License，见 [LICENSE](LICENSE)。
 - [Cult UI](https://www.cult-ui.com/)：创意交互组件
 - [Animate UI](https://animate-ui.com/)：动画组件与基础控件
 - [Libraries.dev](https://libraries.dev/)：UI 动效与交互库索引
+
+---
+
+抖音：@Fade
