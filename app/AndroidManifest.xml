@@ -92,6 +92,16 @@
                 android:value="KPL preset light effect via the system game light interface" />
         </service>
         <service
+            android:name="com.monsterhalo.HaloTileService"
+            android:label="@string/app_name"
+            android:icon="@drawable/ic_qs_halo"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
             android:name="com.monsterhalo.HaloAlertListener"
             android:exported="true"
             android:process=":halo"

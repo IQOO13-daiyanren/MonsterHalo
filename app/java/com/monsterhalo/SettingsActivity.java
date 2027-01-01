@@ -10,6 +10,7 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.BitmapFactory;
 import android.graphics.Insets;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -25,6 +26,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.animation.DecelerateInterpolator;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -43,6 +45,7 @@ public class SettingsActivity extends Activity {
     private String mode;
     private String appVersionLabel;
     private boolean activityResumed;
+    private TextView footerGreeting;
     private boolean switchingToBinder;
     private boolean switchingToRoot;
     private boolean switchRequireStop;
@@ -76,6 +79,7 @@ public class SettingsActivity extends Activity {
             return;
         }
         activityResumed = true;
+        if (footerGreeting != null) footerGreeting.setText(FooterGreeting.text());
         refreshNotificationUi();
         refreshBatteryUi();
         refreshAlertUi();
@@ -172,13 +176,15 @@ public class SettingsActivity extends Activity {
         root.addView(statsCard, ui.lp(-1, -2, 12, 0));
         View aboutCard = aboutCard();
         root.addView(aboutCard, ui.lp(-1, -2, 12, 0));
+        View supportCard = supportCard();
+        root.addView(supportCard, ui.lp(-1, -2, 12, 0));
 
         TextView foot = ui.text(Lang.tr("Monster Halo · 控制方式可随时切换"), 10f, Ui.FAINT);
         foot.setGravity(Gravity.CENTER);
         root.addView(foot, ui.lp(-1, -2, 20, 0));
-        TextView newYear = ui.text(Lang.tr("祝全体用户新年快乐！"), 10.5f, Ui.SUB);
-        newYear.setGravity(Gravity.CENTER);
-        root.addView(newYear, ui.lp(-1, -2, 4, 0));
+        footerGreeting = ui.text(FooterGreeting.text(), 10.5f, Ui.SUB);
+        footerGreeting.setGravity(Gravity.CENTER);
+        root.addView(footerGreeting, ui.lp(-1, -2, 4, 0));
 
         TextView contact = ui.text(Lang.t(
                 "抖音：69499082970\nTelegram：@fadelQ13（t.me/fadelQ13）\n"
@@ -196,7 +202,7 @@ public class SettingsActivity extends Activity {
         setContentView(sv);
 
         if (ValueAnimator.areAnimatorsEnabled()) {
-            final View[] cards = {languageCard, modeCard, executorCard, backgroundCard, alertsCard, appAlertsCard, forceStopCard, statsCard, aboutCard};
+            final View[] cards = {languageCard, modeCard, executorCard, backgroundCard, alertsCard, appAlertsCard, forceStopCard, statsCard, aboutCard, supportCard};
             for (int i = 0; i < cards.length; i++) {
                 if (cards[i] == null) continue;
                 cards[i].setAlpha(0f);
@@ -625,6 +631,53 @@ public class SettingsActivity extends Activity {
         if (!RootOps.acquire(false)) return;
         Toast.makeText(this, Lang.tr("正在重装执行器…"), Toast.LENGTH_SHORT).show();
         RootOps.launchStart(getApplicationContext());
+    }
+
+    private View supportCard() {
+        LinearLayout card = ui.card();
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout text = new LinearLayout(this);
+        text.setOrientation(LinearLayout.VERTICAL);
+        TextView title = ui.text(Lang.tr("赞赏"), 14.5f, Ui.TEXT);
+        title.setTypeface(Ui.MEDIUM);
+        text.addView(title);
+        text.addView(ui.text(Lang.tr("支持一下开发者"), 12f, Ui.SUB));
+        row.addView(text, new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(ui.text("›", 22f, Ui.FAINT));
+        row.setPadding(ui.dp(2), ui.dp(6), ui.dp(2), ui.dp(6));
+        row.setOnClickListener(v -> showSupportDialog());
+        Fx.pressable(row, Haptics.LIGHT);
+        card.addView(row, ui.lp(-1, -2, 4, 0));
+        return card;
+    }
+
+    private void showSupportDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(ui.dp(4), ui.dp(8), ui.dp(4), ui.dp(4));
+        ImageView qr = new ImageView(this);
+        qr.setAdjustViewBounds(true);
+        qr.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        try (java.io.InputStream in = getAssets().open("support_qr.png")) {
+            qr.setImageBitmap(BitmapFactory.decodeStream(in));
+        } catch (Throwable ignored) {
+            Toast.makeText(this, Lang.tr("二维码加载失败"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(ui.dp(300), ui.dp(330));
+        qlp.topMargin = ui.dp(4);
+        box.addView(qr, qlp);
+        TextView note = ui.text(Lang.tr("完全自愿，不影响任何正常使用。"), 12f, Ui.SUB);
+        note.setGravity(Gravity.CENTER);
+        box.addView(note, ui.lp(-1, -2, 8, 0));
+        new AlertDialog.Builder(this)
+                .setTitle(Lang.tr("赞赏"))
+                .setView(box)
+                .setPositiveButton(Lang.tr("好的"), null)
+                .show();
     }
 
     private View aboutCard() {

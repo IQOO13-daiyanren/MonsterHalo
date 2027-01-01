@@ -38,6 +38,8 @@ public class BinderService extends Service {
     static final String K_SPEED = "speed_ms";
     static final String K_COUNT = "count";
     static final String K_FOREVER = "loop_forever";
+    static final String K_AUTO_OFF_AT = "auto_off_at";
+    static final String K_AUTO_OFF_SECONDS = "auto_off_seconds";
     static final String K_ACTIVE = "active";
     static final String K_COLOR_PREFIX = "color";
     static final String K_NOTIF_ASKED = "notif_asked";
@@ -95,6 +97,21 @@ public class BinderService extends Service {
     private int savedIndex;
     private boolean savedRunning;
     private Runnable alertEnd;
+
+    private final Runnable autoOffCheck = new Runnable() {
+        @Override public void run() {
+            SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+            long at = sp.getLong(K_AUTO_OFF_AT, 0);
+            if (at <= 0) return;
+            long now = System.currentTimeMillis();
+            if (now < at) {
+                handler.postDelayed(this, Math.min(Math.max(50L, at - now), 500L));
+                return;
+            }
+            sp.edit().putLong(K_AUTO_OFF_AT, 0).putBoolean(K_ACTIVE, false).apply();
+            shutdown(true);
+        }
+    };
 
     private final Runnable stopRetry = new Runnable() {
         @Override public void run() {
@@ -541,7 +558,17 @@ public class BinderService extends Service {
         lastError = "";
         acquireCpuLock();
         startNextSegment(generation);
+        scheduleAutoOff();
         updateNotification();
+    }
+
+    private void scheduleAutoOff() {
+        handler.removeCallbacks(autoOffCheck);
+        long at = getSharedPreferences(PREFS, MODE_PRIVATE).getLong(K_AUTO_OFF_AT, 0);
+        if (at <= 0) return;
+        long now = System.currentTimeMillis();
+        if (now < at) handler.postDelayed(autoOffCheck, Math.min(Math.max(50L, at - now), 500L));
+        else handler.post(autoOffCheck);
     }
 
     private void startNextSegment(final int token) {
@@ -818,6 +845,8 @@ public class BinderService extends Service {
 
     private void shutdown(boolean markInactive) {
         Log.i("MonsterHalo", "BinderService.shutdown markInactive=" + markInactive);
+        getSharedPreferences(PREFS, MODE_PRIVATE)
+                .edit().putLong(K_AUTO_OFF_AT, 0).apply();
         if (markInactive) {
             getSharedPreferences(PREFS, MODE_PRIVATE)
                     .edit().putBoolean(K_ACTIVE, false).apply();

@@ -154,9 +154,16 @@ public class BinderActivity extends Activity {
     private SeekBar brightSlider;
     private SeekBar countSlider;
     private TextView foreverBtn;
+    private long autoOffAt;
+    private int autoOffSeconds = 1800;
+    private View timerCard;
+    private SeekBar timerSlider;
+    private TextView timerVal;
+    private TextView timerCancel;
     private TextView speedVal;
     private TextView brightVal;
     private TextView countVal;
+    private TextView footerGreeting;
 
     private final Runnable applyTask = new Runnable() {
         @Override public void run() {
@@ -300,6 +307,8 @@ public class BinderActivity extends Activity {
         periodMs = BinderEffect.clamp(sp.getInt(BinderService.K_SPEED, 2000), 100, 3000);
         count = BinderEffect.clamp(sp.getInt(BinderService.K_COUNT, 8), 1, 50);
         forever = sp.getBoolean(BinderService.K_FOREVER, true);
+        autoOffAt = sp.getLong(BinderService.K_AUTO_OFF_AT, 0);
+        autoOffSeconds = Math.max(60, Math.min(7200, sp.getInt(BinderService.K_AUTO_OFF_SECONDS, 1800)));
         active = sp.getBoolean(BinderService.K_ACTIVE, false);
         for (int i = 0; i < 4; i++) {
             int c = sp.getInt(BinderService.K_COLOR_PREFIX + i, DEFAULT_COLORS[i]);
@@ -1053,6 +1062,8 @@ public class BinderActivity extends Activity {
         e.putInt(BinderService.K_SPEED, periodMs);
         e.putInt(BinderService.K_COUNT, count);
         e.putBoolean(BinderService.K_FOREVER, forever);
+        e.putLong(BinderService.K_AUTO_OFF_AT, autoOffAt);
+        e.putInt(BinderService.K_AUTO_OFF_SECONDS, autoOffSeconds);
         e.putBoolean(BinderService.K_ACTIVE, active);
         for (int i = 0; i < 4; i++) e.putInt(BinderService.K_COLOR_PREFIX + i, cols[i]);
         StringBuilder order = new StringBuilder();
@@ -1068,6 +1079,7 @@ public class BinderActivity extends Activity {
         idx = clampStyleAny(idx);
         if (idx == style) return;
         style = idx;
+        if (!isContinuous()) autoOffAt = 0;
         if (BinderPresets.isKplStyle(idx)) {
             active = false;
             saveState();
@@ -1234,6 +1246,8 @@ public class BinderActivity extends Activity {
         page.addView(entrancePowerCard, ui.lp(-1, -2, 0, 12));
         entranceEffectCard = effectCard();
         page.addView(entranceEffectCard, ui.lp(-1, -2, 0, 0));
+        timerCard = timerCard();
+        page.addView(timerCard, ui.lp(-1, -2, 12, 12));
         page.addView(multiStageCard(), ui.lp(-1, -2, 0, 12));
 
         LinearLayout foot = new LinearLayout(this);
@@ -1246,9 +1260,9 @@ public class BinderActivity extends Activity {
                 10f, Ui.FAINT);
         fVer.setGravity(Gravity.CENTER);
         foot.addView(fVer, ui.lp(-1, -2, 3, 0));
-        TextView fGreet = ui.text(Lang.tr("祝全体用户新年快乐！"), 10.5f, Ui.SUB);
-        fGreet.setGravity(Gravity.CENTER);
-        foot.addView(fGreet, ui.lp(-1, -2, 6, 0));
+        footerGreeting = ui.text(FooterGreeting.text(), 10.5f, Ui.SUB);
+        footerGreeting.setGravity(Gravity.CENTER);
+        foot.addView(footerGreeting, ui.lp(-1, -2, 6, 0));
         page.addView(foot, ui.lp(-1, -2, 22, 0));
 
 
@@ -1449,6 +1463,10 @@ public class BinderActivity extends Activity {
         sub.setGravity(Gravity.CENTER);
         brandSubtitle = sub;
         hero.addView(sub, ui.lp(-2, -2, 4, 0));
+        TextView tagline = ui.text(Lang.tr("把光环的控制权还给用户"), 10.5f, Ui.FAINT);
+        tagline.setLetterSpacing(0.01f);
+        tagline.setGravity(Gravity.CENTER);
+        hero.addView(tagline, ui.lp(-2, -2, 3, 0));
 
         LinearLayout chip = new LinearLayout(this);
         chip.setOrientation(LinearLayout.HORIZONTAL);
@@ -1572,6 +1590,72 @@ public class BinderActivity extends Activity {
         }, "kpl-binder-switch").start();
     }
 
+    private boolean isContinuous() {
+        if (BinderPresets.isKplStyle(style)) return false;
+        if (BinderPresets.isMultiStyle(style)) return multiLoop;
+        return forever;
+    }
+
+    private View timerCard() {
+        LinearLayout card = ui.card();
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(ui.label(Lang.tr("定时")), new LinearLayout.LayoutParams(0, -2, 1f));
+        timerVal = ui.text("", 12.5f, Ui.PINK);
+        timerVal.setTypeface(Ui.MEDIUM);
+        head.addView(timerVal);
+        card.addView(head);
+        card.addView(ui.text(Lang.t("到点自动熄灭", "Automatically turn off at this time"),
+                11.5f, Ui.SUB), ui.lp(-1, -2, 8, 0));
+        timerSlider = ui.slider(7140, Math.max(0, Math.min(7140, autoOffSeconds - 60)),
+                Lang.tr("定时关闭时间"));
+        timerSlider.setOnSeekBarChangeListener(new SimpleSeek() {
+            @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
+                if (!fromUser) return;
+                autoOffSeconds = Math.max(60, Math.min(7200, progress + 60));
+                autoOffAt = System.currentTimeMillis() + autoOffSeconds * 1000L;
+                saveState();
+                refreshTimerUi();
+                if (active) scheduleApply();
+            }
+        });
+        card.addView(timerSlider, ui.lp(-1, -2, 8, 0));
+        timerCancel = ui.text(Lang.tr("取消定时"), 12f, Ui.PINK);
+        timerCancel.setPadding(ui.dp(2), ui.dp(6), ui.dp(2), ui.dp(4));
+        timerCancel.setOnClickListener(v -> {
+            autoOffAt = 0;
+            saveState();
+            refreshTimerUi();
+            if (active) scheduleApply();
+        });
+        card.addView(timerCancel, ui.lp(-1, -2, 6, 0));
+        return card;
+    }
+
+    private void refreshTimerUi() {
+        if (timerCard == null) return;
+        boolean show = isContinuous();
+        timerCard.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (!show) return;
+        if (timerSlider != null) {
+            int p = Math.max(0, Math.min(7140, autoOffSeconds - 60));
+            if (timerSlider.getProgress() != p) timerSlider.setProgress(p);
+        }
+        if (timerVal != null) {
+            if (autoOffAt > System.currentTimeMillis()) {
+                timerVal.setText(android.text.format.DateFormat.getTimeFormat(this)
+                        .format(new java.util.Date(autoOffAt)) + Lang.tr(" 自动关"));
+            } else {
+                timerVal.setText(Lang.tr("未开启"));
+            }
+        }
+        if (timerCancel != null) {
+            timerCancel.setVisibility(autoOffAt > System.currentTimeMillis()
+                    ? View.VISIBLE : View.GONE);
+        }
+    }
+
     private View multiStageCard() {
         LinearLayout card = ui.card();
         LinearLayout head = new LinearLayout(this);
@@ -1583,8 +1667,11 @@ public class BinderActivity extends Activity {
         loop.setPadding(ui.dp(10), ui.dp(4), ui.dp(10), ui.dp(4));
         loop.setOnClickListener(v -> {
             multiLoop = !multiLoop;
+            if (!multiLoop) autoOffAt = 0;
             loop.setText(multiLoop ? Lang.tr("循环 · 开") : Lang.tr("循环 · 关"));
             saveMultiStages();
+            saveState();
+            refreshAll();
             if (BinderPresets.isMultiStyle(style) && active) scheduleApply();
         });
         attachTap(loop, Haptics.LIGHT);
@@ -1788,10 +1875,12 @@ public class BinderActivity extends Activity {
         foreverChip.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 forever = !forever;
+                if (!forever) autoOffAt = 0;
                 tick();
                 updateValueLabels();
                 syncSliders();
                 saveState();
+                refreshAll();
                 scheduleApply();
             }
         });
@@ -2599,6 +2688,10 @@ public class BinderActivity extends Activity {
         picker.show();
     }
 
+    private void refreshFooterGreeting() {
+        if (footerGreeting != null) footerGreeting.setText(FooterGreeting.text());
+    }
+
     private void refreshAll() {
         if (contentRoot == null) return;
         if (power != null && power.isChecked() != active) power.setChecked(active);
@@ -2608,6 +2701,7 @@ public class BinderActivity extends Activity {
         updateValueLabels();
         refreshPreview();
         refreshStatus();
+        refreshTimerUi();
         buildMultiStageCard();
     }
 

@@ -211,6 +211,14 @@ public class MainActivity extends Activity {
     private boolean activityResumed = false;
     private boolean stageLoop = true;
     private boolean stagesOn = true;
+    private long autoOffAt;
+    private int autoOffSeconds = 1800;
+    private View entranceTimerCard;
+    private SeekBar timerSlider;
+    private TextView timerVal;
+    private TextView timerCancel;
+    private TextView controlGreeting;
+    private TextView toolsGreeting;
     private boolean chargeEnabled;
     private final List<ChargeRule> chargeRules = new ArrayList<ChargeRule>();
     private ChargeEffect chargeFull;
@@ -764,6 +772,7 @@ public class MainActivity extends Activity {
             return;
         }
         Toast.makeText(this, Lang.tr("正在停止执行器…"), Toast.LENGTH_SHORT).show();
+        autoOffAt = 0;
         stopTour();
         flushSave();
         syncRootBusyUi();
@@ -912,6 +921,8 @@ public class MainActivity extends Activity {
         // Control and effects belong together; they stay on the same page.
         entranceEffectCard = effectCard();
         pageControl.addView(entranceEffectCard, ui.lp(-1, -2, 0, 12));
+        entranceTimerCard = timerCard();
+        pageControl.addView(entranceTimerCard, ui.lp(-1, -2, 0, 12));
         entranceStageCard = stageCard();
         pageControl.addView(entranceStageCard, ui.lp(-1, -2, 0, 0));
 
@@ -925,9 +936,9 @@ public class MainActivity extends Activity {
                 10f, Ui.FAINT);
         cVer.setGravity(Gravity.CENTER);
         controlFoot.addView(cVer, ui.lp(-1, -2, 3, 0));
-        TextView cGreet = ui.text(Lang.tr("祝全体用户新年快乐！"), 10.5f, Ui.SUB);
-        cGreet.setGravity(Gravity.CENTER);
-        controlFoot.addView(cGreet, ui.lp(-1, -2, 6, 0));
+        controlGreeting = ui.text(FooterGreeting.text(), 10.5f, Ui.SUB);
+        controlGreeting.setGravity(Gravity.CENTER);
+        controlFoot.addView(controlGreeting, ui.lp(-1, -2, 6, 0));
         pageControl.addView(controlFoot, ui.lp(-1, -2, 22, 0));
 
         // ---- Page 1: tools ---------------------------------------------------
@@ -986,9 +997,9 @@ public class MainActivity extends Activity {
                 10f, Ui.FAINT);
         fVer.setGravity(Gravity.CENTER);
         foot.addView(fVer, ui.lp(-1, -2, 3, 0));
-        TextView fGreet = ui.text(Lang.tr("祝全体用户新年快乐！"), 10.5f, Ui.SUB);
-        fGreet.setGravity(Gravity.CENTER);
-        foot.addView(fGreet, ui.lp(-1, -2, 6, 0));
+        toolsGreeting = ui.text(FooterGreeting.text(), 10.5f, Ui.SUB);
+        toolsGreeting.setGravity(Gravity.CENTER);
+        foot.addView(toolsGreeting, ui.lp(-1, -2, 6, 0));
         pageTools.addView(foot, ui.lp(-1, -2, 22, 0));
 
 
@@ -1497,6 +1508,10 @@ public class MainActivity extends Activity {
         sub.setGravity(Gravity.CENTER);
         brandSubtitle = sub;
         hero.addView(sub, ui.lp(-2, -2, 4, 0));
+        TextView tagline = ui.text(Lang.tr("把光环的控制权还给用户"), 10.5f, Ui.FAINT);
+        tagline.setLetterSpacing(0.01f);
+        tagline.setGravity(Gravity.CENTER);
+        hero.addView(tagline, ui.lp(-2, -2, 3, 0));
 
         LinearLayout chip = new LinearLayout(this);
         chip.setOrientation(LinearLayout.HORIZONTAL);
@@ -1582,6 +1597,7 @@ public class MainActivity extends Activity {
                     }
                 } else {
                     stopTour();
+                    autoOffAt = 0;
                     if (mode != 11) lastMode = mode;
                     mode = 11;
                     repairLastMode();
@@ -4038,6 +4054,102 @@ public class MainActivity extends Activity {
         if (typeDevDialog == dev) typeDevDialog = null;
     }
 
+    private View timerCard() {
+        LinearLayout card = ui.card();
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(ui.label(Lang.tr("定时")), new LinearLayout.LayoutParams(0, -2, 1f));
+        timerVal = ui.text("", 12.5f, Ui.PINK);
+        timerVal.setTypeface(Ui.MEDIUM);
+        head.addView(timerVal);
+        card.addView(head);
+        card.addView(ui.text(Lang.t("到点自动熄灭", "Automatically turn off at this time"),
+                11.5f, Ui.SUB), ui.lp(-1, -2, 8, 0));
+        timerSlider = ui.slider(7140, Math.max(0, Math.min(7140, autoOffSeconds - 60)),
+                Lang.tr("定时关闭时间"));
+        timerSlider.setOnSeekBarChangeListener(new SimpleSeek() {
+            @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
+                if (!fromUser) return;
+                autoOffSeconds = Math.max(60, Math.min(7200, progress + 60));
+                autoOffAt = System.currentTimeMillis() + autoOffSeconds * 1000L;
+                save();
+                refreshTimerUi();
+            }
+        });
+        card.addView(timerSlider, ui.lp(-1, -2, 8, 0));
+        timerCancel = ui.text(Lang.tr("取消定时"), 12f, Ui.PINK);
+        timerCancel.setPadding(ui.dp(2), ui.dp(6), ui.dp(2), ui.dp(4));
+        timerCancel.setOnClickListener(v -> {
+            autoOffAt = 0;
+            save();
+            refreshTimerUi();
+        });
+        card.addView(timerCancel, ui.lp(-1, -2, 6, 0));
+        return card;
+    }
+
+    private final Runnable autoOffTask = new Runnable() {
+        @Override public void run() {
+            if (autoOffAt <= 0) return;
+            long now = System.currentTimeMillis();
+            if (now < autoOffAt) {
+                uiThread.postDelayed(this, Math.min(1000L, autoOffAt - now));
+                return;
+            }
+            autoOffTaskStop();
+        }
+    };
+
+    private void scheduleAutoOff() {
+        uiThread.removeCallbacks(autoOffTask);
+        if (autoOffAt <= 0) return;
+        long delay = autoOffAt - System.currentTimeMillis();
+        if (delay <= 0) {
+            uiThread.post(autoOffTask);
+        } else {
+            uiThread.postDelayed(autoOffTask, Math.min(1000L, delay));
+        }
+    }
+
+    private void autoOffTaskStop() {
+        autoOffAt = 0;
+        if (mode != 11) {
+            lastMode = mode;
+            mode = 11;
+            repairLastMode();
+        }
+        save();
+        flushSave();
+        refreshState();
+        if (RootOps.acquire(true)) RootOps.launchStop(getApplicationContext());
+    }
+
+    private void refreshTimerUi() {
+        if (entranceTimerCard == null) return;
+        boolean show = mode != 11;
+        entranceTimerCard.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) {
+            if (timerSlider != null) {
+                int p = Math.max(0, Math.min(7140, autoOffSeconds - 60));
+                if (timerSlider.getProgress() != p) timerSlider.setProgress(p);
+            }
+            if (timerVal != null) {
+                if (autoOffAt > System.currentTimeMillis()) {
+                    timerVal.setText(android.text.format.DateFormat.getTimeFormat(this)
+                            .format(new java.util.Date(autoOffAt)) + Lang.tr(" 自动关"));
+                } else {
+                    timerVal.setText(Lang.tr("未开启"));
+                }
+            }
+            if (timerCancel != null) {
+                timerCancel.setVisibility(autoOffAt > System.currentTimeMillis()
+                        ? View.VISIBLE : View.GONE);
+            }
+        }
+        scheduleAutoOff();
+    }
+
     private View stageCard() {
         LinearLayout card = ui.card();
 
@@ -6080,6 +6192,7 @@ public class MainActivity extends Activity {
         @Override
         public void run() {
             updateStatusUi();
+            refreshFooterGreeting();
             uiThread.postDelayed(this, 2000L);
         }
     };
@@ -6764,6 +6877,8 @@ public class MainActivity extends Activity {
             chargeEnabled = false;
             migrated = true;
         }
+        autoOffAt = sp.getLong("auto_off_at", 0);
+        autoOffSeconds = Math.max(60, Math.min(7200, sp.getInt("auto_off_seconds", 1800)));
         if (migrated) save();
     }
 
@@ -6880,6 +6995,8 @@ public class MainActivity extends Activity {
         values.put("stages2", sb2.toString());
         values.put("stage_loop", stageLoop ? 1 : 0);
         values.put("stage_on", stagesOn ? 1 : 0);
+        values.put("auto_off_at", autoOffAt);
+        values.put("auto_off_seconds", autoOffSeconds);
         sortChargeRules();
         values.put("charge_enabled", chargeEnabled ? 1 : 0);
         values.put("charge_defaults_version", CHARGE_DEFAULTS_VERSION);
@@ -7000,6 +7117,13 @@ public class MainActivity extends Activity {
         updateStageOnChip();
         refreshModeUi();
         refreshChargeUi();
+        refreshTimerUi();
+    }
+
+    private void refreshFooterGreeting() {
+        String text = FooterGreeting.text();
+        if (controlGreeting != null) controlGreeting.setText(text);
+        if (toolsGreeting != null) toolsGreeting.setText(text);
     }
 
     private static void setTextIfChanged(TextView v, CharSequence text) {
