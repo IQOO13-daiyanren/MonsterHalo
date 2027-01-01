@@ -5087,12 +5087,17 @@ public class MainActivity extends Activity {
                 || (pm >= StageCodec.CUSTOM_PLUS_START
                         && pm < StageCodec.CUSTOM_PLUS_START + StageCodec.CUSTOM_PLUS_COUNT)
                 || customType >= 0;
-        final String[] items = canEdit
-                ? new String[]{Lang.tr("重命名"), Lang.tr("编辑参数"), Lang.tr("删除")}
-                : new String[]{Lang.tr("重命名"), Lang.tr("删除")};
+        final boolean canStage = (pm >= 0 && pm != 11) || customType >= 0;
+        final List<String> items = new ArrayList<String>();
+        items.add(Lang.tr("重命名"));
+        if (canEdit) items.add(Lang.tr("编辑参数"));
+        final int addAt = items.size();
+        if (canStage) items.add(Lang.tr("增加至多段编排"));
+        final int deleteAt = items.size();
+        items.add(Lang.tr("删除"));
         showDialog(new AlertDialog.Builder(this)
                 .setTitle(moduleName(token))
-                .setItems(items, new DialogInterface.OnClickListener() {
+                .setItems(items.toArray(new String[0]), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         if (which == 0) {
                             showRenameModuleDialog(token);
@@ -5104,12 +5109,47 @@ public class MainActivity extends Activity {
                             } else if (StageCodec.isCustomPlusMode(pm)) {
                                 openCustomPlusEditor(pm - StageCodec.CUSTOM_PLUS_START);
                             }
-                        } else {
+                        } else if (canStage && which == addAt) {
+                            addModuleToStages(token);
+                        } else if (which == deleteAt) {
                             confirmDeleteModule(token, moduleName(token));
                         }
                     }
                 })
                 .setNegativeButton(Lang.tr("取消"), null));
+    }
+
+    private void addModuleToStages(String token) {
+        if (stages.size() >= StageCodec.MAX_STAGES) {
+            Toast.makeText(this, Lang.tr("最多 8 段"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int pm = presetModeOf(token);
+        int ct = customTypeOf(token);
+        Stage s;
+        if (pm >= 0) {
+            s = StageCodec.newPresetStage(pm, 2000, cols);
+        } else if (ct >= 0) {
+            s = new Stage();
+            s.kind = STAGE_OFFICIAL;
+            s.value = ct;
+            s.ms = 2000;
+            s.colors = cols.clone();
+            StageCodec.fillDefaultTiming(s.timing);
+        } else {
+            return;
+        }
+        stages.add(s);
+        stagesOn = true;
+        workModeOn = false;
+        if (mode == 11) {
+            int base = usableLastMode();
+            mode = base == 11 ? 0 : base;
+        }
+        save();
+        buildStages();
+        refreshState();
+        Toast.makeText(this, Lang.tr("已加入多段编排"), Toast.LENGTH_SHORT).show();
     }
 
     /** 长按不动后改名；预设用别名，自定义 Type 继续写原来的 work_mode_name_<type>。 */

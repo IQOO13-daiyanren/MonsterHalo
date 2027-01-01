@@ -83,6 +83,11 @@ public class BinderActivity extends Activity {
             new BinderCustom.Template[BinderPresets.NAMES.length];
     private final String[] builtinNames = new String[BinderPresets.NAMES.length];
     private final List<Integer> styleOrder = new ArrayList<Integer>();
+    private final List<BinderCustom.Segment> multiStages = new ArrayList<BinderCustom.Segment>();
+    private BinderCustom.Template multiTemplate = new BinderCustom.Template();
+    private boolean multiLoop = true;
+    private LinearLayout multiStageRow;
+    private TextView multiStageSummary;
     private int brightness = 100;
     private int periodMs = 2000;
     private int count = 8;
@@ -304,6 +309,28 @@ public class BinderActivity extends Activity {
         loadCustomTemplates();
         loadBuiltinOverrides();
         loadStyleOrder();
+        loadMultiStages();
+    }
+
+    private void loadMultiStages() {
+        multiStages.clear();
+        multiStages.addAll(BinderCustom.parseSpec(sp.getString("multi_stage_spec", "")));
+        multiLoop = sp.getBoolean("multi_loop", true);
+        rebuildMultiTemplate();
+    }
+
+    private void rebuildMultiTemplate() {
+        BinderCustom.Template t = new BinderCustom.Template();
+        t.name = BinderPresets.MULTI_NAME;
+        t.segs = new ArrayList<BinderCustom.Segment>();
+        for (BinderCustom.Segment s : multiStages) if (s != null) t.segs.add(s.copy());
+        multiTemplate = t;
+    }
+
+    private void saveMultiStages() {
+        sp.edit().putString("multi_stage_spec", BinderCustom.formatSpec(multiStages))
+                .putBoolean("multi_loop", multiLoop).apply();
+        rebuildMultiTemplate();
     }
 
     private void loadCustomTemplates() {
@@ -388,7 +415,7 @@ public class BinderActivity extends Activity {
 
     private boolean isValidStyleIndex(int idx) {
         return (idx >= 0 && idx < BinderPresets.NAMES.length) || isCustomStyle(idx)
-                || BinderPresets.isKplStyle(idx);
+                || BinderPresets.isKplStyle(idx) || BinderPresets.isMultiStyle(idx);
     }
 
     private void ensureStyleInOrder(int idx) {
@@ -407,11 +434,13 @@ public class BinderActivity extends Activity {
 
     private boolean hasTemplate(int idx) {
         if (BinderPresets.isKplStyle(idx)) return false;
+        if (BinderPresets.isMultiStyle(idx)) return !multiStages.isEmpty();
         if (idx >= 0 && idx < BinderPresets.NAMES.length) return builtinTpl[idx] != null;
         return isCustomStyle(idx);
     }
 
     private BinderCustom.Template templateFor(int idx) {
+        if (BinderPresets.isMultiStyle(idx)) return multiTemplate.segs.isEmpty() ? null : multiTemplate;
         if (idx >= 0 && idx < BinderPresets.NAMES.length) {
             if (builtinTpl[idx] != null) return builtinTpl[idx];
             if (idx >= BinderPresets.NEW_START) {
@@ -433,7 +462,7 @@ public class BinderActivity extends Activity {
 
     private int clampStyleAny(int idx) {
         if (idx < 0) return 0;
-        if (BinderPresets.isKplStyle(idx)) return idx;
+        if (BinderPresets.isKplStyle(idx) || BinderPresets.isMultiStyle(idx)) return idx;
         if (idx < BinderPresets.NAMES.length) return BinderPresets.clampStyle(idx);
         if (isCustomStyle(idx)) return idx;
         return 0;
@@ -441,6 +470,7 @@ public class BinderActivity extends Activity {
 
     private String styleName(int idx) {
         if (BinderPresets.isKplStyle(idx)) return BinderPresets.kplName(idx);
+        if (BinderPresets.isMultiStyle(idx)) return BinderPresets.MULTI_NAME;
         if (idx >= 0 && idx < BinderPresets.NAMES.length) {
             String n = builtinNames[idx];
             if (n != null && n.length() > 0) return n;
@@ -707,19 +737,23 @@ public class BinderActivity extends Activity {
     }
 
     private void openCustomEditor(final int slot, final BinderCustom.Template working) {
-        openEditor(slot, -1, working);
+        openEditor(slot, -1, working, false);
     }
 
     private void openBuiltinEditor(final int style, final BinderCustom.Template working) {
-        openEditor(-1, style, working);
+        openEditor(-1, style, working, false);
+    }
+
+    private void openMultiEditor() {
+        openEditor(-1, -1, multiTemplate.copy(), true);
     }
 
     private void openEditor(final int slot, final int builtinStyle,
-                            final BinderCustom.Template working) {
-        final boolean existing = builtinStyle >= 0
-                ? builtinTpl[builtinStyle] != null : customTpl[slot] != null;
-        final String defaultName = builtinStyle >= 0
-                ? Lang.tr(BinderPresets.NAMES[builtinStyle]) : Lang.tr("自制 ") + (slot + 1);
+                            final BinderCustom.Template working, final boolean multi) {
+        final boolean existing = multi ? !multiStages.isEmpty()
+                : (builtinStyle >= 0 ? builtinTpl[builtinStyle] != null : customTpl[slot] != null);
+        final String defaultName = multi ? Lang.tr("多段编排") : (builtinStyle >= 0
+                ? Lang.tr(BinderPresets.NAMES[builtinStyle]) : Lang.tr("自制 ") + (slot + 1));
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(ui.dp(14), ui.dp(6), ui.dp(14), ui.dp(4));
@@ -778,7 +812,7 @@ public class BinderActivity extends Activity {
                     @Override public void onClick(View v) {
                         working.segs.remove(segIdx);
                         if (holderDialog[0] != null) holderDialog[0].dismiss();
-                        openEditor(slot, builtinStyle, working);
+                        openEditor(slot, builtinStyle, working, multi);
                     }
                 });
                 head.addView(del);
@@ -905,7 +939,7 @@ public class BinderActivity extends Activity {
                     ns.colors = BinderEffect.copyColors(cols);
                     working.segs.add(ns);
                     if (holderDialog[0] != null) holderDialog[0].dismiss();
-                    openEditor(slot, builtinStyle, working);
+                    openEditor(slot, builtinStyle, working, multi);
                 }
             });
             attachTap(addSeg, Haptics.LIGHT);
@@ -917,8 +951,9 @@ public class BinderActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
         final AlertDialog d = new AlertDialog.Builder(this)
-                .setTitle(builtinStyle >= 0 ? Lang.tr("编辑内置光效")
-                        : (existing ? Lang.tr("编辑自制光效") : Lang.tr("新建自制光效")))
+                .setTitle(multi ? Lang.tr("编辑多段编排")
+                        : (builtinStyle >= 0 ? Lang.tr("编辑内置光效")
+                        : (existing ? Lang.tr("编辑自制光效") : Lang.tr("新建自制光效"))))
                 .setView(sv)
                 .setPositiveButton(Lang.tr("保存"), null)
                 .setNegativeButton(Lang.tr("取消"), null)
@@ -960,7 +995,19 @@ public class BinderActivity extends Activity {
                                     Toast.LENGTH_SHORT).show();
                             return;
                         }
-                        if (builtinStyle >= 0) {
+                        if (multi) {
+                            multiStages.clear();
+                            for (BinderCustom.Segment s : working.segs) if (s != null) multiStages.add(s.copy());
+                            working.name = Lang.tr("多段编排");
+                            saveMultiStages();
+                            style = BinderPresets.MULTI_STYLE;
+                            saveState();
+                            buildStyleGrid();
+                            refreshAll();
+                            if (active) scheduleApply();
+                            Toast.makeText(BinderActivity.this,
+                                    Lang.tr("已保存多段编排"), Toast.LENGTH_SHORT).show();
+                        } else if (builtinStyle >= 0) {
                             boolean defaultNameHit = n.length() == 0 || n.equals(defaultName);
                             builtinNames[builtinStyle] = defaultNameHit ? "" : n;
                             working.name = defaultNameHit ? defaultName : n;
@@ -1187,6 +1234,7 @@ public class BinderActivity extends Activity {
         page.addView(entrancePowerCard, ui.lp(-1, -2, 0, 12));
         entranceEffectCard = effectCard();
         page.addView(entranceEffectCard, ui.lp(-1, -2, 0, 0));
+        page.addView(multiStageCard(), ui.lp(-1, -2, 0, 12));
 
         LinearLayout foot = new LinearLayout(this);
         foot.setOrientation(LinearLayout.VERTICAL);
@@ -1524,6 +1572,130 @@ public class BinderActivity extends Activity {
         }, "kpl-binder-switch").start();
     }
 
+    private View multiStageCard() {
+        LinearLayout card = ui.card();
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(ui.label(Lang.tr("多段编排")), new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView loop = ui.text(multiLoop ? Lang.tr("循环 · 开") : Lang.tr("循环 · 关"), 12f, Ui.SUB);
+        loop.setBackground(ui.round(Ui.CARD_HI, 14));
+        loop.setPadding(ui.dp(10), ui.dp(4), ui.dp(10), ui.dp(4));
+        loop.setOnClickListener(v -> {
+            multiLoop = !multiLoop;
+            loop.setText(multiLoop ? Lang.tr("循环 · 开") : Lang.tr("循环 · 关"));
+            saveMultiStages();
+            if (BinderPresets.isMultiStyle(style) && active) scheduleApply();
+        });
+        attachTap(loop, Haptics.LIGHT);
+        head.addView(loop);
+        card.addView(head);
+
+        multiStageSummary = ui.text("", 12f, Ui.SUB);
+        card.addView(multiStageSummary, ui.lp(-1, -2, 10, 0));
+        multiStageRow = new LinearLayout(this);
+        multiStageRow.setOrientation(LinearLayout.VERTICAL);
+        card.addView(multiStageRow, ui.lp(-1, -2, 8, 0));
+
+        TextView add = ui.chip(Lang.tr("+ 添加一段"), false);
+        add.setTextSize(12.5f);
+        add.setOnClickListener(v -> {
+            if (multiStages.size() >= BinderCustom.MAX_SEGMENTS) {
+                Toast.makeText(BinderActivity.this, Lang.tr("最多 8 段"), Toast.LENGTH_SHORT).show();
+                return;
+            }
+            BinderCustom.Segment seg = new BinderCustom.Segment();
+            seg.kind = 1;
+            seg.colors = BinderEffect.copyColors(cols);
+            multiStages.add(seg);
+            saveMultiStages();
+            style = BinderPresets.MULTI_STYLE;
+            saveState();
+            refreshAll();
+            if (active) scheduleApply();
+        });
+        attachTap(add, Haptics.MEDIUM);
+        card.addView(add, ui.lp(-1, ui.dp(40), 10, 0));
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        TextView edit = ui.chip(Lang.tr("编辑多段编排"), false);
+        edit.setTextSize(12.5f);
+        edit.setOnClickListener(v -> openMultiEditor());
+        attachTap(edit, Haptics.LIGHT);
+        TextView play = ui.chip(Lang.tr("▶ 播放多段编排"), true);
+        play.setTextSize(12.5f);
+        play.setOnClickListener(v -> {
+            if (multiStages.isEmpty()) {
+                Toast.makeText(BinderActivity.this, Lang.tr("先添加至少一段"), Toast.LENGTH_SHORT).show();
+                return;
+            }
+            style = BinderPresets.MULTI_STYLE;
+            active = true;
+            saveState();
+            refreshAll();
+            requestApplyNow();
+        });
+        attachTap(play, Haptics.MEDIUM);
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, ui.dp(40), 1f);
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, ui.dp(40), 1f);
+        lp2.leftMargin = ui.dp(6);
+        actions.addView(edit, lp1);
+        actions.addView(play, lp2);
+        card.addView(actions, ui.lp(-1, -2, 8, 0));
+
+        buildMultiStageCard();
+        return card;
+    }
+
+    private void buildMultiStageCard() {
+        if (multiStageRow == null) return;
+        multiStageRow.removeAllViews();
+        if (multiStages.isEmpty()) {
+            multiStageSummary.setText(Lang.tr("还没有多段。长按预设，选择“增加至多段编排”。"));
+            return;
+        }
+        multiStageSummary.setText(multiStages.size() + Lang.tr(" 段 · ") + BinderPresets.MULTI_NAME);
+        for (int i = 0; i < multiStages.size(); i++) {
+            final int idx = i;
+            final BinderCustom.Segment seg = multiStages.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(ui.dp(10), ui.dp(8), ui.dp(6), ui.dp(8));
+            row.setBackground(ui.round(Ui.INSET, 15));
+            View sw = new View(this);
+            GradientDrawable sg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, seg.colors);
+            sg.setCornerRadius(ui.dp(3));
+            sw.setBackground(sg);
+            row.addView(sw, new LinearLayout.LayoutParams(ui.dp(4), ui.dp(26)));
+            LinearLayout txt = new LinearLayout(this);
+            txt.setOrientation(LinearLayout.VERTICAL);
+            txt.addView(ui.text((idx + 1) + "  " + BinderCustom.kindName(seg.kind), 13.5f, Ui.TEXT));
+            String sec = String.format(java.util.Locale.CHINA, Lang.tr("%.1f 秒"),
+                    seg.periodMs * seg.count / 1000f);
+            txt.addView(ui.text(seg.periodMs + "ms×" + seg.count + " · " + sec, 10.5f, Ui.FAINT));
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1f);
+            tlp.leftMargin = ui.dp(10);
+            row.addView(txt, tlp);
+            TextView del = ui.text("✕", 15f, Ui.FAINT);
+            del.setPadding(ui.dp(12), ui.dp(4), ui.dp(10), ui.dp(4));
+            del.setOnClickListener(v -> {
+                multiStages.remove(idx);
+                saveMultiStages();
+                if (multiStages.isEmpty() && BinderPresets.isMultiStyle(style)) {
+                    style = 0;
+                }
+                saveState();
+                refreshAll();
+                if (active) scheduleApply();
+            });
+            row.addView(del);
+            row.setOnClickListener(v -> openMultiEditor());
+            multiStageRow.addView(row, ui.lp(-1, ui.dp(52), 0, 6));
+        }
+    }
+
     private View effectCard() {
         LinearLayout card = ui.card();
 
@@ -1722,6 +1894,7 @@ public class BinderActivity extends Activity {
 
     private String styleHint(int idx) {
         if (BinderPresets.isKplStyle(idx)) return BinderPresets.kplHint(idx);
+        if (BinderPresets.isMultiStyle(idx)) return BinderCustom.summary(multiStages);
         BinderCustom.Template t = templateFor(idx);
         if (idx >= 0 && idx < BinderPresets.NAMES.length) {
             if (builtinTpl[idx] == null) return Lang.tr(BinderPresets.HINTS[idx]);
@@ -1991,27 +2164,66 @@ public class BinderActivity extends Activity {
     }
 
     private void showStyleMenu(final int idx) {
-        if (isFinishing() || isDestroyed() || BinderPresets.isKplStyle(idx)) return;
+        if (isFinishing() || isDestroyed() || BinderPresets.isKplStyle(idx)
+                || BinderPresets.isMultiStyle(idx)) return;
         final boolean builtin = idx >= 0 && idx < BinderPresets.NAMES.length;
         final boolean canReset = builtin && (builtinTpl[idx] != null
                 || (builtinNames[idx] != null && builtinNames[idx].length() > 0));
-        final String[] items = canReset
-                ? new String[]{Lang.tr("重命名"), Lang.tr("编辑参数"), Lang.tr("恢复此模块默认"), Lang.tr("删除")}
-                : new String[]{Lang.tr("重命名"), Lang.tr("编辑参数"), Lang.tr("删除")};
+        final List<String> items = new ArrayList<String>();
+        items.add(Lang.tr("重命名"));
+        items.add(Lang.tr("编辑参数"));
+        if (canReset) items.add(Lang.tr("恢复此模块默认"));
+        final int addAt = items.size();
+        items.add(Lang.tr("增加至多段编排"));
+        final int deleteAt = items.size();
+        items.add(Lang.tr("删除"));
         AlertDialog.Builder b = new AlertDialog.Builder(this)
                 .setTitle(styleName(idx))
-                .setItems(items, new DialogInterface.OnClickListener() {
+                .setItems(items.toArray(new String[0]), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         if (which == 0) showRenameStyleDialog(idx);
                         else if (which == 1) editStyle(idx);
                         else if (canReset && which == 2) resetBuiltinStyle(idx);
-                        else confirmDeleteStyle(idx, styleName(idx));
+                        else if (which == addAt) addStyleToMulti(idx);
+                        else if (which == deleteAt) confirmDeleteStyle(idx, styleName(idx));
                     }
                 })
                 .setNegativeButton(Lang.tr("取消"), null);
         AlertDialog d = b.create();
         d.show();
         Ui.applyDialogBlur(d);
+    }
+
+    private void addStyleToMulti(final int idx) {
+        if (BinderPresets.isKplStyle(idx) || BinderPresets.isMultiStyle(idx)) return;
+        List<BinderCustom.Segment> add = new ArrayList<BinderCustom.Segment>();
+        BinderCustom.Template t = templateFor(idx);
+        if (t != null && !t.segs.isEmpty()) {
+            for (BinderCustom.Segment s : t.segs) if (s != null) add.add(s.copy());
+        } else if (idx >= 0 && idx < BinderPresets.FIXED_START) {
+            BinderCustom.Segment s = new BinderCustom.Segment();
+            s.kind = idx;
+            s.periodMs = periodMs;
+            s.count = count;
+            s.brightness = brightness;
+            s.colors = BinderPresets.colorsForStyle(idx, cols);
+            add.add(s);
+        }
+        if (add.isEmpty()) {
+            Toast.makeText(this, Lang.tr("这个预设不能加入多段编排"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (multiStages.size() + add.size() > BinderCustom.MAX_SEGMENTS) {
+            Toast.makeText(this, Lang.tr("多段编排最多 8 段"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        multiStages.addAll(add);
+        saveMultiStages();
+        style = BinderPresets.MULTI_STYLE;
+        saveState();
+        refreshAll();
+        if (active) scheduleApply();
+        Toast.makeText(this, Lang.tr("已加入多段编排"), Toast.LENGTH_SHORT).show();
     }
 
     private void showRenameStyleDialog(final int idx) {
@@ -2083,6 +2295,10 @@ public class BinderActivity extends Activity {
     }
 
     private void editStyle(final int idx) {
+        if (BinderPresets.isMultiStyle(idx)) {
+            openMultiEditor();
+            return;
+        }
         if (idx >= 0 && idx < BinderPresets.NAMES.length) {
             BinderCustom.Template t = builtinTpl[idx] != null
                     ? builtinTpl[idx].copy()
@@ -2392,6 +2608,7 @@ public class BinderActivity extends Activity {
         updateValueLabels();
         refreshPreview();
         refreshStatus();
+        buildMultiStageCard();
     }
 
     private void syncSliders() {

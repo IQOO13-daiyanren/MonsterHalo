@@ -131,6 +131,15 @@ public final class Lang {
         EN_TEXT.put("ServiceManager 返回 null（服务未注册）", "ServiceManager returned null (service not registered)");
         EN_TEXT.put(") 返回 false", ") returned false");
         EN_TEXT.put("多段编排", "Multi-stage arrangement");
+        EN_TEXT.put("编辑多段编排", "Edit stage sequence");
+        EN_TEXT.put("增加至多段编排", "Add to stage sequence");
+        EN_TEXT.put("已加入多段编排", "Added to stage sequence");
+        EN_TEXT.put("多段编排最多 8 段", "Stage sequence supports at most 8 stages");
+        EN_TEXT.put("这个预设不能加入多段编排", "This preset cannot be added to a stage sequence");
+        EN_TEXT.put("多段编排为空或已损坏", "Stage sequence is empty or damaged");
+        EN_TEXT.put("还没有多段。长按预设，选择“增加至多段编排”。", "No stages yet. Long-press a preset and choose Add to stage sequence.");
+        EN_TEXT.put("已保存多段编排", "Stage sequence saved");
+
         EN_TEXT.put("频闪", "Strobe");
         EN_TEXT.put("追逐", "Chase");
         EN_TEXT.put("双闪", "Double flash");

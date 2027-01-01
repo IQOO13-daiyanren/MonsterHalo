@@ -11,6 +11,24 @@ final class BinderPresets {
     /** KPL 使用系统游戏灯效，不占用内置/自制模板编号。 */
     static final int KPL_STYLE_START = 1000;
     static final int KPL_STYLE_COUNT = 3;
+    static final int MULTI_STYLE = 1003;
+    static final String MULTI_NAME = "多段编排";
+
+    static boolean isMultiStyle(int style) {
+        return style == MULTI_STYLE;
+    }
+
+    static String multiHint() {
+        return "把预设按顺序串起来播放";
+    }
+
+    static int[] multiGradient() {
+        return new int[]{0xFFFF4081, 0xFF7C4DFF, 0xFF00E5FF};
+    }
+
+    static int[] multiGradientColors() {
+        return new int[]{0xFFFF4081, 0xFF7C4DFF, 0xFF00E5FF, 0xFFFFE600};
+    }
 
     static boolean isKplStyle(int style) {
         return style >= KPL_STYLE_START && style < KPL_STYLE_START + KPL_STYLE_COUNT;
@@ -164,6 +182,7 @@ final class BinderPresets {
 
     static int[] gradientForStyle(int style) {
         if (isKplStyle(style)) return kplGradient(style);
+        if (isMultiStyle(style)) return multiGradient();
         int s = clampStyle(style);
         if (s < FIXED_START) return BASE_GRADIENTS[s].clone();
         if (s == 7) return new int[]{0xFFFF1744, 0xFF00E5FF, 0xFFFFE600};
@@ -177,10 +196,11 @@ final class BinderPresets {
     }
 
     static boolean isFixedPalette(int style) {
-        return isKplStyle(style) || clampStyle(style) >= FIXED_START;
+        return isKplStyle(style) || isMultiStyle(style) || clampStyle(style) >= FIXED_START;
     }
 
     static int[] colorsForStyle(int style, int[] userColors) {
+        if (isMultiStyle(style)) return multiGradientColors();
         if (isKplStyle(style)) {
             if (kplSubtype(style) == 1) return new int[]{0xFFFF1744, 0xFFFF8A00, 0xFFFFD600, 0xFF00FF66};
             if (kplSubtype(style) == 2) return new int[]{0xFF00E5FF, 0xFF7C4DFF, 0xFFFF4081, 0xFFFFE600};
@@ -213,7 +233,7 @@ final class BinderPresets {
 
     static BinderCustom.Template templateForStyle(int styleIndex, int[] userColors,
                                                   int brightness, int periodMs, int count) {
-        if (isKplStyle(styleIndex)) return null;
+        if (isKplStyle(styleIndex) || isMultiStyle(styleIndex)) return null;
         int s = Math.max(NEW_START, styleIndex) - NEW_START;
         s = Math.max(0, Math.min(TEMPLATES.length - 1, s));
         BinderCustom.Template t = TEMPLATES[s].copy();
@@ -223,7 +243,7 @@ final class BinderPresets {
 
     static BinderEffect create(int styleIndex, int[] colors, int brightness,
                                int periodMs, int count) {
-        if (isKplStyle(styleIndex)) return null;
+        if (isKplStyle(styleIndex) || isMultiStyle(styleIndex)) return null;
         int s = clampStyle(styleIndex);
         if (s >= NEW_START) {
             BinderCustom.Template t = templateForStyle(s, colors, brightness, periodMs, count);

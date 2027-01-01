@@ -312,7 +312,7 @@ public class BinderService extends Service {
             return migrated;
         }
         if (raw < 0) raw = 0;
-        if (BinderPresets.isKplStyle(raw)) return raw;
+        if (BinderPresets.isKplStyle(raw) || BinderPresets.isMultiStyle(raw)) return raw;
         if (raw < BinderPresets.NAMES.length) return BinderPresets.clampStyle(raw);
         int slot = raw - BinderPresets.NAMES.length;
         if (slot >= 0 && slot < BinderCustom.MAX_TEMPLATES
@@ -324,6 +324,7 @@ public class BinderService extends Service {
 
     static String styleName(SharedPreferences sp, int style) {
         if (BinderPresets.isKplStyle(style)) return BinderPresets.kplName(style);
+        if (BinderPresets.isMultiStyle(style)) return BinderPresets.MULTI_NAME;
         if (style >= 0 && style < BinderPresets.NAMES.length) {
             if (BinderPresets.isReplacedStyle(style)) return Lang.tr(BinderPresets.NAMES[style]);
             String n = sp.getString("builtin_style_" + style + "_name", "");
@@ -498,7 +499,15 @@ public class BinderService extends Service {
             return;
         }
         BinderEffect e;
-        if (style >= BinderPresets.NAMES.length) {
+        if (BinderPresets.isMultiStyle(style)) {
+            List<BinderCustom.Segment> segs = BinderCustom.parseSpec(sp.getString("multi_stage_spec", ""));
+            if (segs.isEmpty()) {
+                fail(Lang.tr("多段编排为空或已损坏"));
+                return;
+            }
+            forever = sp.getBoolean("multi_loop", true);
+            e = BinderCustom.build(BinderPresets.MULTI_NAME, segs);
+        } else if (style >= BinderPresets.NAMES.length) {
             int slot = style - BinderPresets.NAMES.length;
             String spec = sp.getString("custom_style_" + slot + "_spec", "");
             List<BinderCustom.Segment> segs = BinderCustom.parseSpec(spec);
